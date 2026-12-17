@@ -54,6 +54,15 @@ cmd_apply() {
     die "Invalid state. Fix errors and try again."
   fi
 
+  # Issue #70 criterion 4: aliases/workspaces removed from the managed blocks
+  # during this run are collected here and listed in the final summary. This
+  # init must happen BEFORE the per-repo early return below, because
+  # apply_to_current_repo -> apply_ssh_config/apply_git_config -> the
+  # remove_managed_* functions append to these collectors (they also guard
+  # themselves with :- for Bash 3.2 set -u safety).
+  GAS_REMOVED_SSH_ALIASES=""
+  GAS_REMOVED_GIT_WORKSPACES=""
+
   # If an account ID is given, apply that account to the current repo only.
   if [[ -n "$target" ]]; then
     apply_to_current_repo "$target"
@@ -67,11 +76,6 @@ cmd_apply() {
     log_warn "No accounts configured. Nothing to apply."
     return 0
   fi
-
-  # Issue #70 criterion 4: aliases/workspaces removed from the managed blocks
-  # during this run are collected here and listed in the final summary.
-  GAS_REMOVED_SSH_ALIASES=""
-  GAS_REMOVED_GIT_WORKSPACES=""
 
   echo
   log_info "Applying configuration for $account_count account(s)..."

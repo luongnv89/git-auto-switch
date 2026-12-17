@@ -211,6 +211,12 @@ extract_managed_ssh_aliases() {
 remove_managed_ssh_config() {
   local no_prompt="${1:-false}"
 
+  # Issue #70: the removed-alias collector must exist even on the
+  # 'gas apply <id|alias>' path, where cmd_apply returns before its own init.
+  # The :- form is the repo's set -u guard and is safe on Bash 3.2, where
+  # += on an unset variable is an unbound-variable error.
+  GAS_REMOVED_SSH_ALIASES="${GAS_REMOVED_SSH_ALIASES:-}"
+
   if [[ ! -f "$SSH_CONFIG" ]]; then
     return 0
   fi

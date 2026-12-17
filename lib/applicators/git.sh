@@ -30,6 +30,12 @@ extract_managed_git_workspaces() {
 remove_managed_git_includes() {
   local no_prompt="${1:-false}"
 
+  # Issue #70: the removed-workspace collector must exist even on the
+  # 'gas apply <id|alias>' path, where cmd_apply returns before its own init.
+  # The :- form is the repo's set -u guard and is safe on Bash 3.2, where
+  # += on an unset variable is an unbound-variable error.
+  GAS_REMOVED_GIT_WORKSPACES="${GAS_REMOVED_GIT_WORKSPACES:-}"
+
   if [[ ! -f "$GIT_CONFIG" ]]; then
     return 0
   fi
