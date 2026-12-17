@@ -183,6 +183,16 @@ load test_helper
   [ "$(jq_projection_count)" -eq 0 ]
 }
 
+@test "read_account_fields rejects an out-of-range cache index (F-PERF-004)" {
+  create_test_state
+  setup_jq_stub
+  export PATH="$STUB_BIN:$PATH"
+  export JQ_CALLS_LOG
+
+  ! read_account_fields 99
+  [ -z "${GAS_ACCOUNT_PROJECTION_CACHE[99]+cached}" ]
+}
+
 @test "parse_account_fields keeps empty fields and multiple workspaces" {
   init_state
   STATE_JSON=$(echo "$STATE_JSON" | jq '.accounts = [

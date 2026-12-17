@@ -388,7 +388,7 @@ read_account_fields() {
     projection="${GAS_ACCOUNT_PROJECTION_CACHE[$index]}"
   else
     projection=$(echo "$STATE_JSON" | jq -r --argjson i "$index" \
-      ".accounts[\$i] | ($GAS_ACCOUNT_PROJECTION)") || return 1
+      ".accounts[\$i] | if . == null then error(\"account index out of range\") else ($GAS_ACCOUNT_PROJECTION) end") || return 1
     GAS_ACCOUNT_PROJECTION_CACHE[index]="$projection"
   fi
   _unpack_account_fields "$projection"
