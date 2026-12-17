@@ -137,6 +137,52 @@ load test_helper
   [ "${ACCT_WORKSPACES[0]}" = "$HOME/workspace/personal" ]
 }
 
+@test "account projection round-trips control bytes and literal escapes (F-PERF-004)" {
+  init_state
+  local tricky_name=$'Line 1\nLine 2 \\u001f \\x1f \\c \x1f'
+  local tricky_workspace=$'/tmp/one\ntwo \\x1e \x1e'
+  STATE_JSON=$(echo "$STATE_JSON" | jq --arg name "$tricky_name" --arg workspace "$tricky_workspace" \
+    '.accounts = [{id: "t", name: $name, ssh_alias: "gh-t", workspaces: [$workspace]}]')
+
+  local account
+  account=$(get_account_by_index 0)
+  parse_account_fields "$account"
+
+  [ "$ACCT_NAME" = "$tricky_name" ]
+  [ "${#ACCT_WORKSPACES[@]}" -eq 1 ]
+  [ "${ACCT_WORKSPACES[0]}" = "$tricky_workspace" ]
+}
+
+@test "read_account_fields reuses a projection only for identical state (F-PERF-004)" {
+  create_test_state
+  setup_jq_stub
+  export PATH="$STUB_BIN:$PATH"
+  export JQ_CALLS_LOG
+
+  read_account_fields 0
+  read_account_fields 0
+  [ "$(jq_projection_count)" -eq 1 ]
+
+  STATE_JSON=$(echo "$STATE_JSON" | jq '.accounts[0].name = "Changed"')
+  read_account_fields 0
+  [ "$ACCT_NAME" = "Changed" ]
+  [ "$(jq_projection_count)" -eq 2 ]
+
+  read_account_fields 0
+  [ "$(jq_projection_count)" -eq 2 ]
+}
+
+@test "read_account_fields rejects a non-numeric cache index (F-PERF-004)" {
+  create_test_state
+  setup_jq_stub
+  export PATH="$STUB_BIN:$PATH"
+  export JQ_CALLS_LOG
+
+  run read_account_fields invalid
+  [ "$status" -ne 0 ]
+  [ "$(jq_projection_count)" -eq 0 ]
+}
+
 @test "parse_account_fields keeps empty fields and multiple workspaces" {
   init_state
   STATE_JSON=$(echo "$STATE_JSON" | jq '.accounts = [

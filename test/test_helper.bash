@@ -86,6 +86,49 @@ find_call_count() {
   fi
 }
 
+# Instrument jq(1) via a PATH stub that logs every invocation and marks the
+# shared account projection before delegating to the real binary.
+setup_jq_stub() {
+  STUB_BIN="$TEST_TEMP_DIR/stubbin"
+  JQ_CALLS_LOG="$TEST_TEMP_DIR/jq-calls.log"
+  mkdir -p "$STUB_BIN"
+  local real_jq
+  real_jq="$(command -v jq)"
+  cat > "$STUB_BIN/jq" <<EOF
+#!/usr/bin/env bash
+{
+  printf 'call'
+  for arg in "\$@"; do
+    case "\$arg" in
+      *'.id, .name, .ssh_alias, .ssh_key_path, .git_name, .git_email'*)
+        printf ' projection'
+        break
+        ;;
+    esac
+  done
+  printf '\n'
+} >> "\$JQ_CALLS_LOG"
+exec "$real_jq" "\$@"
+EOF
+  chmod +x "$STUB_BIN/jq"
+}
+
+jq_call_count() {
+  if [[ -f "$JQ_CALLS_LOG" ]]; then
+    wc -l < "$JQ_CALLS_LOG" | tr -d ' '
+  else
+    echo 0
+  fi
+}
+
+jq_projection_count() {
+  if [[ -f "$JQ_CALLS_LOG" ]]; then
+    grep -c ' projection$' "$JQ_CALLS_LOG" || true
+  else
+    echo 0
+  fi
+}
+
 # assert_completes_within SECONDS CMD [ARGS...]
 # Runs CMD with whatever stdin the caller redirected, and fails (rc 1) if it
 # is still running after SECONDS — the regression guard for prompts that
