@@ -191,3 +191,96 @@ setup_validate_command() {
   [[ "$output" == *"errors,"* ]]
   [[ "$output" != *"Test SSH connection for"* ]]
 }
+
+# --- Issue #94: emit-bound field validators + escapers -----------------------
+
+@test "validate_key_path accepts spaced paths and rejects shell metacharacters" {
+  run validate_key_path "$HOME/My Keys/id_rsa"
+  [ "$status" -eq 0 ]
+
+  run validate_key_path "/home/user/.ssh/id_ed25519"
+  [ "$status" -eq 0 ]
+
+  run validate_key_path ""
+  [ "$status" -eq 1 ]
+
+  run validate_key_path 'a;b'
+  [ "$status" -eq 1 ]
+
+  run validate_key_path 'a$(b)'
+  [ "$status" -eq 1 ]
+
+  run validate_key_path 'a`b`'
+  [ "$status" -eq 1 ]
+
+  run validate_key_path 'a"b'
+  [ "$status" -eq 1 ]
+
+  run validate_key_path "a'b"
+  [ "$status" -eq 1 ]
+
+  run validate_key_path 'a#b'
+  [ "$status" -eq 1 ]
+
+  run validate_key_path $'a\nb'
+  [ "$status" -eq 1 ]
+}
+
+@test "validate_gitconfig_value rejects quotes, backslashes, comment starters and control chars" {
+  run validate_gitconfig_value "John Doe"
+  [ "$status" -eq 0 ]
+
+  run validate_gitconfig_value "john.doe+work@example.com"
+  [ "$status" -eq 0 ]
+
+  run validate_gitconfig_value ""
+  [ "$status" -eq 1 ]
+
+  run validate_gitconfig_value 'a"b'
+  [ "$status" -eq 1 ]
+
+  run validate_gitconfig_value 'a\b'
+  [ "$status" -eq 1 ]
+
+  run validate_gitconfig_value 'a#b'
+  [ "$status" -eq 1 ]
+
+  run validate_gitconfig_value 'a;b'
+  [ "$status" -eq 1 ]
+
+  run validate_gitconfig_value $'a\nb'
+  [ "$status" -eq 1 ]
+}
+
+@test "validate_workspace_path rejects quotes, backslashes and control chars" {
+  run validate_workspace_path "$HOME/work/my projects"
+  [ "$status" -eq 0 ]
+
+  run validate_workspace_path 'a"b'
+  [ "$status" -eq 1 ]
+
+  run validate_workspace_path 'a\b'
+  [ "$status" -eq 1 ]
+
+  run validate_workspace_path $'a\nb'
+  [ "$status" -eq 1 ]
+
+  run validate_workspace_path ""
+  [ "$status" -eq 1 ]
+}
+
+@test "escape_gitconfig_value escapes backslash, double quote and newline" {
+  [ "$(escape_gitconfig_value 'John Doe')" = "John Doe" ]
+  [ "$(escape_gitconfig_value 'a\b"c')" = 'a\\b\"c' ]
+  [ "$(escape_gitconfig_value $'a\nb')" = 'a\nb' ]
+}
+
+@test "shell_quote_word wraps the value in single quotes as one shell word" {
+  [ "$(shell_quote_word '/tmp/my key')" = "'/tmp/my key'" ]
+  [ "$(shell_quote_word "a'b")" = "'a'\\''b'" ]
+}
+
+@test "ssh_config_quote_value emits safe tokens raw and quotes the rest" {
+  [ "$(ssh_config_quote_value "$HOME/.ssh/id_rsa")" = "$HOME/.ssh/id_rsa" ]
+  [ "$(ssh_config_quote_value "/tmp/my key")" = '"/tmp/my key"' ]
+}

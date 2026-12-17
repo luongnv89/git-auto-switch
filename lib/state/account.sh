@@ -20,6 +20,49 @@ validate_new_account_inputs() {
   fi
 }
 
+# Per-field validator for account writes (add_account/update_account);
+# dies with a clear message on the first invalid value (issue #94).
+validate_account_field() {
+  local field="$1"
+  local value="$2"
+
+  case "$field" in
+    name)
+      validate_account_name "$value" \
+        || die "Invalid account name '$value' (must be alphanumeric with dashes/underscores)"
+      ;;
+    ssh_alias)
+      validate_ssh_alias "$value" \
+        || die "Invalid SSH alias '$value' (must be alphanumeric with dashes/underscores)"
+      ;;
+    ssh_key_path)
+      validate_key_path "$value" \
+        || die "Invalid SSH key path '$value' (no control chars or shell metacharacters; spaces allowed)"
+      ;;
+    git_name)
+      validate_gitconfig_value "$value" \
+        || die "Invalid git user.name '$value' (no control chars, quotes, backslashes or comment starters)"
+      ;;
+    git_email)
+      validate_email "$value" || die "Invalid email format: $value"
+      validate_gitconfig_value "$value" \
+        || die "Invalid characters in git user.email '$value'"
+      ;;
+    workspaces)
+      echo "$value" | jq -e 'type == "array" and all(.[]; (type == "string"))' >/dev/null 2>&1 \
+        || die "Field 'workspaces' requires a JSON array of strings"
+      local ws
+      while IFS= read -r ws; do
+        validate_workspace_path "$ws" \
+          || die "Invalid workspace path '$ws' (no quotes, backslashes or control characters)"
+      done < <(echo "$value" | jq -r '.[]')
+      ;;
+    *)
+      die "Cannot update field '$field' (allowed: name, ssh_alias, ssh_key_path, git_name, git_email, workspaces)"
+      ;;
+  esac
+}
+
 # Add account to state
 # workspaces_json should be a JSON array string like '["~/work", "~/projects"]'
 add_account() {
@@ -33,8 +76,11 @@ add_account() {
 
   require_jq
 
-  # Validate inputs
+  # Validate inputs (every emit-bound field routes through its validator)
   validate_new_account_inputs "$id" "$ssh_alias" "$git_email"
+  validate_account_field "ssh_key_path" "$ssh_key_path"
+  validate_account_field "git_name" "$git_name"
+  validate_account_field "workspaces" "$workspaces_json"
 
   # Check for duplicates
   if account_exists "$id"; then
@@ -98,6 +144,10 @@ update_account() {
     die "Account with ID '$id' does not exist"
   fi
 
+  # Route every update through the per-field validator before writing
+  # (issue #94): an invalid value must never reach the state file.
+  validate_account_field "$field" "$value"
+
   case "$field" in
     name|ssh_alias|ssh_key_path|git_name|git_email)
       STATE_JSON=$(echo "$STATE_JSON" | jq \
@@ -107,16 +157,10 @@ update_account() {
         '(.accounts[] | select(.id == $id))[$field] = $value')
       ;;
     workspaces)
-      if ! echo "$value" | jq -e 'type == "array"' >/dev/null 2>&1; then
-        die "Field 'workspaces' requires a JSON array value"
-      fi
       STATE_JSON=$(echo "$STATE_JSON" | jq \
         --arg id "$id" \
         --argjson value "$value" \
         '(.accounts[] | select(.id == $id)).workspaces = $value')
-      ;;
-    *)
-      die "Cannot update field '$field' (allowed: name, ssh_alias, ssh_key_path, git_name, git_email, workspaces)"
       ;;
   esac
 
@@ -179,6 +223,10 @@ prompt_account_ssh_key() {
 
   read -rp "SSH key path [$default_key]: " PROMPT_SSH_KEY_PATH
   PROMPT_SSH_KEY_PATH="${PROMPT_SSH_KEY_PATH:-$default_key}"
+  while ! validate_key_path "$PROMPT_SSH_KEY_PATH"; do
+    log_warn "Invalid key path (no control characters or shell metacharacters; spaces allowed)."
+    read -rp "SSH key path: " PROMPT_SSH_KEY_PATH
+  done
 }
 
 # Prompt for the git identity (name required, email validated)
@@ -395,7 +443,11 @@ fix_menu_edit_key() {
   local new_val
   read -rp "SSH key path [$PROMPT_SSH_KEY_PATH]: " new_val
   if [[ -n "$new_val" ]]; then
-    PROMPT_SSH_KEY_PATH="$new_val"
+    if validate_key_path "$new_val"; then
+      PROMPT_SSH_KEY_PATH="$new_val"
+    else
+      log_warn "Invalid key path (no control characters or shell metacharacters; spaces allowed)."
+    fi
   fi
 }
 
@@ -404,7 +456,11 @@ fix_menu_edit_git_name() {
   local new_val
   read -rp "Git user.name [$PROMPT_GIT_NAME]: " new_val
   if [[ -n "$new_val" ]]; then
-    PROMPT_GIT_NAME="$new_val"
+    if validate_gitconfig_value "$new_val"; then
+      PROMPT_GIT_NAME="$new_val"
+    else
+      log_warn "Invalid name (no control characters, quotes, backslashes or comment starters)."
+    fi
   fi
 }
 
@@ -426,8 +482,12 @@ fix_menu_workspace_add() {
   local new_ws
   read -rp "New workspace folder: " new_ws
   if [[ -n "$new_ws" ]]; then
-    PROMPT_WORKSPACES+=("$new_ws")
-    log_success "Added workspace: $new_ws"
+    if validate_workspace_path "$new_ws"; then
+      PROMPT_WORKSPACES+=("$new_ws")
+      log_success "Added workspace: $new_ws"
+    else
+      log_warn "Invalid workspace path (no quotes, backslashes or control characters)."
+    fi
   fi
 }
 

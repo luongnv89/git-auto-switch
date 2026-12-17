@@ -245,3 +245,105 @@ load test_helper
   [ "$(file_mode "$CONFIG_DIR")" = "700" ]
   [ "$(file_mode "$CONFIG_FILE")" = "600" ]
 }
+
+# --- Issue #94: schema/type validation at load + validated updates ---------
+
+@test "load_state rejects a typed-wrong field with a clear message" {
+  init_state
+  STATE_JSON=$(echo "$STATE_JSON" | jq '.accounts = {}')
+  echo "$STATE_JSON" > "$CONFIG_FILE"
+
+  run load_state
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"accounts: expected an array, got object"* ]]
+  [[ "$output" == *"Invalid state schema"* ]]
+}
+
+@test "load_state rejects a missing required field with a clear message" {
+  init_state
+  STATE_JSON=$(echo "$STATE_JSON" | jq '.accounts = [
+    {"id": "t", "name": "T", "ssh_alias": "gh-t", "workspaces": ["/tmp/w"]}
+  ]')
+  echo "$STATE_JSON" > "$CONFIG_FILE"
+
+  run load_state
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"accounts[0].git_email: expected a string, got null"* ]]
+  [[ "$output" == *"Invalid state schema"* ]]
+}
+
+@test "load_state rejects an emit-dangerous field charset with a clear message" {
+  init_state
+  STATE_JSON=$(echo "$STATE_JSON" | jq --arg id 'we"ird' \
+    '.accounts = [{id: $id, name: "E", ssh_alias: "gh-e", ssh_key_path: "/tmp/k", workspaces: ["/tmp/w"], git_name: "E", git_email: "e@e.com"}]')
+  echo "$STATE_JSON" > "$CONFIG_FILE"
+
+  run load_state
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Invalid account id"* ]]
+  [[ "$output" == *"Invalid account field charset"* ]]
+}
+
+@test "load_state accepts a well-formed state file" {
+  create_test_state
+  save_state
+  STATE_JSON=""
+
+  run load_state
+  [ "$status" -eq 0 ]
+
+  # `run` is a subshell: load again in this shell to populate STATE_JSON
+  load_state
+  [ "$(get_account_count)" -eq 1 ]
+}
+
+@test "update_account routes every field through its validator" {
+  create_test_state
+
+  run update_account "personal" "name" "bad name"
+  [ "$status" -ne 0 ]
+
+  run update_account "personal" "ssh_alias" "bad alias"
+  [ "$status" -ne 0 ]
+
+  run update_account "personal" "ssh_key_path" "/tmp/key;reboot"
+  [ "$status" -ne 0 ]
+
+  run update_account "personal" "git_name" 'Evil"Name'
+  [ "$status" -ne 0 ]
+
+  run update_account "personal" "git_email" "not-an-email"
+  [ "$status" -ne 0 ]
+
+  run update_account "personal" "git_email" $'a@b.com\n[core]'
+  [ "$status" -ne 0 ]
+
+  run update_account "personal" "workspaces" '["ok", "bad\"ws"]'
+  [ "$status" -ne 0 ]
+
+  run update_account "personal" "workspaces" 'not json'
+  [ "$status" -ne 0 ]
+
+  run update_account "personal" "unknown_field" "x"
+  [ "$status" -ne 0 ]
+
+  # Nothing was written
+  [ "$(echo "$STATE_JSON" | jq -r '.accounts[0].name')" = "Personal" ]
+  [ "$(echo "$STATE_JSON" | jq -r '.accounts[0].git_email')" = "john@personal.com" ]
+
+  # A valid update still goes through (direct call: `run` is a subshell)
+  update_account "personal" "git_email" "new@personal.com"
+  [ "$(echo "$STATE_JSON" | jq -r '.accounts[0].git_email')" = "new@personal.com" ]
+}
+
+@test "add_account rejects emit-dangerous field values" {
+  init_state
+
+  run add_account "evil" "Evil" "gh-evil" '/tmp/key$(reboot)' '["/tmp/w"]' "Evil" "e@e.com"
+  [ "$status" -ne 0 ]
+
+  run add_account "evil" "Evil" "gh-evil" "/tmp/key" '["/tmp/w"]' 'Evil"Name' "e@e.com"
+  [ "$status" -ne 0 ]
+
+  [ "$(get_account_count)" -eq 0 ]
+}
