@@ -5,7 +5,8 @@ Usage: python scripts/base-hook-gate.py --base <sha> <stage> [<stage> ...]
 Does nothing unless the diff from <base> to HEAD touches .pre-commit-config.yaml,
 a workflow, or a hook script (anything under scripts/, or a file a local hook's
 entry or args names). Then it fails on every hook id the base config runs in a
-given stage that the PR's config no longer runs there, restores the base's config
+given stage that the PR's config no longer runs in any automatic stage, restores
+the base's config
 and the scripts its local hooks name, re-runs each stage over the PR diff, then
 puts the PR's files back for the guard's own run.
 The CI guard reads this file from the base branch, so a PR cannot edit it either.
@@ -93,10 +94,27 @@ if not gated:
 print("base-hook-gate: the PR changes " + ", ".join(gated))
 
 failed = False
+# A base hook with no stages/default_stages runs in every stage, so compare it
+# against the union of the automatic stages at HEAD: re-staging it (e.g.
+# pre-push -> pre-commit via default_stages) is not a removal, but deleting it
+# or moving it to manual is.
+AUTOMATIC_STAGES = [
+    "pre-commit",
+    "pre-merge-commit",
+    "pre-push",
+    "commit-msg",
+    "prepare-commit-msg",
+    "post-checkout",
+    "post-commit",
+    "post-merge",
+    "post-rewrite",
+    "pre-rebase",
+]
+head_all = set()
+for head_stage in AUTOMATIC_STAGES:
+    head_all |= ids_in_stage(head_cfg, head_stage)
 for stage in stages:
-    for hook_id in sorted(
-        ids_in_stage(base_cfg, stage) - ids_in_stage(head_cfg, stage)
-    ):
+    for hook_id in sorted(ids_in_stage(base_cfg, stage) - head_all):
         print(
             f"::error::The base branch runs hook '{hook_id}' on {stage}; this PR removes it."
         )
