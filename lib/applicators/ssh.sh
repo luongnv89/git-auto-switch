@@ -232,7 +232,7 @@ remove_managed_ssh_config() {
     if [[ -n "$unknown_aliases" ]]; then
       log_warn "The existing managed SSH config block contains aliases not in config.json:"
       echo "$unknown_aliases" | while IFS= read -r a; do
-        [[ -n "$a" ]] && echo "  - $a"
+        if [[ -n "$a" ]]; then echo "  - $a"; fi
       done
       if [[ "$no_prompt" != "true" && -t 0 ]]; then
         local confirm=""
@@ -244,9 +244,12 @@ remove_managed_ssh_config() {
       else
         log_warn "Non-interactive mode: removing unknown aliases without confirmation:"
         echo "$unknown_aliases" | while IFS= read -r a; do
-          [[ -n "$a" ]] && echo "  - $a"
+          if [[ -n "$a" ]]; then echo "  - $a"; fi
         done
       fi
+      # Issue #70 criterion 4: record what was removed so the final apply
+      # summary can list every removed alias.
+      GAS_REMOVED_SSH_ALIASES+="$unknown_aliases"
     fi
 
     # Create backup first

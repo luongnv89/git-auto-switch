@@ -40,21 +40,30 @@ apply_pre_commit_hook() {
 }
 
 # Configure git to use global hooks directory.
-# Issue #73: setting core.hooksPath globally makes Git ignore .git/hooks in
-# every repo. Instead of replacing an existing value silently, warn first.
-# The per-account includeIf configs already set hooksPath for managed
-# workspaces, so the global setting is only a fallback — we preserve any
-# pre-existing global hooksPath and warn when we must replace it.
+# Issue #73 criterion 4: an existing global core.hooksPath is NEVER replaced
+# without the user agreeing. Interactive runs prompt [y/N] and keep the
+# existing value on anything but "y"; non-interactive runs warn and leave it
+# untouched. The value is only written when it is absent or already equal.
 configure_global_hooks() {
   local existing
   existing=$(git config --global core.hooksPath 2>/dev/null || echo "")
 
   if [[ -n "$existing" && "$existing" != "$HOOKS_DIR" ]]; then
-    log_warn "Existing global core.hooksPath is set to: $existing"
-    log_warn "Replacing it with $HOOKS_DIR. Repos outside managed workspaces"
-    log_warn "will use gas hooks instead of their own .git/hooks."
-    log_warn "To avoid this, unset the global hooksPath; managed workspaces"
-    log_warn "get the hook via includeIf gitconfig instead."
+    if [[ -t 0 ]]; then
+      local confirm=""
+      read -rp "Existing global core.hooksPath is '$existing'. Replace it with $HOOKS_DIR? [y/N] " confirm
+      if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
+        log_warn "Keeping existing global core.hooksPath: $existing"
+        log_warn "Managed workspaces still get the gas hook via their includeIf gitconfig."
+        return 0
+      fi
+    else
+      log_warn "Existing global core.hooksPath is set to: $existing"
+      log_warn "Not replacing it without confirmation (non-interactive). Repos outside"
+      log_warn "managed workspaces keep using $existing."
+      log_warn "Managed workspaces still get the gas hook via their includeIf gitconfig."
+      return 0
+    fi
   fi
 
   git config --global core.hooksPath "$HOOKS_DIR"

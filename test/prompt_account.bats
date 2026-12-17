@@ -242,3 +242,87 @@ EOF
   # Either the doubled-home warning or the not-found error should fire
   [[ "$output" == *"looks wrong"* || "$output" == *"not found"* ]]
 }
+
+# --- Issue #69 criterion 4 (AC69-4): regression test for a `Host github.com`
+# --- entry in ~/.ssh/config offering a different, working key ---
+
+@test "validate_ssh_connection fails on the selected key despite a working Host github.com entry (issue #69 AC4)" {
+  init_state
+  add_account "work" "Work" "gh-work" "$HOME/.ssh/id_work" \
+    '["'"$HOME"'/workspace/work"]' "Wally Work" "wally@work.example"
+  save_state
+  touch "$HOME/.ssh/id_work"
+
+  # ~/.ssh/config offers a different (working) key for github.com
+  cat > "$SSH_CONFIG" <<'SSHEOF'
+Host github.com
+  HostName github.com
+  IdentityFile ~/.ssh/id_other
+  IdentitiesOnly yes
+SSHEOF
+
+  # ssh stub: only the hardened invocation (-F /dev/null) is rejected;
+  # without it the user config's other key would authenticate as another user.
+  local stub_bin="$TEST_TEMP_DIR/stubbin"
+  local stub_log="$TEST_TEMP_DIR/ssh-stub.log"
+  mkdir -p "$stub_bin"
+  touch "$stub_log"
+  cat > "$stub_bin/ssh" <<STUBEOF
+#!/usr/bin/env bash
+echo "\$*" >> "$stub_log"
+has_fnull=0
+prev=""
+for a in "\$@"; do
+  if [[ "\$prev" == "-F" && "\$a" == "/dev/null" ]]; then has_fnull=1; fi
+  prev="\$a"
+done
+if [[ "\$has_fnull" == "1" ]]; then
+  echo "Permission denied (publickey)." >&2
+  exit 255
+fi
+echo "Hi other-user! You've successfully authenticated, but GitHub does not provide shell access." >&2
+exit 1
+STUBEOF
+  chmod +x "$stub_bin/ssh"
+
+  local account
+  account=$(get_account_by_index 0)
+  export PATH="$stub_bin:$PATH"
+  run validate_ssh_connection "$account"
+
+  # The selected key is rejected -> the check must FAIL even though
+  # ~/.ssh/config offers another working key for github.com.
+  [ "$status" -ne 0 ]
+  # ...and it failed via the hardened invocation that bypasses the user config
+  grep -q -- "-F /dev/null" "$stub_log"
+  grep -q -- "-o IdentitiesOnly=yes" "$stub_log"
+  grep -q -- "-o IdentityAgent=none" "$stub_log"
+  grep -q -- "-i $HOME/.ssh/id_work" "$stub_log"
+}
+
+@test "validate_ssh_connection succeeds and names the GitHub login when the selected key works (issue #69)" {
+  init_state
+  add_account "work" "Work" "gh-work" "$HOME/.ssh/id_work" \
+    '["'"$HOME"'/workspace/work"]' "Wally Work" "wally@work.example"
+  save_state
+  touch "$HOME/.ssh/id_work"
+
+  local stub_bin="$TEST_TEMP_DIR/stubbin"
+  local stub_log="$TEST_TEMP_DIR/ssh-stub.log"
+  mkdir -p "$stub_bin"
+  touch "$stub_log"
+  cat > "$stub_bin/ssh" <<STUBEOF
+#!/usr/bin/env bash
+echo "\$*" >> "$stub_log"
+echo "Hi wally-work! You've successfully authenticated, but GitHub does not provide shell access." >&2
+exit 1
+STUBEOF
+  chmod +x "$stub_bin/ssh"
+
+  local account
+  account=$(get_account_by_index 0)
+  export PATH="$stub_bin:$PATH"
+  run validate_ssh_connection "$account"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"wally-work"* ]]
+}

@@ -274,6 +274,14 @@ setup_git_repo_with_remote() {
   create_test_state
   save_state
 
+  # gh-old is no longer in config.json, but ~/.ssh/config still maps it to
+  # github.com, so it is a GitHub alias and may be rewritten.
+  cat > "$SSH_CONFIG" <<'EOF'
+Host gh-old
+  HostName github.com
+  User git
+EOF
+
   setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "git@gh-old:owner/repo.git"
 
   rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal"
@@ -282,11 +290,18 @@ setup_git_repo_with_remote() {
   local new_url
   new_url=$(git remote get-url origin)
   [ "$new_url" = "git@gh-personal:owner/repo.git" ]
+  [ "$GAS_REWRITE_RESULT" = "rewritten" ]
 }
 
 @test "rewrite_repo_remotes rewrites stale ssh:// bare-alias remote (issue #71)" {
   create_test_state
   save_state
+
+  cat > "$SSH_CONFIG" <<'EOF'
+Host gh-old
+  HostName github.com
+  User git
+EOF
 
   setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "ssh://git@gh-old/owner/repo.git"
 
@@ -296,6 +311,65 @@ setup_git_repo_with_remote() {
   local new_url
   new_url=$(git remote get-url origin)
   [ "$new_url" = "git@gh-personal:owner/repo.git" ]
+}
+
+@test "rewrite_repo_remotes never rewrites a dotless non-GitHub host (issue #71 criterion 4)" {
+  create_test_state
+  save_state
+
+  # git@gitlab: is dotless but is NOT a gas alias and ~/.ssh/config maps it to
+  # a non-GitHub HostName — it must be left unchanged.
+  cat > "$SSH_CONFIG" <<'EOF'
+Host gitlab
+  HostName gitlab.example.com
+  User git
+EOF
+
+  setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "git@gitlab:org/repo.git"
+
+  rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal"
+
+  cd "$HOME/workspace/personal/repo1"
+  local new_url
+  new_url=$(git remote get-url origin)
+  [ "$new_url" = "git@gitlab:org/repo.git" ]
+  [ "$GAS_REWRITE_RESULT" = "skipped" ]
+}
+
+@test "rewrite_repo_remotes leaves an unmapped dotless host unchanged (issue #71 criterion 4)" {
+  create_test_state
+  save_state
+
+  # No ~/.ssh/config entry at all for this dotless host: gas cannot know it
+  # is GitHub, so it must not be rewritten.
+  setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "git@randomhost:org/repo.git"
+
+  rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal"
+
+  cd "$HOME/workspace/personal/repo1"
+  local new_url
+  new_url=$(git remote get-url origin)
+  [ "$new_url" = "git@randomhost:org/repo.git" ]
+  [ "$GAS_REWRITE_RESULT" = "skipped" ]
+}
+
+@test "rewrite_repo_remotes rewrites a configured gas alias host (issue #71)" {
+  create_test_state
+  save_state
+
+  # gh-personal is a configured alias in config.json — a remote already on
+  # another configured alias (none here) ... use a second configured alias.
+  init_state
+  add_account "personal" "Personal" "gh-personal" "$HOME/.ssh/id_personal" \
+    '["'"$HOME"'/workspace/personal"]' "John Doe" "john@personal.com"
+  add_account "work" "Work" "gh-work" "$HOME/.ssh/id_work" \
+    '["'"$HOME"'/workspace/work"]' "John Work" "john@work.com"
+  save_state
+
+  setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "git@gh-work:owner/repo.git"
+  rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal"
+  cd "$HOME/workspace/personal/repo1"
+  [ "$(git remote get-url origin)" = "git@gh-personal:owner/repo.git" ]
 }
 
 @test "rewrite_repo_remotes leaves real-hostname remotes alone (issue #71)" {
@@ -393,4 +467,100 @@ setup_git_repo_with_remote() {
   local dir="$TEST_TEMP_DIR/somerepo"
   mkdir -p "$dir"
   ! repo_is_excluded "$dir"
+}
+
+# --- Issue #71 criterion 4 / R5: audit must not flag deliberately non-GitHub hosts ---
+
+@test "unknown_alias_in_remote ignores a host ssh config maps to a non-GitHub HostName (issue #71)" {
+  cat > "$SSH_CONFIG" <<'SSHEOF'
+Host gitlab
+  HostName gitlab.example.com
+SSHEOF
+  run unknown_alias_in_remote "git@gitlab:org/repo.git" "gh-personal"
+  [ "$status" -eq 1 ]
+}
+
+@test "unknown_alias_in_remote still reports a GitHub-mapped but unconfigured alias (issue #71)" {
+  cat > "$SSH_CONFIG" <<'SSHEOF'
+Host gh-old
+  HostName github.com
+SSHEOF
+  local result
+  result=$(unknown_alias_in_remote "git@gh-old:owner/repo.git" "gh-personal")
+  [ "$result" = "gh-old" ]
+}
+
+# --- Issue #74 / R6: access probe before rewriting a remote ---
+
+# Stub git so `ls-remote` is answered by the stub (offline) while every other
+# git call delegates to the real binary. GIT_STUB_LS_REMOTE_RC controls the
+# probe outcome; GIT_STUB_LOG records the invocation incl. GIT_SSH_COMMAND.
+setup_git_ls_remote_stub() {
+  GIT_STUB_BIN="$TEST_TEMP_DIR/gitstub"
+  GIT_STUB_LOG="$TEST_TEMP_DIR/git-stub.log"
+  mkdir -p "$GIT_STUB_BIN"
+  touch "$GIT_STUB_LOG"
+  local real_git
+  real_git="$(command -v git)"
+  cat > "$GIT_STUB_BIN/git" <<STUBEOF
+#!/usr/bin/env bash
+if [[ "\$1" == "ls-remote" ]]; then
+  echo "ls-remote url=\$2 GIT_SSH_COMMAND=\$GIT_SSH_COMMAND" >> "$GIT_STUB_LOG"
+  exit "\${GIT_STUB_LS_REMOTE_RC:-0}"
+fi
+exec "$real_git" "\$@"
+STUBEOF
+  chmod +x "$GIT_STUB_BIN/git"
+}
+
+@test "rewrite_repo_remotes probes access with the account key before set-url (issue #74)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  setup_git_ls_remote_stub
+  setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "git@github.com:user/repo.git"
+
+  GAS_REMOTE_ACCESS_CHECK=true GIT_STUB_LS_REMOTE_RC=0 PATH="$GIT_STUB_BIN:$PATH" \
+    rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal"
+  [ "$GAS_REWRITE_RESULT" = "rewritten" ]
+
+  cd "$HOME/workspace/personal/repo1"
+  [ "$(git remote get-url origin)" = "git@gh-personal:user/repo.git" ]
+
+  # The probe ran ls-remote against the NEW url with the account key pinned
+  grep -q "url=git@gh-personal:user/repo.git" "$GIT_STUB_LOG"
+  grep -q -- "-F /dev/null" "$GIT_STUB_LOG"
+  grep -q -- "-i $HOME/.ssh/id_personal" "$GIT_STUB_LOG"
+  grep -q -- "-o IdentitiesOnly=yes" "$GIT_STUB_LOG"
+}
+
+@test "rewrite_repo_remotes leaves the remote unchanged and reports broken when the probe fails (issue #74)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  setup_git_ls_remote_stub
+  setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "git@github.com:user/repo.git"
+
+  GAS_REMOTE_ACCESS_CHECK=true GIT_STUB_LS_REMOTE_RC=128 PATH="$GIT_STUB_BIN:$PATH" \
+    rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal"
+  [ "$GAS_REWRITE_RESULT" = "broken" ]
+
+  cd "$HOME/workspace/personal/repo1"
+  [ "$(git remote get-url origin)" = "git@github.com:user/repo.git" ]
+}
+
+@test "rewrite_repo_remotes dry-run never probes or changes the remote (issue #74)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  setup_git_ls_remote_stub
+  setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "git@github.com:user/repo.git"
+
+  GAS_REMOTE_ACCESS_CHECK=true GIT_STUB_LS_REMOTE_RC=128 PATH="$GIT_STUB_BIN:$PATH" \
+    rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal" "dry-run"
+  [ "$GAS_REWRITE_RESULT" = "rewritten" ]
+  [ ! -s "$GIT_STUB_LOG" ]
+
+  cd "$HOME/workspace/personal/repo1"
+  [ "$(git remote get-url origin)" = "git@github.com:user/repo.git" ]
 }

@@ -68,6 +68,11 @@ cmd_apply() {
     return 0
   fi
 
+  # Issue #70 criterion 4: aliases/workspaces removed from the managed blocks
+  # during this run are collected here and listed in the final summary.
+  GAS_REMOVED_SSH_ALIASES=""
+  GAS_REMOVED_GIT_WORKSPACES=""
+
   echo
   log_info "Applying configuration for $account_count account(s)..."
   echo
@@ -116,6 +121,20 @@ cmd_apply() {
   echo "  - SSH config updated with $account_count host alias(es)"
   echo "  - Git includeIf blocks configured for $account_count workspace(s)"
   echo "  - Pre-commit hook installed at $HOOKS_DIR/pre-commit"
+  # Issue #70 criterion 4: the final summary lists every removed alias and
+  # workspace, not only the mid-run warnings.
+  if [[ -n "${GAS_REMOVED_SSH_ALIASES:-}" ]]; then
+    echo "  - Removed SSH aliases no longer in config.json:"
+    while IFS= read -r removed_alias; do
+      if [[ -n "$removed_alias" ]]; then echo "      - $removed_alias"; fi
+    done <<< "$GAS_REMOVED_SSH_ALIASES"
+  fi
+  if [[ -n "${GAS_REMOVED_GIT_WORKSPACES:-}" ]]; then
+    echo "  - Removed workspaces no longer in config.json:"
+    while IFS= read -r removed_ws; do
+      if [[ -n "$removed_ws" ]]; then echo "      - $removed_ws"; fi
+    done <<< "$GAS_REMOVED_GIT_WORKSPACES"
+  fi
   echo
   echo "Test SSH connections with:"
   local ssh_alias
@@ -181,25 +200,29 @@ apply_to_current_repo() {
   log_success "Set local Git identity: $git_name <$git_email>"
 
   # Rewrite the origin remote to use the SSH host alias. If the remote
-  # currently points at a different alias (e.g. user is switching from
+  # currently points at a different GitHub alias (e.g. user is switching from
   # 'personal' to 'work'), normalize it back to github.com first so the
   # shared rewriter can process it. The character class excludes '.', so
   # genuine github.com URLs never match this branch — they are passed
-  # through to rewrite_repo_remotes which handles them directly.
+  # through to rewrite_repo_remotes which handles them directly. A dotless
+  # host that is neither a configured gas alias nor mapped to github.com in
+  # ~/.ssh/config may be a non-GitHub host and is left alone (issue #71
+  # criterion 4).
   log_info "Step 3/3: Rewriting origin remote..."
   local origin_url
   origin_url=$(git -C "$repo_root" remote get-url origin 2>/dev/null || echo "")
   if [[ -n "$origin_url" && "$origin_url" =~ ^git@([a-zA-Z0-9_-]+):(.*)$ ]]; then
     local current_host="${BASH_REMATCH[1]}"
-    if [[ "$current_host" != "$ssh_alias" ]]; then
+    if [[ "$current_host" != "$ssh_alias" ]] && host_is_github_alias "$current_host"; then
       git -C "$repo_root" remote set-url origin "git@github.com:${BASH_REMATCH[2]}"
     fi
   elif [[ -n "$origin_url" && "$origin_url" =~ ^ssh://git@([a-zA-Z0-9_-]+)/(.*)$ ]]; then
-    # Same normalization for ssh:// remotes already pointing at some alias:
-    # ssh://git@<alias>/path -> git@github.com:path so the shared rewriter
-    # emits the canonical scp-style form. The host class excludes '.', so
-    # ssh://git@github.com/... never matches and is handled by the rewriter.
-    if [[ "${BASH_REMATCH[1]}" != "$ssh_alias" ]]; then
+    # Same normalization for ssh:// remotes already pointing at some GitHub
+    # alias: ssh://git@<alias>/path -> git@github.com:path so the shared
+    # rewriter emits the canonical scp-style form. The host class excludes
+    # '.', so ssh://git@github.com/... never matches and is handled by the
+    # rewriter. Non-GitHub dotless hosts are left alone (issue #71).
+    if [[ "${BASH_REMATCH[1]}" != "$ssh_alias" ]] && host_is_github_alias "${BASH_REMATCH[1]}"; then
       git -C "$repo_root" remote set-url origin "git@github.com:${BASH_REMATCH[2]}"
     fi
   fi

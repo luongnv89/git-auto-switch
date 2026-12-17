@@ -147,9 +147,14 @@ cmd_audit() {
             echo "    Expected alias: $ssh_alias"
             echo "    Actual URL:     $origin_url"
             if [[ "$fix_mode" == true ]]; then
-              # Rewrite remote to use SSH alias
+              # Rewrite remote to use SSH alias (leaves non-GitHub hosts and
+              # repos the account cannot access unchanged — issue #71/#74)
               rewrite_repo_remotes "$repo" "$ssh_alias"
-              log_success "  Fixed: Rewrote remote to use $ssh_alias"
+              if [[ "${GAS_REWRITE_RESULT:-}" == "rewritten" ]]; then
+                log_success "  Fixed: Rewrote remote to use $ssh_alias"
+              else
+                log_warn "  Not fixed: remote left unchanged (${GAS_REWRITE_RESULT:-unchanged})"
+              fi
             fi
           fi
         fi

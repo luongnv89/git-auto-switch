@@ -494,3 +494,48 @@ setup_ssh_keygen_mock() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"Unexpected extra argument"* ]]
 }
+
+# --- Issue #70 criterion 4 (AC70-4): final summary lists removed entries ---
+
+@test "cmd_apply summary lists removed aliases and workspaces (issue #70 AC4)" {
+  create_test_state
+  save_state
+  setup_apply_command
+  export GAS_NO_PASSPHRASE=true
+
+  mkdir -p "$HOME/.ssh"
+  cat > "$SSH_CONFIG" <<SSHEOF
+$MARKER_START
+Host gh-personal
+  HostName github.com
+Host gh-stale
+  HostName github.com
+$MARKER_END
+SSHEOF
+  cat > "$GIT_CONFIG" <<GITEOF
+$MARKER_START
+[includeIf "gitdir:$HOME/workspace/stale/"]
+  path = $HOME/.gitconfig-personal
+$MARKER_END
+GITEOF
+
+  run cmd_apply --yes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Removed SSH aliases"* ]]
+  [[ "$output" == *"gh-stale"* ]]
+  [[ "$output" == *"Removed workspaces"* ]]
+  [[ "$output" == *"$HOME/workspace/stale"* ]]
+}
+
+@test "apply <id> leaves a dotless non-GitHub alias remote unchanged (issue #71 criterion 4)" {
+  create_test_state
+  save_state
+  setup_apply_command
+
+  setup_test_repo "$HOME/some/repo" "git@gitlab:org/repo.git"
+  cd "$HOME/some/repo"
+
+  run apply_to_current_repo "personal"
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$HOME/some/repo" remote get-url origin)" = "git@gitlab:org/repo.git" ]
+}

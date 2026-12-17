@@ -53,7 +53,7 @@ remove_managed_git_includes() {
     if [[ -n "$unknown_ws" ]]; then
       log_warn "The existing managed Git includeIf block contains workspaces not in config.json:"
       echo "$unknown_ws" | while IFS= read -r w; do
-        [[ -n "$w" ]] && echo "  - $w"
+        if [[ -n "$w" ]]; then echo "  - $w"; fi
       done
       if [[ "$no_prompt" != "true" && -t 0 ]]; then
         local confirm=""
@@ -65,6 +65,9 @@ remove_managed_git_includes() {
       else
         log_warn "Non-interactive mode: removing unknown workspaces without confirmation."
       fi
+      # Issue #70 criterion 4: record what was removed so the final apply
+      # summary can list every removed workspace.
+      GAS_REMOVED_GIT_WORKSPACES+="$unknown_ws"
     fi
 
     # Create backup first

@@ -9,6 +9,11 @@ setup() {
   mkdir -p "$HOME/workspace"
   mkdir -p "$HOME/.git-auto-switch"
 
+  # The remote access probe (issue #74) shells out to ssh; bats runs offline,
+  # so it is disabled here. Tests that exercise the probe enable it
+  # explicitly with a stubbed git/ssh (see remotes.bats).
+  export GAS_REMOTE_ACCESS_CHECK=false
+
   # Source the project
   PROJECT_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
   export PROJECT_ROOT
