@@ -3,13 +3,14 @@
 
 # Generate .gitconfig-{id} content for account
 generate_git_config_file() {
-  local account_json="$1"
+  parse_account_fields "$1"
+  _generate_git_config_file_from_fields
+}
 
-  local id git_name git_email ssh_key_path expanded_key_path
-  id=$(echo "$account_json" | jq -r '.id')
-  git_name=$(echo "$account_json" | jq -r '.git_name')
-  git_email=$(echo "$account_json" | jq -r '.git_email')
-  ssh_key_path=$(echo "$account_json" | jq -r '.ssh_key_path')
+# Emit from ACCT_* globals so indexed callers do not re-parse account JSON.
+_generate_git_config_file_from_fields() {
+  local id="$ACCT_ID" git_name="$ACCT_GIT_NAME" git_email="$ACCT_GIT_EMAIL"
+  local ssh_key_path="$ACCT_SSH_KEY_PATH" expanded_key_path
 
   # Emit-side guard (issue #95): a newline/quote in these fields would
   # inject arbitrary gitconfig directives, so validate before writing and
@@ -67,11 +68,8 @@ generate_git_include_block() {
   account_count=$(get_account_count)
 
   for ((i=0; i<account_count; i++)); do
-    local account
-    account=$(get_account_by_index "$i")
-
-    local id
-    id=$(echo "$account" | jq -r '.id')
+    read_account_fields "$i"
+    local id="$ACCT_ID"
 
     # Emit-side guard (issue #96): these lines land in the GLOBAL
     # ~/.gitconfig, so a quote/newline in the id or workspace would break
@@ -81,12 +79,10 @@ generate_git_include_block() {
       || die "Refusing to emit includeIf for invalid account id: '$id'"
 
     # Get all workspaces for this account
-    local workspaces_count
-    workspaces_count=$(echo "$account" | jq '.workspaces | length')
+    local workspaces_count=${#ACCT_WORKSPACES[@]}
 
     for ((j=0; j<workspaces_count; j++)); do
-      local workspace
-      workspace=$(echo "$account" | jq -r ".workspaces[$j]")
+      local workspace="${ACCT_WORKSPACES[$j]}"
 
       validate_workspace_path "$workspace" \
         || die "Refusing to emit includeIf for account '$id': invalid workspace path '$workspace'"

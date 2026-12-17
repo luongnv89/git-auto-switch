@@ -22,26 +22,18 @@ cmd_list() {
 
   # Print accounts with details
   for ((i=0; i<account_count; i++)); do
-    local account
-    account=$(get_account_by_index "$i")
-
-    local id name git_name git_email ssh_alias
-    id=$(echo "$account" | jq -r '.id')
-    name=$(echo "$account" | jq -r '.name')
-    git_name=$(echo "$account" | jq -r '.git_name')
-    git_email=$(echo "$account" | jq -r '.git_email')
-    ssh_alias=$(echo "$account" | jq -r '.ssh_alias')
+    # Reuse the load-time projection when possible (F-PERF-004).
+    read_account_fields "$i"
+    local id="$ACCT_ID" name="$ACCT_NAME" git_name="$ACCT_GIT_NAME" git_email="$ACCT_GIT_EMAIL" ssh_alias="$ACCT_SSH_ALIAS"
 
     echo "[$id] $name"
     echo "  Git:    $git_name <$git_email>"
     echo "  SSH:    $ssh_alias"
     echo "  Workspaces:"
 
-    local workspaces_count
-    workspaces_count=$(echo "$account" | jq '.workspaces | length')
+    local workspaces_count=${#ACCT_WORKSPACES[@]}
     for ((j=0; j<workspaces_count; j++)); do
-      local workspace
-      workspace=$(echo "$account" | jq -r ".workspaces[$j]")
+      local workspace="${ACCT_WORKSPACES[$j]}"
       echo "    - $workspace"
     done
     echo

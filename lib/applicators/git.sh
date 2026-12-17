@@ -92,14 +92,16 @@ remove_managed_git_includes() {
 
 # Create per-account gitconfig file
 create_git_config_file() {
-  local account_json="$1"
+  parse_account_fields "$1"
+  _create_git_config_file_from_fields
+}
 
-  local id
-  id=$(echo "$account_json" | jq -r '.id')
-
+# Create from ACCT_* globals so the apply loop does not re-parse account JSON.
+_create_git_config_file_from_fields() {
+  local id="$ACCT_ID"
   local config_path="$HOME/.gitconfig-$id"
   local content
-  content=$(generate_git_config_file "$account_json")
+  content=$(_generate_git_config_file_from_fields)
 
   echo "$content" > "$config_path"
   log_info "Created Git config: $config_path"
@@ -122,9 +124,8 @@ apply_git_config() {
   account_count=$(get_account_count)
 
   for ((i=0; i<account_count; i++)); do
-    local account
-    account=$(get_account_by_index "$i")
-    create_git_config_file "$account"
+    read_account_fields "$i"
+    _create_git_config_file_from_fields
   done
 
   # Generate and append includeIf blocks
@@ -141,11 +142,8 @@ apply_git_config() {
 
 # Set default Git identity
 set_default_git_identity() {
-  local account_json="$1"
-
-  local git_name git_email
-  git_name=$(echo "$account_json" | jq -r '.git_name')
-  git_email=$(echo "$account_json" | jq -r '.git_email')
+  parse_account_fields "$1"
+  local git_name="$ACCT_GIT_NAME" git_email="$ACCT_GIT_EMAIL"
 
   git config --global user.name "$git_name"
   git config --global user.email "$git_email"

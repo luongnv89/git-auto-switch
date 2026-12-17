@@ -3,11 +3,13 @@
 
 # Generate SSH config entry for a single account
 generate_ssh_config_entry() {
-  local account_json="$1"
+  parse_account_fields "$1"
+  _generate_ssh_config_entry_from_fields
+}
 
-  local ssh_alias ssh_key_path
-  ssh_alias=$(echo "$account_json" | jq -r '.ssh_alias')
-  ssh_key_path=$(echo "$account_json" | jq -r '.ssh_key_path')
+# Emit from ACCT_* globals so indexed callers do not re-parse account JSON.
+_generate_ssh_config_entry_from_fields() {
+  local ssh_alias="$ACCT_SSH_ALIAS" ssh_key_path="$ACCT_SSH_KEY_PATH"
 
   # Emit-side guard (issue #97): a newline in the alias or key path would
   # inject arbitrary ssh directives (e.g. ProxyCommand) that execute on
@@ -42,9 +44,8 @@ generate_ssh_config() {
   account_count=$(get_account_count)
 
   for ((i=0; i<account_count; i++)); do
-    local account
-    account=$(get_account_by_index "$i")
-    generate_ssh_config_entry "$account"
+    read_account_fields "$i"
+    _generate_ssh_config_entry_from_fields
   done
 
   echo "$MARKER_END"

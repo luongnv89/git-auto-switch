@@ -13,10 +13,10 @@ cmd_current() {
   # Find matching account by checking if current dir is inside any workspace.
   # Routes through find_account_by_workspace so this match uses the same
   # canonicalizer (expand_path) as apply/audit/validate.
-  local account
-  account=$(find_account_by_workspace "$current_dir")
+  local account_index
+  account_index=$(find_account_index_by_workspace "$current_dir")
 
-  if [[ -z "$account" || "$account" == "null" ]]; then
+  if [[ -z "$account_index" ]]; then
     echo
     log_warn "No account configured for this directory"
     echo "  Current directory: $current_dir"
@@ -35,12 +35,9 @@ cmd_current() {
     return 1
   fi
 
-  local id name ssh_alias git_name git_email
-  id=$(echo "$account" | jq -r '.id')
-  name=$(echo "$account" | jq -r '.name')
-  ssh_alias=$(echo "$account" | jq -r '.ssh_alias')
-  git_name=$(echo "$account" | jq -r '.git_name')
-  git_email=$(echo "$account" | jq -r '.git_email')
+  # Reuse the load-time projection when possible (F-PERF-004).
+  read_account_fields "$account_index"
+  local id="$ACCT_ID" name="$ACCT_NAME" ssh_alias="$ACCT_SSH_ALIAS" git_name="$ACCT_GIT_NAME" git_email="$ACCT_GIT_EMAIL"
 
   echo
   echo "========================================"
@@ -57,11 +54,9 @@ cmd_current() {
 
   # Show workspaces for this account
   echo "  Workspaces:"
-  local workspaces_count
-  workspaces_count=$(echo "$account" | jq '.workspaces | length')
+  local workspaces_count=${#ACCT_WORKSPACES[@]}
   for ((i=0; i<workspaces_count; i++)); do
-    local ws
-    ws=$(echo "$account" | jq -r ".workspaces[$i]")
+    local ws="${ACCT_WORKSPACES[$i]}"
     echo "    - $ws"
   done
   echo

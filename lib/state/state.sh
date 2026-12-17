@@ -4,6 +4,12 @@
 # Global state variable
 STATE_JSON=""
 
+# The projection cache is bounded by the current account count. Comparing the
+# exact source string invalidates every entry after a state write without a
+# checksum subprocess.
+GAS_ACCOUNT_PROJECTION_CACHE=()
+GAS_ACCOUNT_PROJECTION_CACHE_SOURCE=""
+
 # Initialize empty state
 init_state() {
   STATE_JSON=$(cat <<EOF
@@ -305,42 +311,87 @@ get_account_by_index() {
   echo "$STATE_JSON" | jq ".accounts[$index]"
 }
 
-# jq program for the single-projection account extraction (F-PERF-001/003).
-# Output: line 1 joins the scalar fields with \x1f (ASCII unit separator —
-# unlike a tab it is not IFS whitespace, so empty fields survive `IFS= read`);
-# each following line is one workspace entry.
+# jq program for the single-projection account extraction (F-PERF-001/003/004).
+# Values are codepoint-encoded so backslashes, newlines and delimiter bytes
+# survive command substitution. US (\x1f) separates the six scalar fields; RS
+# (\x1e) separates the scalar record, then each workspace. The unpacker decodes
+# with Bash's builtin printf %b, preserving values for the emit-side validators.
 GAS_ACCOUNT_PROJECTION='
-  ([.id, .name, .ssh_alias, .ssh_key_path, .git_name, .git_email]
-    | map(. // "" | tostring) | join("\u001f")),
-  (if (.workspaces | type) == "array" then .workspaces[] else empty end)'
+  def gas_account_encode:
+    (. // "" | tostring)
+    | explode
+    | map(
+        if . == 92 then [92, 92]
+        elif . == 10 then [92, 110]
+        elif . == 13 then [92, 114]
+        elif . == 31 then [92, 120, 49, 102]
+        elif . == 30 then [92, 120, 49, 101]
+        else [.]
+        end)
+    | flatten
+    | implode;
+  (([.id, .name, .ssh_alias, .ssh_key_path, .git_name, .git_email]
+    | map(gas_account_encode) | join("\u001f"))
+    + "\u001e"
+    + (if (.workspaces | type) == "array"
+       then (.workspaces | map(gas_account_encode) | join("\u001e"))
+       else "" end))'
 
 # Unpack a projection dump (see GAS_ACCOUNT_PROJECTION) into globals:
 # ACCT_ID, ACCT_NAME, ACCT_SSH_ALIAS, ACCT_SSH_KEY_PATH, ACCT_GIT_NAME,
 # ACCT_GIT_EMAIL and the ACCT_WORKSPACES array.
 _unpack_account_fields() {
-  ACCT_ID=""
-  ACCT_NAME=""
-  ACCT_SSH_ALIAS=""
-  ACCT_SSH_KEY_PATH=""
-  ACCT_GIT_NAME=""
-  ACCT_GIT_EMAIL=""
-  ACCT_WORKSPACES=()
+  local data="$1"
+  local scalar_data="${data%%$'\x1e'*}"
+  local workspace_data=""
+  if [[ "$data" == *$'\x1e'* ]]; then
+    workspace_data="${data#*$'\x1e'}"
+  fi
 
-  local ws
-  {
-    IFS=$'\x1f' read -r ACCT_ID ACCT_NAME ACCT_SSH_ALIAS ACCT_SSH_KEY_PATH ACCT_GIT_NAME ACCT_GIT_EMAIL
-    while IFS= read -r ws; do
-      ACCT_WORKSPACES+=("$ws")
+  local encoded_id="" encoded_name="" encoded_alias="" encoded_key=""
+  local encoded_name_git="" encoded_email=""
+  IFS=$'\x1f' read -r encoded_id encoded_name encoded_alias encoded_key encoded_name_git encoded_email <<< "$scalar_data"
+  printf -v ACCT_ID '%b' "$encoded_id"
+  printf -v ACCT_NAME '%b' "$encoded_name"
+  printf -v ACCT_SSH_ALIAS '%b' "$encoded_alias"
+  printf -v ACCT_SSH_KEY_PATH '%b' "$encoded_key"
+  printf -v ACCT_GIT_NAME '%b' "$encoded_name_git"
+  printf -v ACCT_GIT_EMAIL '%b' "$encoded_email"
+
+  ACCT_WORKSPACES=()
+  if [[ -n "$workspace_data" ]]; then
+    IFS=$'\x1e' read -r -a ACCT_WORKSPACES <<< "$workspace_data"
+    local i encoded_ws decoded_ws
+    for ((i=0; i<${#ACCT_WORKSPACES[@]}; i++)); do
+      encoded_ws="${ACCT_WORKSPACES[$i]}"
+      printf -v decoded_ws '%b' "$encoded_ws"
+      ACCT_WORKSPACES[i]="$decoded_ws"
     done
-  } <<< "$1"
+  fi
 }
 
 # Populate the ACCT_* globals from .accounts[index] of $STATE_JSON — one jq
-# call per account instead of one subprocess per field (the N+1 pattern this
-# replaces).
+# call per account and state version, reused by load validation and the command.
 read_account_fields() {
-  _unpack_account_fields "$(echo "$STATE_JSON" | jq -r --argjson i "$1" \
-    ".accounts[\$i] | ($GAS_ACCOUNT_PROJECTION)")"
+  local index="$1"
+  case "$index" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+
+  if [[ "${GAS_ACCOUNT_PROJECTION_CACHE_SOURCE:-}" != "$STATE_JSON" ]]; then
+    GAS_ACCOUNT_PROJECTION_CACHE=()
+    GAS_ACCOUNT_PROJECTION_CACHE_SOURCE="$STATE_JSON"
+  fi
+
+  local projection
+  if [[ -n "${GAS_ACCOUNT_PROJECTION_CACHE[$index]+cached}" ]]; then
+    projection="${GAS_ACCOUNT_PROJECTION_CACHE[$index]}"
+  else
+    projection=$(echo "$STATE_JSON" | jq -r --argjson i "$index" \
+      ".accounts[\$i] | ($GAS_ACCOUNT_PROJECTION)") || return 1
+    GAS_ACCOUNT_PROJECTION_CACHE[index]="$projection"
+  fi
+  _unpack_account_fields "$projection"
 }
 
 # Populate the ACCT_* globals from an account JSON object (e.g. the result of
@@ -354,8 +405,8 @@ list_account_ids() {
   echo "$STATE_JSON" | jq -r '.accounts[].id'
 }
 
-# Find account by workspace (for pre-commit hook and `gas current`)
-find_account_by_workspace() {
+# Find an account index by workspace (for pre-commit hook and `gas current`).
+find_account_index_by_workspace() {
   local repo_path="$1"
   # Both sides of the comparison go through the same two-step canonicalization
   # (expand_path, then physical_path) — the same helpers apply/audit/validate
@@ -380,10 +431,19 @@ find_account_by_workspace() {
   while IFS=$'\t' read -r idx ws; do
     expanded_ws=$(physical_path "$(expand_path "$ws")")
     if [[ "${expanded_repo}/" == "${expanded_ws}/"* ]]; then
-      echo "$STATE_JSON" | jq ".accounts[$idx]"
+      printf '%s\n' "$idx"
       return 0
     fi
   done <<< "$pairs"
+  return 0
+}
+
+# Get account JSON by workspace for callers that need the object.
+find_account_by_workspace() {
+  local idx
+  idx=$(find_account_index_by_workspace "$1")
+  [[ -n "$idx" ]] || return 0
+  get_account_by_index "$idx"
 }
 
 # Check if account ID exists
