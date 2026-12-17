@@ -146,9 +146,12 @@ ssh_config_hostname_for() {
   ' "$config_file"
 }
 
-# True (0) when a dotless URL host is a GitHub alias gas may rewrite: either a
-# configured gas alias in config.json, or a Host entry in ~/.ssh/config whose
-# HostName is github.com. Any other dotless host (e.g. git@gitlab:...) is NOT
+# True (0) when a dotless URL host is a GitHub alias gas may rewrite
+# (issue #71): a configured gas alias in config.json, a Host entry in
+# ~/.ssh/config whose HostName is github.com, or — with NO ssh-config entry
+# at all — a stale/unknown gas alias (a dotless host that nothing maps cannot
+# resolve anyway, so it is treated as a removed gas alias and rewritten).
+# A dotted host, or a Host entry mapped to any other HostName, is NOT
 # GitHub and must never be rewritten (issue #71 criterion 4).
 host_is_github_alias() {
   local host="$1"
@@ -157,7 +160,14 @@ host_is_github_alias() {
       '[.accounts[] | select(.ssh_alias == $h)] | length > 0' >/dev/null 2>&1; then
     return 0
   fi
-  [[ "$(ssh_config_hostname_for "$host")" == "github.com" ]]
+  local mapped
+  mapped=$(ssh_config_hostname_for "$host")
+  if [[ -n "$mapped" ]]; then
+    [[ "$mapped" == "github.com" ]]
+    return
+  fi
+  # No ssh-config entry and dotless: stale gas alias — safe to rewrite
+  return 0
 }
 
 # SSH key path configured for an alias in config.json (empty when unknown).
@@ -169,11 +179,20 @@ ssh_key_path_for_alias() {
 }
 
 # Bounded access probe (issue #74): can the workspace account actually read
-# the repository at $1? Runs `git ls-remote` with GIT_SSH_COMMAND pinned to
-# the account's key (-F /dev/null -o IdentitiesOnly=yes, BatchMode so it can
-# never hang on a prompt). Returns 0 when access works. Skipped (returns 0)
-# in dry-run previews, when GAS_REMOTE_ACCESS_CHECK=false (offline runs), or
-# when the account key does not exist yet — there is nothing to probe with.
+# the repository at $1? $1 must be the RESOLVABLE github.com form of the
+# target URL (git@github.com:<path>) — an alias URL probed with -F /dev/null
+# can never resolve. Runs `git ls-remote` with GIT_SSH_COMMAND pinned to the
+# account's key (-F /dev/null -o IdentitiesOnly=yes -o BatchMode=yes so it can
+# never hang on a prompt) and StrictHostKeyChecking=yes — never accept-new;
+# the github.com host key must already be pinned in known_hosts (the repo's
+# fingerprint trust model, see ensure_github_known_hosts).
+# Return codes: 0 = access confirmed (rewrite); 1 = access denied
+# ('Repository not found' / access denied / 403/404 — leave unchanged, broken);
+# 2 = cannot verify (key not registered 'Permission denied (publickey)', DNS or
+# network errors, host-key verification failure) — warn and proceed with the
+# rewrite (pre-#74 behavior) so offline runs stay green.
+# Skipped (returns 0) when GAS_REMOTE_ACCESS_CHECK=false (offline harnesses)
+# or when the account key does not exist yet — nothing to probe with.
 probe_remote_access() {
   local url="$1" alias="$2"
   if [[ "${GAS_REMOTE_ACCESS_CHECK:-true}" == "false" ]]; then
@@ -184,18 +203,48 @@ probe_remote_access() {
   [[ -n "$key" ]] || return 0
   expanded_key=$(expand_path "$key")
   [[ -f "$expanded_key" ]] || return 0
-  local ssh_cmd="ssh -F /dev/null -i $expanded_key -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new"
-  GIT_SSH_COMMAND="$ssh_cmd" git ls-remote "$url" >/dev/null 2>&1
+  # Pin github.com's host key before trusting the connection (best effort:
+  # if the pinned keys cannot be fetched, the probe below fails with 'Host
+  # key verification failed' and is classified as cannot-verify).
+  local known_hosts_file="${GAS_SSH_KNOWN_HOSTS:-$HOME/.ssh/known_hosts}"
+  if ! grep -q "^github.com " "$known_hosts_file" 2>/dev/null; then
+    ensure_github_known_hosts >/dev/null 2>&1 || true
+  fi
+  local ssh_cmd="ssh -F /dev/null -i $expanded_key -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes"
+  local err rc
+  err=$(GIT_SSH_COMMAND="$ssh_cmd" git ls-remote "$url" 2>&1 >/dev/null)
+  rc=$?
+  if [[ $rc -eq 0 ]]; then
+    return 0
+  fi
+  local lower
+  lower=$(printf '%s' "$err" | tr '[:upper:]' '[:lower:]')
+  if printf '%s' "$lower" | grep -qE "repository not found|access denied|403|404|do not have access|permission denied to"; then
+    return 1
+  fi
+  return 2
 }
 
-# Perform `git remote set-url origin $1` after the access probe. On probe
-# failure the remote is left unchanged and GAS_REWRITE_RESULT=broken.
+# Perform `git remote set-url origin $1` after the access probe (issue #74).
+# The probe runs against the resolvable github.com form of the target URL.
+# Probe outcome 1 (access denied) leaves the remote unchanged and sets
+# GAS_REWRITE_RESULT=broken; outcome 2 (cannot verify) warns and proceeds.
 # Returns 0 when the URL was set, 1 when it was left unchanged.
 set_origin_url_checked() {
   local new_url="$1" ssh_alias="$2"
-  if ! probe_remote_access "$new_url" "$ssh_alias"; then
+  local probe_url="$new_url"
+  if [[ "$new_url" == git@*:* ]]; then
+    probe_url="git@github.com:${new_url#git@*:}"
+  fi
+  local rc=0
+  probe_remote_access "$probe_url" "$ssh_alias"
+  rc=$?
+  if [[ $rc -eq 1 ]]; then
     GAS_REWRITE_RESULT="broken"
     return 1
+  fi
+  if [[ $rc -eq 2 ]]; then
+    log_warn "Could not verify that account '$ssh_alias' can access ${new_url#git@*:} — proceeding with the rewrite"
   fi
   git remote set-url origin "$new_url"
   return 0

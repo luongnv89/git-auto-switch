@@ -215,3 +215,34 @@ setup_repo_with_own_hook() {
   [[ "$output" == *"identity mismatch"* ]]
   [ ! -f "$marker" ]
 }
+
+# --- Cycle 2: no_prompt threading (R4-yes) and preserved hooksPath in validate ---
+
+@test "configure_global_hooks with no_prompt=true keeps an existing hooksPath without prompting (issue #73)" {
+  git config --global core.hooksPath "/some/other/path"
+
+  run configure_global_hooks "true"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Existing global core.hooksPath"* ]]
+  [ "$(git config --global core.hooksPath)" = "/some/other/path" ]
+}
+
+@test "validate_hook accepts a user-preserved hooksPath other than HOOKS_DIR (issue #73)" {
+  create_test_state
+  apply_pre_commit_hook
+  git config --global core.hooksPath "/some/other/path"
+
+  run validate_hook
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"preserved"* ]]
+}
+
+@test "validate_hook still errors when global hooksPath is unset (issue #73)" {
+  create_test_state
+  apply_pre_commit_hook
+  git config --global --unset core.hooksPath 2>/dev/null || true
+
+  run validate_hook
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Global hooks path not configured"* ]]
+}

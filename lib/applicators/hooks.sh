@@ -42,14 +42,16 @@ apply_pre_commit_hook() {
 # Configure git to use global hooks directory.
 # Issue #73 criterion 4: an existing global core.hooksPath is NEVER replaced
 # without the user agreeing. Interactive runs prompt [y/N] and keep the
-# existing value on anything but "y"; non-interactive runs warn and leave it
-# untouched. The value is only written when it is absent or already equal.
+# existing value on anything but "y"; non-interactive runs (also --yes /
+# --no-prompt, passed as $1) warn and leave it untouched. The value is only
+# written when it is absent or already equal.
 configure_global_hooks() {
+  local no_prompt="${1:-false}"
   local existing
   existing=$(git config --global core.hooksPath 2>/dev/null || echo "")
 
   if [[ -n "$existing" && "$existing" != "$HOOKS_DIR" ]]; then
-    if [[ -t 0 ]]; then
+    if [[ "$no_prompt" != "true" && -t 0 ]]; then
       local confirm=""
       read -rp "Existing global core.hooksPath is '$existing'. Replace it with $HOOKS_DIR? [y/N] " confirm
       if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
@@ -86,14 +88,19 @@ validate_hook() {
     ((errors++))
   fi
 
-  # Check global hooks path is configured
+  # Check global hooks path is configured. Only a MISSING global core.hooksPath
+  # is an error: a value other than $HOOKS_DIR is a legitimate, user-preserved
+  # configuration (issue #73 criterion 4) — managed workspaces still get the
+  # gas hook via their includeIf gitconfig.
   local hooks_path
   hooks_path=$(git config --global core.hooksPath 2>/dev/null || echo "")
-  if [[ "$hooks_path" != "$HOOKS_DIR" ]]; then
-    log_error "Global hooks path not configured correctly"
+  if [[ -z "$hooks_path" ]]; then
+    log_error "Global hooks path not configured"
     log_error "  Expected: $HOOKS_DIR"
-    log_error "  Actual: $hooks_path"
     ((errors++))
+  elif [[ "$hooks_path" != "$HOOKS_DIR" ]]; then
+    log_warn "Global core.hooksPath is '$hooks_path' (preserved), not $HOOKS_DIR"
+    log_info "Managed workspaces still get the gas hook via their includeIf gitconfig."
   fi
 
   return $errors

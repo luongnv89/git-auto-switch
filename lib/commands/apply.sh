@@ -100,7 +100,7 @@ cmd_apply() {
   # Step 4: Install pre-commit hook
   log_info "Step 4/5: Installing pre-commit hook..."
   apply_pre_commit_hook
-  configure_global_hooks
+  configure_global_hooks "$no_prompt"
 
   # Step 5: Rewrite remotes
   log_info "Step 5/5: Rewriting repository remotes..."

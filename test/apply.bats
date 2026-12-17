@@ -532,10 +532,34 @@ GITEOF
   save_state
   setup_apply_command
 
+  # git@gitlab: is dotless, but ~/.ssh/config maps it to a non-GitHub
+  # HostName — a deliberately configured non-GitHub host, never rewritten.
+  mkdir -p "$HOME/.ssh"
+  cat > "$SSH_CONFIG" <<'SSHEOF'
+Host gitlab
+  HostName gitlab.example.com
+  User git
+SSHEOF
+
   setup_test_repo "$HOME/some/repo" "git@gitlab:org/repo.git"
   cd "$HOME/some/repo"
 
   run apply_to_current_repo "personal"
   [ "$status" -eq 0 ]
   [ "$(git -C "$HOME/some/repo" remote get-url origin)" = "git@gitlab:org/repo.git" ]
+}
+
+@test "cmd_apply --yes keeps a pre-existing different global hooksPath without prompting (issue #73)" {
+  create_test_state
+  save_state
+  setup_apply_command
+  export GAS_NO_PASSPHRASE=true
+
+  git config --global core.hooksPath "/some/other/path"
+
+  run cmd_apply --yes </dev/null
+  [ "$status" -eq 0 ]
+  # --yes must never pause for confirmation: the pre-existing value is kept
+  [ "$(git config --global core.hooksPath)" = "/some/other/path" ]
+  [[ "$output" != *"Replace it with"* ]]
 }
