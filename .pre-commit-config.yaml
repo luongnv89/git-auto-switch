@@ -1,7 +1,11 @@
 # Pre-commit gates for git-auto-switch (F-CI-003).
-# Install once with: pre-commit install
+# Install once with: pre-commit install && pre-commit install --hook-type pre-push
 # Run on demand with: pre-commit run --all-files
+#                     pre-commit run --all-files --hook-stage pre-push
 # Every `repo` rev is pinned; no floating refs.
+
+# A hook with no `stages:` would otherwise also run on every push.
+default_stages: [pre-commit]
 
 repos:
   # Whitespace / file hygiene on all files.
@@ -10,8 +14,10 @@ repos:
     hooks:
       - id: trailing-whitespace
       - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
 
-  # Python lint gate: same `ruff check` the CI python job runs.
+  # Python lint gate: the only place ruff runs (CI re-runs this hook).
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.16.4
     hooks:
@@ -29,8 +35,83 @@ repos:
         files: '^(git-auto-switch|install-curl\.sh|lib/.+\.sh|scripts/.+\.sh)$'
         args: ["--source-path=lib", "--severity=warning"]
 
-  # Secret scan gate: same gitleaks pass the CI security job runs.
+  # Secret scan gate: staged changes only. The CI security job scans the
+  # full git history.
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1
     hooks:
       - id: gitleaks
+
+  - repo: local
+    hooks:
+      # Commit stage: fast checks, each only when its files change.
+      - id: version-check
+        name: version copies match VERSION
+        entry: bash scripts/check-version.sh
+        language: system
+        pass_filenames: false
+        files: '^(VERSION|package(-lock)?\.json|pyproject\.toml|git_auto_switch/__init__\.py|lib/core/constants\.sh|scripts/check-version\.sh)$'
+
+      # The whole Python suite takes under a second. pre-commit installs
+      # pytest itself, so no virtual environment is needed.
+      - id: pytest
+        name: pytest (pip launcher)
+        entry: python -m pytest -q -p no:cacheprovider tests/
+        language: python
+        additional_dependencies: ["pytest==9.2.0"]
+        pass_filenames: false
+        files: '^(git_auto_switch/.+\.py|tests/.+\.py|pyproject\.toml)$'
+
+      - id: node-syntax
+        name: node --check (npm launcher)
+        entry: bash -c 'for f in "$@"; do node --check "$f" || exit 1; done' --
+        language: system
+        files: '^(index|bin/.+)\.js$'
+
+      # Fails when regenerating the lockfile changes it.
+      - id: npm-lockfile
+        name: package-lock.json is in sync
+        entry: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+        language: system
+        pass_filenames: false
+        files: '^package(-lock)?\.json$'
+
+      # Push stage: the full suites. always_run: a deletion-only push passes
+      # no file and would skip them.
+      - id: bats-suite
+        name: bats suite
+        entry: bash scripts/run-bats.sh
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: e2e-cli
+        name: CLI end-to-end tests
+        entry: bash scripts/e2e_test.sh
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: npm-pack
+        name: npm pack (dry run)
+        entry: npm pack --dry-run
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+  # Workflow lint (actionlint, shellcheck on run: steps when installed) and
+  # workflow security (zizmor, offline: no GitHub API calls). Both run only
+  # when a workflow, dependabot.yml or this file changes.
+  - repo: https://github.com/Mateusz-Grzelinski/actionlint-py
+    rev: v1.7.12.25
+    hooks:
+      - id: actionlint
+
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: v1.33.1
+    hooks:
+      - id: zizmor
+        args: ["--no-progress", "--offline"]

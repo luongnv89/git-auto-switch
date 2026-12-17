@@ -33,6 +33,18 @@ Thank you for your interest in contributing!
     make check-deps
     ```
 
+4. Install the Git hooks (`brew install pre-commit` or `pip install pre-commit`):
+    ```bash
+    pre-commit install
+    pre-commit install --hook-type pre-push
+    ```
+
+    Commits run lint, secret and version checks on the changed files. Pushes
+    run the bats suite (`scripts/run-bats.sh`) and the CLI end-to-end tests
+    (`scripts/e2e_test.sh`), in under a minute. CI re-runs both stages, so
+    `--no-verify` only delays a failure. `pre-commit install` refuses while a
+    global `core.hooksPath` is set, which `gas apply` does.
+
 ## Fresh checkout → working suite (recorded)
 
 From a clean checkout, this single sequence ends with `bats test/`
@@ -154,8 +166,8 @@ live in the repository admin page and are not changed by this file.
 
 - `main` accepts changes **only** through pull requests — no direct pushes.
 - Every PR must be green on **all** jobs in `.github/workflows/ci.yml`
-  (ShellCheck, Tests, Python, Node, Lockfile freshness, Coverage) before
-  merging.
+  that runs on pull requests (both "Verify hooks were not bypassed" legs and
+  the secret scan) before merging.
 - Branches must be up to date with `main` before merging.
 - Force-pushes to `main` and deletion of `main` stay disabled.
 
