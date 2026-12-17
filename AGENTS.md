@@ -9,59 +9,39 @@ must never commit as the wrong account; the hook is the last guard.
 
 ## Commands
 
-Do not duplicate the command reference here. See `CLAUDE.md` (Key commands)
-and `CONTRIBUTING.md` (Build and Test) for the recorded lint/test/install
-invocations.
-
-## Layout
-
-- Entry: `git-auto-switch` -> `lib/cli/router.sh` + `lib/cli/help.sh`
-- Launcher bootstrap: `lib/bootstrap.sh` — the single OS/PM detection and
-  dependency-install implementation shared by the npm shim
-  (`bin/git-auto-switch.js`), the pip shim (`git_auto_switch/cli.py`), and
-  `install-curl.sh`
-- Commands: `lib/commands/` (one file per subcommand)
-- Shared: `lib/core/`, `lib/state/`; output: `lib/generators/`,
-  `lib/applicators/`
-- Tests: `test/` (bats suite plus `test_helper.bash`)
-- Packaging: `bin/`, `git_auto_switch/`, `install-curl.sh`
-
-## Conventions
-
-- One bats file per command: new/changed `gas <command>` behavior needs a
-  matching `test/<command>.bats`; use `test/test_helper.bash` for setup.
-- To add a test: copy the closest existing bats file, cover the new flag or
-  edge case, then run the recorded suite via the invocation in `CLAUDE.md`.
-- Single-file check: run the one bats file for the touched command while
-  iterating; run the full suite before opening a PR.
-- Keep every shell file ShellCheck-clean per `.shellcheckrc`
-  (`shell=bash`, `source-path=lib`, `SC2034` disabled); the recorded lint
-  command in `CLAUDE.md` must pass.
-- Bash deltas from defaults: 2-space indent, quoted vars (`"$var"`),
-  `[[ ]]` conditionals, `read -r`; comment non-obvious logic.
-- Subagents: keep research/audit output to a short summary with file paths
-  and line numbers; never bypass the hook or commit identity fixtures.
+- Hooks, once per clone: `pre-commit install && pre-commit install --hook-type pre-push`
+- Lint: `make lint` (ShellCheck on `git-auto-switch`, `install-curl.sh`, `lib/**/*.sh`, `scripts/*.sh`)
+- Test one file: `bats test/<command>.bats`
+- Test all: `bash scripts/run-bats.sh` (~45 s, files in parallel); `make test` runs the same suite serially
+- Python launcher tests: `pre-commit run pytest --all-files` (pytest is not installed system-wide)
+- CLI end to end: `bash scripts/e2e_test.sh` (runs `gas` against a temporary `HOME`)
+- Versions: `make version-check`; on a release bump run `scripts/check-version.sh --sync`, never edit the copies of `VERSION` by hand
 
 ## Constraints
 
-- Never edit generated output or commit secrets; build/test needs only
-  `HOME`-relative state under `~/.git-auto-switch/`.
-- Don't push to `main` unless asked; open a PR after lint + tests pass.
-- Preserve existing `gas` subcommand names and flags (see `README.md`).
-- Release bumps keep `VERSION`, `package.json`, and `pyproject.toml` in sync.
+- Never: `--no-verify` on commit or push (CI re-runs both hook stages), commit secrets, push to `main`
+- Never run `gas init`, `gas apply`, `gas add` or `make install` with your real `HOME`: they rewrite `~/.ssh/config`, `~/.gitconfig` and the global `core.hooksPath`. Use `scripts/e2e_test.sh` or a bats test
+- `set -euo pipefail` lives only in scripts that run as a process (`git-auto-switch`, `lib/bootstrap.sh`, `scripts/*.sh`) and in the hook `lib/generators/hooks.sh` emits; other modules under `lib/` never call `set`, and use `return` for errors (`exit` only for fatal top-level paths). `install-curl.sh` handles errors per command, with no global `set -e`
+- Keep Bash 3.2 compatible (macOS system bash): no `declare -A`, `mapfile` or `${var,,}`; guard empty arrays under `set -u` (`lib/bootstrap.sh` shows the `:-` form)
+- Ask first: a new runtime dependency (the packages declare none), renaming a `gas` subcommand or flag (see `README.md`)
 
 ## Done when
 
-- The recorded lint and full-suite invocations in `CLAUDE.md` pass.
-- Changed `gas <command>` behavior has a matching `test/<command>.bats`.
-- Version sources still agree if the release was touched.
+- `make all` passes (lint, bats, version check)
+- `pre-commit run --all-files --hook-stage pre-push` passes (bats, end to end, `npm pack`)
+- New or changed `gas <command>` behavior has a matching `test/<command>.bats`. Bats does not enable `set -u` for sourced functions, so test unset-argument paths through `bash "$PROJECT_ROOT/git-auto-switch"`
+- A CLI change was checked with `.agents/skills/verify/SKILL.md`
+
+## Conventions
+
+- Test setup comes from `test/test_helper.bash` (a temporary `HOME` per test); copy the closest existing `test/*.bats`
+- Repository scans are cached for 300 s; a test that creates repositories between commands sets `GAS_SCAN_CACHE_TTL=0`
 
 ## Read when needed
 
-- Commands/flags: `CLAUDE.md`, then `CONTRIBUTING.md`
-- User workflows and command table: `README.md`
-- Lint scope and config: `Makefile`, `.shellcheckrc`
-- Test setup helpers: `test/test_helper.bash`
+- User-facing commands and flags: `README.md`
+- Contributor setup and toolchain: `CONTRIBUTING.md`
+- Coverage baseline: `COVERAGE.md`
 
 ## Token Efficiency
 - Never re-read files you just wrote or edited. You know the contents.

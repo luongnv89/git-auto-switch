@@ -6,15 +6,27 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # Wait a week before proposing a new release, so a compromised
+    # publish is usually caught and pulled before it reaches this repo.
+    cooldown:
+      default-days: 7
 
   # npm: keep package.json / package-lock.json dependencies current.
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
       interval: "weekly"
+    # Wait a week before proposing a new release, so a compromised
+    # publish is usually caught and pulled before it reaches this repo.
+    cooldown:
+      default-days: 7
 
   # Python packaging metadata (pyproject.toml).
   - package-ecosystem: "pip"
     directory: "/"
     schedule:
       interval: "weekly"
+    # Wait a week before proposing a new release, so a compromised
+    # publish is usually caught and pulled before it reaches this repo.
+    cooldown:
+      default-days: 7

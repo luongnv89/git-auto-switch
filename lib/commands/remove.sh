@@ -2,7 +2,7 @@
 # Remove an account
 
 cmd_remove() {
-  local account_id="$1"
+  local account_id="${1:-}"
 
   # Check if initialized
   if ! load_state; then
