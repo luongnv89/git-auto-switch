@@ -199,9 +199,11 @@ backup_ssh_config() {
 extract_managed_ssh_aliases() {
   local config_file="${1:-$SSH_CONFIG}"
   [[ -f "$config_file" ]] || return 0
-  # Print lines between markers, then extract "Host <alias>" entries
+  # Print lines between markers, then extract "Host <alias>" entries.
+  # sed -E (ERE +) is portable across GNU sed and BSD sed (macOS);
+  # the BRE backslash-plus form is GNU-only and matches a literal "+" on BSD (issue #91).
   sed -n "/$MARKER_START/,/$MARKER_END/p" "$config_file" 2>/dev/null \
-    | sed -n 's/^[[:space:]]*Host[[:space:]]\+\([^[:space:]]\+\)$/\1/p'
+    | sed -nE 's/^[[:space:]]*Host[[:space:]]+([^[:space:]]+)$/\1/p'
 }
 
 # Remove managed SSH config block.
