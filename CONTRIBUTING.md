@@ -115,7 +115,7 @@ No required env vars beyond `HOME`.
  bats test/
 
  # Run specific test file
- bats test/cleanup.bats
+ bats test/apply.bats
 
  # Run with verbose output
  bats --verbose-run test/

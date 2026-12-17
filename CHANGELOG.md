@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- CONTRIBUTING.md "run specific test file" example pointed at a nonexistent
+  `test/cleanup.bats`; it now uses the existing `test/apply.bats` (#128)
+
 ## [0.3.0] - 2026-09-16
 
 ### Added
