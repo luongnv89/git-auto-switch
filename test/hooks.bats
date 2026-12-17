@@ -63,3 +63,186 @@ load test_helper
   [ -f "$HOOKS_DIR/pre-commit" ]
   grep -q "git-auto-switch" "$HOOKS_DIR/pre-commit"
 }
+
+# --- Issue #73: chained hooks and hooksPath warning ---
+
+@test "generate_chained_hook produces a wrapper for the given hook type (issue #73)" {
+  local content
+  content=$(generate_chained_hook "pre-push")
+  echo "$content" | grep -q "pre-push"
+  echo "$content" | grep -q "REPO_HOOK"
+  # Must resolve the repo hook via --git-dir (ignores core.hooksPath), never
+  # --git-path (which would honor core.hooksPath and miss .git/hooks).
+  echo "$content" | grep -q 'git rev-parse --git-dir'
+  ! echo "$content" | grep -q 'git rev-parse --git-path'
+}
+
+@test "generate_chained_hook never executes itself (no self-recursion, issue #73)" {
+  local content
+  content=$(generate_chained_hook "pre-push")
+  # The wrapper installed at $HOOKS_DIR/<type> must not call
+  # "$GAS_HOOKS_DIR/$hook_type" (that would be itself -> infinite recursion).
+  ! echo "$content" | grep -q 'GAS_HOOKS_DIR'
+  # ...and must guard the repo hook against being $0.
+  echo "$content" | grep -q '"\$REPO_HOOK" != "\$0"'
+}
+
+@test "generate_pre_commit_hook chains to the repo's own pre-commit (issue #73)" {
+  local content
+  content=$(generate_pre_commit_hook)
+  echo "$content" | grep -q 'run_repo_hook'
+  echo "$content" | grep -q 'git rev-parse --git-dir)/hooks/pre-commit'
+  echo "$content" | grep -q '"\$repo_hook" != "\$0"'
+}
+
+@test "apply_pre_commit_hook also installs pre-push and commit-msg chained hooks (issue #73)" {
+  create_test_state
+
+  apply_pre_commit_hook
+
+  [ -x "$HOOKS_DIR/pre-push" ]
+  [ -x "$HOOKS_DIR/commit-msg" ]
+  grep -q "pre-push" "$HOOKS_DIR/pre-push"
+  grep -q "commit-msg" "$HOOKS_DIR/commit-msg"
+}
+
+@test "configure_global_hooks keeps an existing hooksPath in non-interactive mode (issue #73)" {
+  git config --global core.hooksPath "/some/other/path"
+
+  run configure_global_hooks
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Existing global core.hooksPath"* ]]
+  [[ "$output" == *"/some/other/path"* ]]
+  # Non-interactive: the pre-existing value must NOT be replaced without agreement
+  [ "$(git config --global core.hooksPath)" = "/some/other/path" ]
+}
+
+@test "configure_global_hooks sets hooksPath when none exists (issue #73)" {
+  git config --global --unset core.hooksPath 2>/dev/null || true
+
+  run configure_global_hooks
+  [ "$status" -eq 0 ]
+  [ "$(git config --global core.hooksPath)" = "$HOOKS_DIR" ]
+}
+
+# --- Issue #73 criterion 5: execute hooks in a real repo, inside and
+# --- outside a workspace (AC73-1..5 regression coverage) ---
+
+# Create a real git repo with an executable own hook that touches $2.
+setup_repo_with_own_hook() {
+  local repo_path="$1" hook_type="$2" marker="$3"
+  mkdir -p "$repo_path"
+  git init -q "$repo_path"
+  printf '#!/usr/bin/env bash\ntouch "%s"\n' "$marker" > "$repo_path/.git/hooks/$hook_type"
+  chmod +x "$repo_path/.git/hooks/$hook_type"
+}
+
+@test "chained pre-push wrapper runs the repo's own pre-push without recursion (issue #73)" {
+  create_test_state
+  apply_pre_commit_hook
+
+  local repo="$HOME/workspace/personal/repo"
+  local marker="$TEST_TEMP_DIR/repo-pre-push-ran"
+  setup_repo_with_own_hook "$repo" "pre-push" "$marker"
+
+  cd "$repo"
+  # Completes (no infinite self-recursion) and the repo hook ran.
+  run assert_completes_within 10 "$HOOKS_DIR/pre-push"
+  [ "$status" -eq 0 ]
+  [ -f "$marker" ]
+}
+
+@test "chained commit-msg wrapper runs the repo's own commit-msg without recursion (issue #73)" {
+  create_test_state
+  apply_pre_commit_hook
+
+  local repo="$HOME/workspace/personal/repo"
+  local marker="$TEST_TEMP_DIR/repo-commit-msg-ran"
+  setup_repo_with_own_hook "$repo" "commit-msg" "$marker"
+
+  cd "$repo"
+  run assert_completes_within 10 "$HOOKS_DIR/commit-msg" .git/COMMIT_EDITMSG
+  [ "$status" -eq 0 ]
+  [ -f "$marker" ]
+}
+
+@test "gas pre-commit runs the repo's own pre-commit inside a workspace (issue #73)" {
+  create_test_state
+  save_state
+  apply_pre_commit_hook
+
+  local repo="$HOME/workspace/personal/repo"
+  local marker="$TEST_TEMP_DIR/repo-pre-commit-ran"
+  setup_repo_with_own_hook "$repo" "pre-commit" "$marker"
+  # Correct email for the workspace account -> gas check passes, then chains
+  git -C "$repo" config user.email "john@personal.com"
+
+  cd "$repo"
+  run "$HOOKS_DIR/pre-commit"
+  [ "$status" -eq 0 ]
+  [ -f "$marker" ]
+}
+
+@test "gas pre-commit still runs the repo's own pre-commit outside any workspace (issue #73)" {
+  create_test_state
+  save_state
+  apply_pre_commit_hook
+
+  local repo="$HOME/outside/repo"
+  local marker="$TEST_TEMP_DIR/outside-pre-commit-ran"
+  setup_repo_with_own_hook "$repo" "pre-commit" "$marker"
+  git -C "$repo" config user.email "someone@example.com"
+
+  cd "$repo"
+  run "$HOOKS_DIR/pre-commit"
+  [ "$status" -eq 0 ]
+  [ -f "$marker" ]
+}
+
+@test "gas pre-commit blocks a wrong email before chaining (issue #73)" {
+  create_test_state
+  save_state
+  apply_pre_commit_hook
+
+  local repo="$HOME/workspace/personal/repo"
+  local marker="$TEST_TEMP_DIR/should-not-run"
+  setup_repo_with_own_hook "$repo" "pre-commit" "$marker"
+  git -C "$repo" config user.email "wrong@example.com"
+
+  cd "$repo"
+  run "$HOOKS_DIR/pre-commit"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"identity mismatch"* ]]
+  [ ! -f "$marker" ]
+}
+
+# --- Cycle 2: no_prompt threading (R4-yes) and preserved hooksPath in validate ---
+
+@test "configure_global_hooks with no_prompt=true keeps an existing hooksPath without prompting (issue #73)" {
+  git config --global core.hooksPath "/some/other/path"
+
+  run configure_global_hooks "true"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Existing global core.hooksPath"* ]]
+  [ "$(git config --global core.hooksPath)" = "/some/other/path" ]
+}
+
+@test "validate_hook accepts a user-preserved hooksPath other than HOOKS_DIR (issue #73)" {
+  create_test_state
+  apply_pre_commit_hook
+  git config --global core.hooksPath "/some/other/path"
+
+  run validate_hook
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"preserved"* ]]
+}
+
+@test "validate_hook still errors when global hooksPath is unset (issue #73)" {
+  create_test_state
+  apply_pre_commit_hook
+  git config --global --unset core.hooksPath 2>/dev/null || true
+
+  run validate_hook
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Global hooks path not configured"* ]]
+}

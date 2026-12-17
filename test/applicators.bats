@@ -87,3 +87,85 @@ EOF
   [ "$(file_mode "$HOME/.ssh")" = "700" ]
   [ "$(file_mode "$SSH_CONFIG")" = "600" ]
 }
+
+# --- Issue #70: unknown managed accounts/aliases ---
+
+@test "extract_managed_ssh_aliases lists aliases from managed block (issue #70)" {
+  # Write a fake ssh config with a managed block containing two aliases
+  cat > "$SSH_CONFIG" <<EOF
+Host other
+  HostName example.com
+
+$MARKER_START
+# Managed by git-auto-switch - DO NOT EDIT
+
+Host gh-personal
+  HostName github.com
+  User git
+  IdentityFile ~/.ssh/id_personal
+  IdentitiesOnly yes
+
+Host gh-work
+  HostName github.com
+  User git
+  IdentityFile ~/.ssh/id_work
+  IdentitiesOnly yes
+
+$MARKER_END
+EOF
+
+  local aliases
+  aliases=$(extract_managed_ssh_aliases "$SSH_CONFIG")
+  echo "$aliases" | grep -qx "gh-personal"
+  echo "$aliases" | grep -qx "gh-work"
+}
+
+@test "remove_managed_ssh_config warns about unknown aliases (issue #70)" {
+  create_test_state
+  save_state
+
+  # Write a managed block with an alias not in config.json
+  cat > "$SSH_CONFIG" <<EOF
+$MARKER_START
+# Managed by git-auto-switch - DO NOT EDIT
+
+Host gh-personal
+  HostName github.com
+  User git
+  IdentityFile ~/.ssh/id_personal
+  IdentitiesOnly yes
+
+Host gh-stale
+  HostName github.com
+  User git
+  IdentityFile ~/.ssh/id_stale
+  IdentitiesOnly yes
+
+$MARKER_END
+EOF
+
+  # Non-interactive: should warn but proceed
+  run remove_managed_ssh_config "true"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"gh-stale"* ]]
+  [[ "$output" == *"not in config.json"* ]]
+  # Block should be removed
+  ! grep -q "$MARKER_START" "$SSH_CONFIG"
+}
+
+@test "extract_managed_git_workspaces lists gitdir paths from managed block (issue #70)" {
+  cat > "$GIT_CONFIG" <<EOF
+$user_section
+$MARKER_START
+[includeIf "gitdir:$HOME/workspace/personal/"]
+  path = ~/.gitconfig-personal
+[includeIf "gitdir:$HOME/workspace/old/"]
+  path = ~/.gitconfig-old
+$MARKER_END
+EOF
+
+  local ws
+  ws=$(extract_managed_git_workspaces "$GIT_CONFIG")
+  echo "$ws" | grep -q "workspace/personal"
+  echo "$ws" | grep -q "workspace/old"
+}

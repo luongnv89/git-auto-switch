@@ -12,9 +12,11 @@ cmd_apply() {
   #                    keys generated during this run (logged by ensure_ssh_key)
   #   --yes, -y        non-interactive: never pause for confirmation
   #   --no-prompt      never prompt (same effect as --yes for apply)
+  #   --dry-run        preview remote changes without applying them (issue #74)
   # The first non-flag argument remains the account id/alias.
   local no_passphrase="false"
   local no_prompt="false"
+  local dry_run="false"
   local target=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -24,12 +26,15 @@ cmd_apply() {
       --yes|-y|--no-prompt)
         no_prompt="true"
         ;;
+      --dry-run)
+        dry_run="true"
+        ;;
       -h|--help)
         show_help
         return 0
         ;;
       --*)
-        die "Unknown option for 'apply': $1 (supported: --yes, --no-prompt, --no-passphrase)"
+        die "Unknown option for 'apply': $1 (supported: --yes, --no-prompt, --no-passphrase, --dry-run)"
         ;;
       *)
         if [[ -n "$target" ]]; then
@@ -48,6 +53,15 @@ cmd_apply() {
   if ! validate_state; then
     die "Invalid state. Fix errors and try again."
   fi
+
+  # Issue #70 criterion 4: aliases/workspaces removed from the managed blocks
+  # during this run are collected here and listed in the final summary. This
+  # init must happen BEFORE the per-repo early return below, because
+  # apply_to_current_repo -> apply_ssh_config/apply_git_config -> the
+  # remove_managed_* functions append to these collectors (they also guard
+  # themselves with :- for Bash 3.2 set -u safety).
+  GAS_REMOVED_SSH_ALIASES=""
+  GAS_REMOVED_GIT_WORKSPACES=""
 
   # If an account ID is given, apply that account to the current repo only.
   if [[ -n "$target" ]]; then
@@ -81,20 +95,25 @@ cmd_apply() {
 
   # Step 2: Apply SSH config
   log_info "Step 2/5: Updating SSH config..."
-  apply_ssh_config
+  apply_ssh_config "$no_prompt"
 
   # Step 3: Apply Git config
   log_info "Step 3/5: Updating Git config..."
-  apply_git_config
+  apply_git_config "$no_prompt"
 
   # Step 4: Install pre-commit hook
   log_info "Step 4/5: Installing pre-commit hook..."
   apply_pre_commit_hook
-  configure_global_hooks
+  configure_global_hooks "$no_prompt"
 
   # Step 5: Rewrite remotes
   log_info "Step 5/5: Rewriting repository remotes..."
-  rewrite_all_remotes
+  if [[ "$dry_run" == "true" ]]; then
+    log_info "Dry-run mode: no changes will be made."
+    rewrite_all_remotes "dry-run"
+  else
+    rewrite_all_remotes
+  fi
 
   # Update last_applied in state
   save_state
@@ -106,6 +125,20 @@ cmd_apply() {
   echo "  - SSH config updated with $account_count host alias(es)"
   echo "  - Git includeIf blocks configured for $account_count workspace(s)"
   echo "  - Pre-commit hook installed at $HOOKS_DIR/pre-commit"
+  # Issue #70 criterion 4: the final summary lists every removed alias and
+  # workspace, not only the mid-run warnings.
+  if [[ -n "${GAS_REMOVED_SSH_ALIASES:-}" ]]; then
+    echo "  - Removed SSH aliases no longer in config.json:"
+    while IFS= read -r removed_alias; do
+      if [[ -n "$removed_alias" ]]; then echo "      - $removed_alias"; fi
+    done <<< "$GAS_REMOVED_SSH_ALIASES"
+  fi
+  if [[ -n "${GAS_REMOVED_GIT_WORKSPACES:-}" ]]; then
+    echo "  - Removed workspaces no longer in config.json:"
+    while IFS= read -r removed_ws; do
+      if [[ -n "$removed_ws" ]]; then echo "      - $removed_ws"; fi
+    done <<< "$GAS_REMOVED_GIT_WORKSPACES"
+  fi
   echo
   echo "Test SSH connections with:"
   local ssh_alias
@@ -151,7 +184,7 @@ apply_to_current_repo() {
     log_info "SSH alias '$ssh_alias' already present in $SSH_CONFIG"
   else
     log_info "SSH alias '$ssh_alias' missing — refreshing $SSH_CONFIG"
-    apply_ssh_config
+    apply_ssh_config "true"
   fi
 
   # Warn (don't fail) if the SSH key file does not exist; the user can fix
@@ -171,25 +204,29 @@ apply_to_current_repo() {
   log_success "Set local Git identity: $git_name <$git_email>"
 
   # Rewrite the origin remote to use the SSH host alias. If the remote
-  # currently points at a different alias (e.g. user is switching from
+  # currently points at a different GitHub alias (e.g. user is switching from
   # 'personal' to 'work'), normalize it back to github.com first so the
   # shared rewriter can process it. The character class excludes '.', so
   # genuine github.com URLs never match this branch — they are passed
-  # through to rewrite_repo_remotes which handles them directly.
+  # through to rewrite_repo_remotes which handles them directly. A dotless
+  # host that is neither a configured gas alias nor mapped to github.com in
+  # ~/.ssh/config may be a non-GitHub host and is left alone (issue #71
+  # criterion 4).
   log_info "Step 3/3: Rewriting origin remote..."
   local origin_url
   origin_url=$(git -C "$repo_root" remote get-url origin 2>/dev/null || echo "")
   if [[ -n "$origin_url" && "$origin_url" =~ ^git@([a-zA-Z0-9_-]+):(.*)$ ]]; then
     local current_host="${BASH_REMATCH[1]}"
-    if [[ "$current_host" != "$ssh_alias" ]]; then
+    if [[ "$current_host" != "$ssh_alias" ]] && host_is_github_alias "$current_host"; then
       git -C "$repo_root" remote set-url origin "git@github.com:${BASH_REMATCH[2]}"
     fi
   elif [[ -n "$origin_url" && "$origin_url" =~ ^ssh://git@([a-zA-Z0-9_-]+)/(.*)$ ]]; then
-    # Same normalization for ssh:// remotes already pointing at some alias:
-    # ssh://git@<alias>/path -> git@github.com:path so the shared rewriter
-    # emits the canonical scp-style form. The host class excludes '.', so
-    # ssh://git@github.com/... never matches and is handled by the rewriter.
-    if [[ "${BASH_REMATCH[1]}" != "$ssh_alias" ]]; then
+    # Same normalization for ssh:// remotes already pointing at some GitHub
+    # alias: ssh://git@<alias>/path -> git@github.com:path so the shared
+    # rewriter emits the canonical scp-style form. The host class excludes
+    # '.', so ssh://git@github.com/... never matches and is handled by the
+    # rewriter. Non-GitHub dotless hosts are left alone (issue #71).
+    if [[ "${BASH_REMATCH[1]}" != "$ssh_alias" ]] && host_is_github_alias "${BASH_REMATCH[1]}"; then
       git -C "$repo_root" remote set-url origin "git@github.com:${BASH_REMATCH[2]}"
     fi
   fi

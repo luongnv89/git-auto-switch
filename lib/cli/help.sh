@@ -22,7 +22,8 @@ COMMANDS:
               to the current repository (id or ssh_alias given).
               Options: --yes, --no-prompt (never pause for confirmation),
               --no-passphrase (allow generating unencrypted SSH keys;
-              default prompts for a key passphrase)
+              default prompts for a key passphrase),
+              --dry-run (preview remote changes without applying them)
   validate    Validate configuration and check for issues.
               Options: --check-ssh (run SSH tests without prompting),
               --yes (assume yes), --no-prompt (skip optional checks)
@@ -46,6 +47,9 @@ EXAMPLES:
 
   # Apply configuration after changes (system-wide)
   git-auto-switch apply
+
+  # Preview remote changes without applying them
+  git-auto-switch apply --dry-run
 
   # Apply a specific account to the current repository only
   # (argument may be the account id or its ssh_alias)

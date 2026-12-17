@@ -494,3 +494,166 @@ setup_ssh_keygen_mock() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"Unexpected extra argument"* ]]
 }
+
+# --- Issue #70 criterion 4 (AC70-4): final summary lists removed entries ---
+
+@test "cmd_apply summary lists removed aliases and workspaces (issue #70 AC4)" {
+  create_test_state
+  save_state
+  setup_apply_command
+  export GAS_NO_PASSPHRASE=true
+
+  mkdir -p "$HOME/.ssh"
+  cat > "$SSH_CONFIG" <<SSHEOF
+$MARKER_START
+Host gh-personal
+  HostName github.com
+Host gh-stale
+  HostName github.com
+$MARKER_END
+SSHEOF
+  cat > "$GIT_CONFIG" <<GITEOF
+$MARKER_START
+[includeIf "gitdir:$HOME/workspace/stale/"]
+  path = $HOME/.gitconfig-personal
+$MARKER_END
+GITEOF
+
+  run cmd_apply --yes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Removed SSH aliases"* ]]
+  [[ "$output" == *"gh-stale"* ]]
+  [[ "$output" == *"Removed workspaces"* ]]
+  [[ "$output" == *"$HOME/workspace/stale"* ]]
+}
+
+@test "apply <id> leaves a dotless non-GitHub alias remote unchanged (issue #71 criterion 4)" {
+  create_test_state
+  save_state
+  setup_apply_command
+
+  # git@gitlab: is dotless, but ~/.ssh/config maps it to a non-GitHub
+  # HostName — a deliberately configured non-GitHub host, never rewritten.
+  mkdir -p "$HOME/.ssh"
+  cat > "$SSH_CONFIG" <<'SSHEOF'
+Host gitlab
+  HostName gitlab.example.com
+  User git
+SSHEOF
+
+  setup_test_repo "$HOME/some/repo" "git@gitlab:org/repo.git"
+  cd "$HOME/some/repo"
+
+  run apply_to_current_repo "personal"
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$HOME/some/repo" remote get-url origin)" = "git@gitlab:org/repo.git" ]
+}
+
+@test "cmd_apply --yes keeps a pre-existing different global hooksPath without prompting (issue #73)" {
+  create_test_state
+  save_state
+  setup_apply_command
+  export GAS_NO_PASSPHRASE=true
+
+  git config --global core.hooksPath "/some/other/path"
+
+  run cmd_apply --yes </dev/null
+  [ "$status" -eq 0 ]
+  # --yes must never pause for confirmation: the pre-existing value is kept
+  [ "$(git config --global core.hooksPath)" = "/some/other/path" ]
+  [[ "$output" != *"Replace it with"* ]]
+}
+
+# --- U1: GAS_REMOVED_* collectors must be safe under set -u on the
+# --- 'apply <id|alias>' path (Bash 3.2: += on an unset var is an unbound error) ---
+
+@test "apply <id> with a stale managed block survives set -u with GAS_REMOVED_* unset (U1)" {
+  create_test_state
+  save_state
+  setup_apply_command
+
+  # Stale managed blocks: an SSH alias and a gitdir workspace not in config.json.
+  # gh-personal is absent from the SSH block so apply_to_current_repo refreshes it.
+  mkdir -p "$HOME/.ssh"
+  cat > "$SSH_CONFIG" <<SSHEOF
+$MARKER_START
+Host gh-stale
+  HostName github.com
+$MARKER_END
+SSHEOF
+  cat > "$GIT_CONFIG" <<GITEOF
+$MARKER_START
+[includeIf "gitdir:$HOME/workspace/stale/"]
+  path = $HOME/.gitconfig-personal
+$MARKER_END
+GITEOF
+
+  setup_test_repo "$HOME/some/repo" "git@github.com:user/repo.git"
+
+  run bash -c '
+    set -u
+    source "'"$PROJECT_ROOT"'/lib/core/constants.sh"
+    source "'"$PROJECT_ROOT"'/lib/core/logger.sh"
+    source "'"$PROJECT_ROOT"'/lib/core/utils.sh"
+    source "'"$PROJECT_ROOT"'/lib/state/state.sh"
+    source "'"$PROJECT_ROOT"'/lib/state/account.sh"
+    source "'"$PROJECT_ROOT"'/lib/generators/ssh_config.sh"
+    source "'"$PROJECT_ROOT"'/lib/generators/git_config.sh"
+    source "'"$PROJECT_ROOT"'/lib/generators/hooks.sh"
+    source "'"$PROJECT_ROOT"'/lib/applicators/ssh.sh"
+    source "'"$PROJECT_ROOT"'/lib/applicators/git.sh"
+    source "'"$PROJECT_ROOT"'/lib/applicators/hooks.sh"
+    source "'"$PROJECT_ROOT"'/lib/applicators/remotes.sh"
+    source "'"$PROJECT_ROOT"'/lib/commands/apply.sh"
+    unset GAS_REMOVED_SSH_ALIASES GAS_REMOVED_GIT_WORKSPACES
+    load_state
+    cd "'"$HOME"'/some/repo"
+    apply_to_current_repo "personal"
+    apply_git_config "true"
+    echo "COLLECTED_SSH=[$GAS_REMOVED_SSH_ALIASES]"
+    echo "COLLECTED_WS=[$GAS_REMOVED_GIT_WORKSPACES]"
+  '
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"unbound variable"* ]]
+  # The stale entries were detected and recorded despite the vars being unset
+  [[ "$output" == *"COLLECTED_SSH=[gh-stale"* ]]
+  [[ "$output" == *"COLLECTED_WS=[$HOME/workspace/stale"* ]]
+}
+
+@test "remove_managed_* initialize their collectors with the set -u :- guard (U1, Bash 3.2 safe)" {
+  # The host bash (5.x) tolerates += on an unset var, so pin the
+  # version-independent guard form in the source directly.
+  grep -q 'GAS_REMOVED_SSH_ALIASES="${GAS_REMOVED_SSH_ALIASES:-}"' \
+    "$PROJECT_ROOT/lib/applicators/ssh.sh"
+  grep -q 'GAS_REMOVED_GIT_WORKSPACES="${GAS_REMOVED_GIT_WORKSPACES:-}"' \
+    "$PROJECT_ROOT/lib/applicators/git.sh"
+
+  # And functionally: with both vars unset under set -u, the removal path
+  # must define them (no unbound abort) and record the stale entries.
+  create_test_state
+  save_state
+  mkdir -p "$HOME/.ssh"
+  cat > "$SSH_CONFIG" <<SSHEOF
+$MARKER_START
+Host gh-stale
+  HostName github.com
+$MARKER_END
+SSHEOF
+
+  run bash -c '
+    set -u
+    source "'"$PROJECT_ROOT"'/lib/core/constants.sh"
+    source "'"$PROJECT_ROOT"'/lib/core/logger.sh"
+    source "'"$PROJECT_ROOT"'/lib/core/utils.sh"
+    source "'"$PROJECT_ROOT"'/lib/state/state.sh"
+    source "'"$PROJECT_ROOT"'/lib/state/account.sh"
+    source "'"$PROJECT_ROOT"'/lib/applicators/ssh.sh"
+    unset GAS_REMOVED_SSH_ALIASES
+    load_state
+    remove_managed_ssh_config "true"
+    echo "AFTER=[$GAS_REMOVED_SSH_ALIASES]"
+  '
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"unbound variable"* ]]
+  [[ "$output" == *"AFTER=[gh-stale"* ]]
+}

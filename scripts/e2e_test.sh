@@ -25,6 +25,9 @@ trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
 export GAS_NO_PASSPHRASE=true
 export GAS_SCAN_CACHE_TTL=0   # repositories are created between commands
+# The remote access probe (issue #74) needs real ssh; this harness runs
+# offline (ssh-keyscan is already stubbed below), so disable the probe.
+export GAS_REMOTE_ACCESS_CHECK=false
 mkdir -p "$HOME" "$TMP/bin"
 
 # Stub ssh-keyscan with the keys the CLI itself pins.
