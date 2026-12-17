@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The pre-rewrite access probe (`git ls-remote`) is cached per repository
+  URL + key (`GAS_PROBE_CACHE_TTL`, default 300s; `0` disables) and
+  `gas apply` / `gas audit --fix` drain a workspace's probes in bounded
+  parallel batches (`GAS_PROBE_PARALLEL`, default 4) instead of one serial
+  round trip per repository; the audit loop also drops its per-repo `pwd`
+  fork, per-account jq alias list, and per-mismatch grep/awk forks, and
+  alias/hostname lookups are memoized once per run (#116, #121)
 - Account reads reuse one jq projection across load validation and command
   loops, cutting `gas list` / `gas current` from 22 / 14 jq calls to 6 / 6 on
   the same two-account fixture (#123)

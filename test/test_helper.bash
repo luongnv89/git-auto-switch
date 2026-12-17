@@ -129,6 +129,69 @@ jq_projection_count() {
   fi
 }
 
+# Stub git so `ls-remote` is answered by the stub (offline) while every other
+# git call delegates to the real binary. GIT_STUB_LS_REMOTE_RC controls the exit
+# code, GIT_STUB_LS_REMOTE_ERR the captured stderr (used to classify the
+# probe outcome); GIT_STUB_LOG records the invocation incl. GIT_SSH_COMMAND.
+setup_git_ls_remote_stub() {
+  GIT_STUB_BIN="$TEST_TEMP_DIR/gitstub"
+  GIT_STUB_LOG="$TEST_TEMP_DIR/git-stub.log"
+  mkdir -p "$GIT_STUB_BIN"
+  touch "$GIT_STUB_LOG"
+  local real_git
+  real_git="$(command -v git)"
+  cat > "$GIT_STUB_BIN/git" <<STUBEOF
+#!/usr/bin/env bash
+if [[ "\$1" == "ls-remote" ]]; then
+  echo "ls-remote url=\$2 GIT_SSH_COMMAND=\$GIT_SSH_COMMAND" >> "$GIT_STUB_LOG"
+  if [[ -n "\${GIT_STUB_LS_REMOTE_ERR:-}" ]]; then
+    echo "\$GIT_STUB_LS_REMOTE_ERR" >&2
+  fi
+  exit "\${GIT_STUB_LS_REMOTE_RC:-0}"
+fi
+exec "$real_git" "\$@"
+STUBEOF
+  chmod +x "$GIT_STUB_BIN/git"
+}
+
+# Variant of setup_git_ls_remote_stub with a configurable delay (simulated
+# RTT, GIT_STUB_SLEEP) and an optional per-URL denial rule (GIT_STUB_FAIL_URL:
+# matching ls-remote URLs exit 128 with 'Repository not found').
+setup_git_ls_remote_sleep_stub() {
+  setup_git_ls_remote_stub
+  local real_git
+  real_git="$(command -v git)"
+  cat > "$GIT_STUB_BIN/git" <<STUBEOF
+#!/usr/bin/env bash
+if [[ "\$1" == "ls-remote" ]]; then
+  echo "ls-remote url=\$2" >> "$GIT_STUB_LOG"
+  sleep "\${GIT_STUB_SLEEP:-0}"
+  if [[ -n "\${GIT_STUB_FAIL_URL:-}" && "\$2" == *"\${GIT_STUB_FAIL_URL}"* ]]; then
+    echo "remote: Repository not found." >&2
+    exit 128
+  fi
+  exit "\${GIT_STUB_LS_REMOTE_RC:-0}"
+fi
+exec "$real_git" "\$@"
+STUBEOF
+  chmod +x "$GIT_STUB_BIN/git"
+}
+
+ls_remote_call_count() {
+  if [[ -f "$GIT_STUB_LOG" ]]; then
+    grep -c '^ls-remote ' "$GIT_STUB_LOG" || true
+  else
+    echo 0
+  fi
+}
+
+# Pre-seed known_hosts with a pinned github.com entry so the probe does not
+# shell out to ssh-keyscan.
+seed_known_hosts() {
+  printf 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakePinnedKeyForTests\n' \
+    > "$HOME/.ssh/known_hosts"
+}
+
 # assert_completes_within SECONDS CMD [ARGS...]
 # Runs CMD with whatever stdin the caller redirected, and fails (rc 1) if it
 # is still running after SECONDS — the regression guard for prompts that

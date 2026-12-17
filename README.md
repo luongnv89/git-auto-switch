@@ -279,6 +279,14 @@ expire after `GAS_SCAN_CACHE_TTL` seconds (default `300`; set `0` to
 disable); expired entry files are evicted on the next scan, so the cache
 directory stays bounded.
 
+Before rewriting a remote, `gas apply` / `gas audit --fix` probe access
+with `git ls-remote`. Probe verdicts are cached per repository URL + key
+under `~/.git-auto-switch/cache/probe-verdicts/` for `GAS_PROBE_CACHE_TTL`
+seconds (default `300`; set `0` to disable), and a workspace's probes run
+in bounded parallel batches (`GAS_PROBE_PARALLEL`, default `4`) instead of
+one serial round trip per repository. Set `GAS_REMOTE_ACCESS_CHECK=false`
+to skip probing entirely (offline harnesses).
+
 Backups are written to `~/.git-auto-switch/backup/<timestamp>/` before
 every change; only the newest `GAS_BACKUP_KEEP` (default `10`)
 timestamped directories are kept, older ones are pruned automatically.

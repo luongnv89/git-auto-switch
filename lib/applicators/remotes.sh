@@ -163,21 +163,100 @@ repo_is_excluded() {
 # HostName that ~/.ssh/config assigns to Host $1 (lowercased); empty when the
 # config has no such Host entry. Used to tell GitHub aliases apart from
 # deliberately configured non-GitHub hosts (issue #71 criterion 4).
-ssh_config_hostname_for() {
+#
+# Memoized per host for the life of the process (issue #121): the ssh config
+# cannot change mid-run, so the awk fork happens once per distinct host
+# instead of once per repo. The setter variant assigns
+# SSH_CONFIG_HOSTNAME_RESULT instead of printing, so callers avoid the
+# command-substitution fork; the printing wrapper keeps the original
+# interface. Bash 3.2 has no associative arrays, so the memo is a
+# newline-separated "host<TAB>value" string searched with builtin read loops.
+GAS_SSH_HOSTNAME_MEMO=""
+SSH_CONFIG_HOSTNAME_RESULT=""
+
+ssh_config_hostname_for_set() {
   local host="$1"
+  SSH_CONFIG_HOSTNAME_RESULT=""
+  local line_host line_val
+  while IFS=$'\t' read -r line_host line_val; do
+    if [[ "$line_host" == "$host" ]]; then
+      SSH_CONFIG_HOSTNAME_RESULT="$line_val"
+      return 0
+    fi
+  done <<< "$GAS_SSH_HOSTNAME_MEMO"
   local config_file="${SSH_CONFIG:-$HOME/.ssh/config}"
-  [[ -f "$config_file" ]] || return 0
-  awk -v host="$host" '
-    tolower($1) == "host" {
-      inblock = 0
-      for (i = 2; i <= NF; i++) {
-        p = tolower($i)
-        if (p == host || p == "*") inblock = 1
+  local mapped=""
+  if [[ -f "$config_file" ]]; then
+    mapped=$(awk -v host="$host" '
+      tolower($1) == "host" {
+        inblock = 0
+        for (i = 2; i <= NF; i++) {
+          p = tolower($i)
+          if (p == host || p == "*") inblock = 1
+        }
+        next
       }
-      next
-    }
-    inblock && tolower($1) == "hostname" { print tolower($2); exit }
-  ' "$config_file"
+      inblock && tolower($1) == "hostname" { print tolower($2); exit }
+    ' "$config_file")
+  fi
+  SSH_CONFIG_HOSTNAME_RESULT="$mapped"
+  GAS_SSH_HOSTNAME_MEMO+="$host"$'\t'"$mapped"$'\n'
+  return 0
+}
+
+ssh_config_hostname_for() {
+  ssh_config_hostname_for_set "$1"
+  printf '%s\n' "$SSH_CONFIG_HOSTNAME_RESULT"
+}
+
+# Per-run alias tables (issue #121): the configured aliases and their key
+# paths, built once per STATE_JSON version from the cached account
+# projections (read_account_fields) instead of re-parsing the whole state
+# with jq on every lookup. Bash 3.2 has no associative arrays, so the tables
+# are newline-separated strings searched with builtin read loops — no forks.
+# An empty state yields empty tables, matching the old guards that skipped
+# the jq lookup when STATE_JSON was unset.
+GAS_ALIAS_TABLES_SOURCE=""
+GAS_KNOWN_ALIASES_MEMO=""
+GAS_ALIAS_KEY_MEMO=""
+
+gas_alias_tables_build() {
+  if [[ "${GAS_ALIAS_TABLES_SOURCE:-}" == "${STATE_JSON:-}" ]]; then
+    return 0
+  fi
+  GAS_KNOWN_ALIASES_MEMO=""
+  GAS_ALIAS_KEY_MEMO=""
+  GAS_ALIAS_TABLES_SOURCE="${STATE_JSON:-}"
+  [[ -n "${STATE_JSON:-}" ]] || return 0
+  local count i
+  count=$(get_account_count)
+  for ((i=0; i<count; i++)); do
+    read_account_fields "$i" || continue
+    GAS_KNOWN_ALIASES_MEMO+="$ACCT_SSH_ALIAS"$'\n'
+    GAS_ALIAS_KEY_MEMO+="$ACCT_SSH_ALIAS"$'\t'"$ACCT_SSH_KEY_PATH"$'\n'
+  done
+  return 0
+}
+
+# True (0) when $1 is a configured gas alias in the current state.
+gas_alias_is_known() {
+  local host="$1" line
+  gas_alias_tables_build
+  while IFS= read -r line; do
+    [[ "$line" == "$host" ]] && return 0
+  done <<< "$GAS_KNOWN_ALIASES_MEMO"
+  return 1
+}
+
+# True (0) when $2 appears as a whole line in the newline-separated list $1.
+# Pure-bash membership test (issue #121): the old `echo | grep -qx` forked
+# once per call.
+gas_alias_list_contains() {
+  local list="$1" target="$2" line
+  while IFS= read -r line; do
+    [[ "$line" == "$target" ]] && return 0
+  done <<< "$list"
+  return 1
 }
 
 # True (0) when a dotless URL host is a GitHub alias gas may rewrite
@@ -190,12 +269,11 @@ ssh_config_hostname_for() {
 host_is_github_alias() {
   local host="$1"
   [[ "$host" == *.* ]] && return 1
-  if [[ -n "${STATE_JSON:-}" ]] && printf '%s' "$STATE_JSON" | jq -e --arg h "$host" \
-      '[.accounts[] | select(.ssh_alias == $h)] | length > 0' >/dev/null 2>&1; then
+  if gas_alias_is_known "$host"; then
     return 0
   fi
-  local mapped
-  mapped=$(ssh_config_hostname_for "$host")
+  ssh_config_hostname_for_set "$host"
+  local mapped="$SSH_CONFIG_HOSTNAME_RESULT"
   if [[ -n "$mapped" ]]; then
     [[ "$mapped" == "github.com" ]]
     return
@@ -204,12 +282,25 @@ host_is_github_alias() {
   return 0
 }
 
+# SSH key path configured for an alias in config.json; assigns
+# SSH_KEY_PATH_RESULT (empty when unknown) without a subprocess fork.
+ssh_key_path_for_alias_set() {
+  local alias="$1" line_alias line_key
+  SSH_KEY_PATH_RESULT=""
+  gas_alias_tables_build
+  while IFS=$'\t' read -r line_alias line_key; do
+    if [[ "$line_alias" == "$alias" ]]; then
+      SSH_KEY_PATH_RESULT="$line_key"
+      return 0
+    fi
+  done <<< "$GAS_ALIAS_KEY_MEMO"
+  return 0
+}
+
 # SSH key path configured for an alias in config.json (empty when unknown).
 ssh_key_path_for_alias() {
-  local alias="$1"
-  [[ -n "${STATE_JSON:-}" ]] || return 0
-  printf '%s' "$STATE_JSON" | jq -r --arg a "$alias" \
-    '.accounts[] | select(.ssh_alias == $a) | .ssh_key_path' 2>/dev/null | head -n1
+  ssh_key_path_for_alias_set "$1"
+  printf '%s\n' "$SSH_KEY_PATH_RESULT"
 }
 
 # Bounded access probe (issue #74): can the workspace account actually read
@@ -227,13 +318,18 @@ ssh_key_path_for_alias() {
 # rewrite (pre-#74 behavior) so offline runs stay green.
 # Skipped (returns 0) when GAS_REMOTE_ACCESS_CHECK=false (offline harnesses)
 # or when the account key does not exist yet — nothing to probe with.
-probe_remote_access() {
+#
+# This is the RAW probe: it always runs the ls-remote (subject to the
+# early-outs above) and never consults or writes the verdict cache. The
+# cached entry point is probe_remote_access below.
+probe_remote_access_raw() {
   local url="$1" alias="$2"
   if [[ "${GAS_REMOTE_ACCESS_CHECK:-true}" == "false" ]]; then
     return 0
   fi
   local key expanded_key
-  key=$(ssh_key_path_for_alias "$alias")
+  ssh_key_path_for_alias_set "$alias"
+  key="$SSH_KEY_PATH_RESULT"
   [[ -n "$key" ]] || return 0
   expanded_key=$(expand_path "$key")
   [[ -f "$expanded_key" ]] || return 0
@@ -264,6 +360,337 @@ probe_remote_access() {
     return 1
   fi
   return 2
+}
+
+# --- Probe verdict cache (issue #116) ---------------------------------------
+
+# Per-run memo of probe verdicts: newline-separated "url|key<TAB>rc" lines in
+# GAS_PROBE_MEMO. Consulted first — a repeat probe of the same (url, key)
+# inside one run never forks or touches the network.
+GAS_PROBE_MEMO=""
+GAS_PROBE_MEMO_RC=""
+GAS_PROBE_CACHE_RC=""
+
+# Persistent verdict cache under $CONFIG_DIR/cache/probe-verdicts/, keyed on
+# the full probe URL + expanded key path. Access is per repository (issue
+# #74), so the key must include the repo path — a host-only verdict would
+# rewrite repositories the account cannot access. Entries live
+# GAS_PROBE_CACHE_TTL seconds (default 300; 0 disables both the persistent
+# cache and the per-run memo, mirroring GAS_SCAN_CACHE_TTL). The TTL is
+# validated inline at each use (no helper fork): numeric, default 300.
+
+gas_probe_memo_get() {
+  local key="$1" line_key line_rc
+  GAS_PROBE_MEMO_RC=""
+  while IFS=$'\t' read -r line_key line_rc; do
+    if [[ "$line_key" == "$key" ]]; then
+      GAS_PROBE_MEMO_RC="$line_rc"
+      return 0
+    fi
+  done <<< "$GAS_PROBE_MEMO"
+  return 1
+}
+
+gas_probe_memo_put() {
+  GAS_PROBE_MEMO+="$1"$'\t'"$2"$'\n'
+  return 0
+}
+
+gas_probe_cache_path() {
+  local url="$1" key="$2" sum
+  sum=$(printf '%s' "$url|$key" | cksum | tr ' ' '-')
+  printf '%s\n' "$CONFIG_DIR/cache/probe-verdicts/probe-$sum"
+}
+
+# Read a persistent verdict; sets GAS_PROBE_CACHE_RC and returns 0 on a fresh
+# hit whose recorded url+key match (a cksum collision only costs a re-probe,
+# never a wrong verdict).
+gas_probe_cache_read() {
+  local url="$1" key="$2" ttl
+  ttl="${GAS_PROBE_CACHE_TTL:-300}"
+  case "$ttl" in ''|*[!0-9]*) ttl=300 ;; esac
+  (( ttl > 0 )) || return 1
+  local cache_file
+  cache_file=$(gas_probe_cache_path "$url" "$key")
+  [[ -f "$cache_file" ]] || return 1
+  local header rc recorded_url recorded_key epoch now
+  {
+    IFS= read -r header
+    IFS= read -r rc
+    IFS= read -r recorded_url
+    IFS= read -r recorded_key
+  } < "$cache_file" || return 1
+  [[ "$header" == "# gas-probe-verdict v1 "* ]] || return 1
+  epoch="${header##* }"
+  case "$epoch" in ''|*[!0-9]*) return 1 ;; esac
+  [[ "$recorded_url" == "$url" && "$recorded_key" == "$key" ]] || return 1
+  case "$rc" in ''|*[!0-9]*) return 1 ;; esac
+  now=$(date +%s)
+  (( now - epoch >= ttl )) && return 1
+  GAS_PROBE_CACHE_RC="$rc"
+  return 0
+}
+
+# Write a verdict atomically (tmp + mv). A cache failure never fails the
+# caller — the probe result was already produced. The tmp name carries
+# $RANDOM because parallel drain workers can write concurrently.
+gas_probe_cache_write() {
+  local url="$1" key="$2" rc="$3" ttl
+  ttl="${GAS_PROBE_CACHE_TTL:-300}"
+  case "$ttl" in ''|*[!0-9]*) ttl=300 ;; esac
+  (( ttl > 0 )) || return 0
+  local cache_file
+  cache_file=$(gas_probe_cache_path "$url" "$key")
+  mkdir -p "${cache_file%/*}" 2>/dev/null || return 0
+  local tmp_file="${cache_file}.$$.$RANDOM.tmp"
+  if {
+    printf '# gas-probe-verdict v1 %s\n' "$(date +%s)"
+    printf '%s\n' "$rc"
+    printf '%s\n' "$url"
+    printf '%s\n' "$key"
+  } > "$tmp_file" 2>/dev/null && mv -f "$tmp_file" "$cache_file" 2>/dev/null; then
+    return 0
+  fi
+  rm -f "$tmp_file" 2>/dev/null
+  return 0
+}
+
+# Evict probe-verdict files older than the TTL so the cache directory stays
+# bounded (same retention convention as the repo-scan cache, issue #125).
+# Always returns 0: eviction never fails the caller.
+gas_probe_cache_prune() {
+  local ttl="$1"
+  local cache_dir="$CONFIG_DIR/cache/probe-verdicts"
+  [[ -d "$cache_dir" ]] || return 0
+  local now file header epoch
+  now=$(date +%s)
+  for file in "$cache_dir"/probe-*; do
+    [[ -f "$file" ]] || continue
+    IFS= read -r header < "$file" || continue
+    case "$header" in
+      "# gas-probe-verdict v1 "*) epoch="${header##* }" ;;
+      *) continue ;;
+    esac
+    case "$epoch" in
+      ''|*[!0-9]*) continue ;;
+    esac
+    if (( now - epoch >= ttl )); then
+      rm -f "$file" 2>/dev/null
+    fi
+  done
+  return 0
+}
+
+# Cached entry point (issue #116): per-run memo, then the persistent TTL
+# cache, then the raw probe. Only real probe verdicts (0/1/2) are cached;
+# the early-out paths (check disabled, key missing) return before any cache
+# lookup so a key that appears mid-run is still honored.
+probe_remote_access() {
+  local url="$1" alias="$2"
+  if [[ "${GAS_REMOTE_ACCESS_CHECK:-true}" == "false" ]]; then
+    return 0
+  fi
+  local key expanded_key
+  ssh_key_path_for_alias_set "$alias"
+  key="$SSH_KEY_PATH_RESULT"
+  [[ -n "$key" ]] || return 0
+  expanded_key=$(expand_path "$key")
+  [[ -f "$expanded_key" ]] || return 0
+  local ttl memo_key rc
+  ttl="${GAS_PROBE_CACHE_TTL:-300}"
+  case "$ttl" in ''|*[!0-9]*) ttl=300 ;; esac
+  if (( ttl > 0 )); then
+    memo_key="$url|$expanded_key"
+    if gas_probe_memo_get "$memo_key"; then
+      return "$GAS_PROBE_MEMO_RC"
+    fi
+    if gas_probe_cache_read "$url" "$expanded_key"; then
+      rc="$GAS_PROBE_CACHE_RC"
+      gas_probe_memo_put "$memo_key" "$rc"
+      return "$rc"
+    fi
+  fi
+  rc=0
+  probe_remote_access_raw "$url" "$alias" || rc=$?
+  if (( ttl > 0 )); then
+    gas_probe_memo_put "$memo_key" "$rc"
+    gas_probe_cache_write "$url" "$expanded_key" "$rc"
+  fi
+  return "$rc"
+}
+
+# --- Bounded parallel probe drain (issue #116) -------------------------------
+
+# Emit one "probe_url<TAB>alias" request per repo in the newline-separated
+# list $1 that the serial rewrite path would probe for alias $2. This is an
+# over-approximation by design: a request the serial path never consumes
+# only costs one cached verdict, while a missing request falls back to a
+# serial probe (correct, just slow). Keep the URL patterns in sync with
+# rewrite_repo_remotes — the drain tests assert the two agree.
+gas_probe_requests_for_repos() {
+  local repos="$1" ssh_alias="$2"
+  local repo origin_url host path
+  while IFS= read -r repo; do
+    [[ -n "$repo" ]] || continue
+    repo_is_excluded "$repo" && continue
+    origin_url=$(git -C "$repo" remote get-url origin 2>/dev/null) || continue
+    [[ -n "$origin_url" ]] || continue
+    # Already on the target alias — the serial path rewrites nothing.
+    [[ "$origin_url" == "git@$ssh_alias:"* || "$origin_url" == "ssh://git@$ssh_alias/"* ]] && continue
+    case "$origin_url" in
+      git@github.com:*)
+        printf 'git@github.com:%s\t%s\n' "${origin_url#git@github.com:}" "$ssh_alias"
+        ;;
+      https://github.com/*)
+        printf 'git@github.com:%s\t%s\n' "${origin_url#https://github.com/}" "$ssh_alias"
+        ;;
+      ssh://git@github.com/*)
+        printf 'git@github.com:%s\t%s\n' "${origin_url#ssh://git@github.com/}" "$ssh_alias"
+        ;;
+      git@*)
+        # scp-style non-github.com host: probed only when a dotless host is a
+        # GitHub alias (issue #71) — the same rule as the serial path.
+        if [[ "$origin_url" =~ ^git@([a-zA-Z0-9._-]+):(.*)$ ]]; then
+          host="${BASH_REMATCH[1]}"
+          path="${BASH_REMATCH[2]}"
+          if [[ "$host" != *.* && "$host" != "github.com" ]] && host_is_github_alias "$host"; then
+            printf 'git@github.com:%s\t%s\n' "$path" "$ssh_alias"
+          fi
+        fi
+        ;;
+      ssh://git@*)
+        if [[ "$origin_url" =~ ^ssh://git@([a-zA-Z0-9._-]+)/(.*)$ ]]; then
+          host="${BASH_REMATCH[1]}"
+          path="${BASH_REMATCH[2]}"
+          if [[ "$host" != *.* && "$host" != "github.com" ]] && host_is_github_alias "$host"; then
+            printf 'git@github.com:%s\t%s\n' "$path" "$ssh_alias"
+          fi
+        fi
+        ;;
+    esac
+  done <<< "$repos"
+  return 0
+}
+
+# One drain worker: run the CACHED probe for a single request and record the
+# verdict (rc, url, expanded key) in $3 for the parent to collect. A request
+# whose account key does not exist records "skip" so no verdict is cached
+# for an empty key.
+gas_probe_worker() {
+  local url="$1" alias="$2" out="$3" rc=0 key expanded_key
+  ssh_key_path_for_alias_set "$alias"
+  key="$SSH_KEY_PATH_RESULT"
+  expanded_key=$(expand_path "$key")
+  if [[ -z "$key" || ! -f "$expanded_key" ]]; then
+    printf 'skip\n' > "$out"
+    return 0
+  fi
+  probe_remote_access "$url" "$alias" || rc=$?
+  {
+    printf '%s\n' "$rc"
+    printf '%s\n' "$url"
+    printf '%s\n' "$expanded_key"
+  } > "$out"
+  return 0
+}
+
+# Collect one worker result file into the per-run memo and the persistent
+# cache. Missing, corrupt or skip files are ignored.
+gas_probe_collect_one() {
+  local rc_file="$1"
+  [[ -f "$rc_file" ]] || return 0
+  local rc recorded_url recorded_key
+  {
+    IFS= read -r rc
+    IFS= read -r recorded_url
+    IFS= read -r recorded_key
+  } < "$rc_file" || return 0
+  case "$rc" in ''|*[!0-9]*) return 0 ;; esac
+  [[ -n "$recorded_url" ]] || return 0
+  gas_probe_memo_put "$recorded_url|$recorded_key" "$rc"
+  gas_probe_cache_write "$recorded_url" "$recorded_key" "$rc"
+  return 0
+}
+
+# Run the probe requests in bounded parallel batches (issue #116). $1 is a
+# file with one "probe_url<TAB>alias" request per line (see
+# gas_probe_requests_for_repos). Each batch runs at most GAS_PROBE_PARALLEL
+# probes (default 4) as background subshells — Bash 3.2 has no `wait -n`, so
+# batches are joined with a plain `wait` — and the collected verdicts land in
+# the per-run memo and the persistent cache, so the serial rewrite loop that
+# follows spawns no probes of its own. N requests therefore cost
+# ceil(N/cap) probe rounds instead of N sequential ones.
+gas_probe_drain() {
+  local requests_file="$1"
+  [[ -s "$requests_file" ]] || return 0
+  [[ "${GAS_REMOTE_ACCESS_CHECK:-true}" == "false" ]] && return 0
+  local ttl
+  ttl="${GAS_PROBE_CACHE_TTL:-300}"
+  case "$ttl" in ''|*[!0-9]*) ttl=300 ;; esac
+  (( ttl > 0 )) || return 0
+  gas_alias_tables_build
+
+  local cap="${GAS_PROBE_PARALLEL:-4}"
+  case "$cap" in
+    ''|*[!0-9]*) cap=4 ;;
+  esac
+  if (( cap < 1 )); then
+    cap=1
+  fi
+
+  # Pin github.com's host key once, serially, so concurrent workers never
+  # race the known_hosts write (each worker re-checks and then skips).
+  local known_hosts_file="${GAS_SSH_KNOWN_HOSTS:-$HOME/.ssh/known_hosts}"
+  if ! grep -q "^github.com " "$known_hosts_file" 2>/dev/null; then
+    ensure_github_known_hosts >/dev/null 2>&1 || true
+  fi
+
+  local run_tmp
+  run_tmp=$(mktemp -d "${TMPDIR:-/tmp}/gas-probe.XXXXXX") || return 0
+
+  local i=0 collected=0 url alias
+  while IFS=$'\t' read -r url alias; do
+    [[ -n "$url" ]] || continue
+    i=$((i + 1))
+    # </dev/null: the worker must never consume the parent's requests-file
+    # stdin (the read loop above is iterating over it).
+    gas_probe_worker "$url" "$alias" "$run_tmp/$i.rc" < /dev/null &
+    if (( i % cap == 0 )); then
+      wait
+      while (( collected < i )); do
+        collected=$((collected + 1))
+        gas_probe_collect_one "$run_tmp/$collected.rc"
+      done
+    fi
+  done < "$requests_file"
+  wait
+  while (( collected < i )); do
+    collected=$((collected + 1))
+    gas_probe_collect_one "$run_tmp/$collected.rc"
+  done
+  rm -rf "$run_tmp"
+  return 0
+}
+
+# Pre-compute the probe verdicts for a repo list (issue #116); no-op when
+# the access check is disabled, the verdict cache is disabled, or the list
+# is empty. Called by rewrite_workspace_remotes (apply) and cmd_audit --fix
+# before their serial per-repo loops.
+gas_prime_probe_verdicts() {
+  local repos="$1" ssh_alias="$2"
+  [[ -n "$repos" ]] || return 0
+  [[ "${GAS_REMOTE_ACCESS_CHECK:-true}" == "false" ]] && return 0
+  local ttl
+  ttl="${GAS_PROBE_CACHE_TTL:-300}"
+  case "$ttl" in ''|*[!0-9]*) ttl=300 ;; esac
+  (( ttl > 0 )) || return 0
+  gas_probe_cache_prune "$ttl"
+  local requests_file
+  requests_file=$(mktemp "${TMPDIR:-/tmp}/gas-probe-requests.XXXXXX") || return 0
+  gas_probe_requests_for_repos "$repos" "$ssh_alias" > "$requests_file"
+  gas_probe_drain "$requests_file"
+  rm -f "$requests_file"
+  return 0
 }
 
 # Perform `git remote set-url origin $1` after the access probe (issue #74).
@@ -302,8 +729,8 @@ rewrite_repo_remotes() {
 
   GAS_REWRITE_RESULT="unchanged"
 
-  local current_dir
-  current_dir=$(pwd)
+  # $PWD instead of $(pwd) (issue #121): same logical cwd, no subshell fork.
+  local current_dir="$PWD"
 
   cd "$repo_path" || return 1
 
@@ -470,13 +897,13 @@ unknown_alias_in_remote() {
   if [[ "$origin_url" =~ ^git@([a-zA-Z0-9._-]+): ]]; then
     local host="${BASH_REMATCH[1]}"
     if [[ "$host" != *.* && "$host" != "github.com" ]]; then
-      # Check if this alias is in the known list
-      if ! echo "$known_aliases" | grep -qx "$host"; then
+      # Check if this alias is in the known list (fork-free, issue #121)
+      if ! gas_alias_list_contains "$known_aliases" "$host"; then
         # A Host that ~/.ssh/config explicitly maps to a non-GitHub
         # HostName is deliberately not GitHub (issue #71 criterion 4) —
         # not a stale gas alias, so do not report it.
-        local mapped
-        mapped=$(ssh_config_hostname_for "$host")
+        ssh_config_hostname_for_set "$host"
+        local mapped="$SSH_CONFIG_HOSTNAME_RESULT"
         if [[ -n "$mapped" && "$mapped" != "github.com" ]]; then
           return 1
         fi
@@ -487,9 +914,9 @@ unknown_alias_in_remote() {
   elif [[ "$origin_url" =~ ^ssh://git@([a-zA-Z0-9._-]+)/ ]]; then
     local host="${BASH_REMATCH[1]}"
     if [[ "$host" != *.* && "$host" != "github.com" ]]; then
-      if ! echo "$known_aliases" | grep -qx "$host"; then
-        local mapped
-        mapped=$(ssh_config_hostname_for "$host")
+      if ! gas_alias_list_contains "$known_aliases" "$host"; then
+        ssh_config_hostname_for_set "$host"
+        local mapped="$SSH_CONFIG_HOSTNAME_RESULT"
         if [[ -n "$mapped" && "$mapped" != "github.com" ]]; then
           return 1
         fi
@@ -520,6 +947,13 @@ rewrite_workspace_remotes() {
   if [[ -z "$repos" ]]; then
     log_info "No repositories found in $workspace"
     return 0
+  fi
+
+  # Issue #116: pre-compute the access-probe verdicts in bounded parallel
+  # batches so the serial loop below never blocks on N sequential ls-remote
+  # round trips. Dry-run never probes (issue #74), so it skips the prime.
+  if [[ "$dry_run" != "dry-run" ]]; then
+    gas_prime_probe_verdicts "$repos" "$ssh_alias"
   fi
 
   local count=0 rewritten=0 skipped=0 broken=0
