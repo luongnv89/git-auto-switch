@@ -67,7 +67,7 @@ jobs:
           STAGES: ${{ matrix.stages || 'pre-commit pre-push' }}
         run: |
           export GIT_NO_REPLACE_OBJECTS=1
-          pip install pre-commit
+          pip install pre-commit==4.7.0
           base="${{ github.event.pull_request.base.sha }}"
           gate="$RUNNER_TEMP/base-hook-gate.py"
           git show "$base:scripts/base-hook-gate.py" > "$gate" 2>/dev/null || cp scripts/base-hook-gate.py "$gate"
@@ -78,7 +78,7 @@ jobs:
         env:
           STAGES: ${{ matrix.stages || 'pre-commit pre-push' }}
         run: |
-          pip install pre-commit
+          pip install pre-commit==4.7.0
           base="${{ github.event.pull_request.base.sha }}"
           for stage in $STAGES; do
             pre-commit run --hook-stage "$stage" --from-ref "$base" --to-ref HEAD
@@ -132,7 +132,7 @@ jobs:
 
       - name: Install hook environments
         if: runner.os == 'Linux'
-        run: pip install pre-commit && pre-commit install-hooks
+        run: pip install pre-commit==4.7.0 && pre-commit install-hooks
 
   coverage:
     name: Coverage
@@ -151,7 +151,8 @@ jobs:
           python-version: "3.x"
 
       - name: Install coverage tools
-        run: pip install pytest pytest-cov
+        # Same pytest pin as the pytest hook in .pre-commit-config.yaml.
+        run: pip install pytest==9.2.0 pytest-cov==7.1.0
 
       - name: Python coverage (M3 baseline in COVERAGE.md)
         run: |
