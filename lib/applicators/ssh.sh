@@ -25,6 +25,23 @@ EOF
 ensure_github_known_hosts() {
   local known_hosts_file="${GAS_SSH_KNOWN_HOSTS:-$HOME/.ssh/known_hosts}"
 
+  # Issue #127 (F-PERF-006): return early when any published key line is
+  # already pinned verbatim, including after a partial verified scan. A
+  # hostname-only match without a published key still needs verification.
+  local allowed pin_entry any_pinned
+  allowed=$(gas_github_known_host_keys)
+  any_pinned=false
+  while IFS= read -r pin_entry; do
+    [[ -z "$pin_entry" ]] && continue
+    if grep -qFx "$pin_entry" "$known_hosts_file" 2>/dev/null; then
+      any_pinned=true
+      break
+    fi
+  done <<< "$allowed"
+  if [[ "$any_pinned" == true ]]; then
+    return 0
+  fi
+
   local scan_output
   if ! scan_output=$(ssh-keyscan -t rsa,ecdsa,ed25519 github.com 2>/dev/null); then
     log_error "Could not retrieve github.com host keys (ssh-keyscan failed). Refusing to trust host keys blindly — aborting."
@@ -35,23 +52,26 @@ ensure_github_known_hosts() {
     return 1
   fi
 
-  local allowed
-  allowed=$(gas_github_known_host_keys)
+  # Issue #127 (F-PERF-006): one awk pass over the scan output instead of two
+  # awk + one grep fork per scanned line. The allowed keyblobs load once in
+  # BEGIN and arrive as data (ENVIRON), never interpolated into the program
+  # text. ENVIRON also preserves newlines on BSD awk, unlike a -v assignment.
+  # Emits the same "github.com <keytype> <keyblob>" lines the old loop built.
+  # ssh-keyscan format: <host> <keytype> <base64> [comment]
+  local verified
+  verified=$(GAS_GITHUB_ALLOWED_KEYS="$allowed" awk '
+    BEGIN {
+      n = split(ENVIRON["GAS_GITHUB_ALLOWED_KEYS"], rows, "\n")
+      for (i = 1; i <= n; i++) {
+        if (split(rows[i], f, " ") >= 3) good[f[3]] = 1
+      }
+    }
+    /^[[:space:]]*#/ { next }   # comment line
+    NF < 3 { next }             # blank or malformed line
+    ($3 in good) { print "github.com " $2 " " $3 }
+  ' <<< "$scan_output")
 
-  local verified=()
-  local line keytype keyblob
-  while IFS= read -r line; do
-    [[ -z "$line" || "$line" == \#* ]] && continue
-    # ssh-keyscan format: <host> <keytype> <base64> [comment]
-    keytype=$(echo "$line" | awk '{print $2}')
-    keyblob=$(echo "$line" | awk '{print $3}')
-    [[ -z "$keytype" || -z "$keyblob" ]] && continue
-    if echo "$allowed" | grep -qF "$keyblob"; then
-      verified+=("github.com $keytype $keyblob")
-    fi
-  done <<< "$scan_output"
-
-  if [[ ${#verified[@]} -eq 0 ]]; then
+  if [[ -z "$verified" ]]; then
     log_error "github.com host key fingerprint mismatch! None of the scanned keys match GitHub's published fingerprints."
     log_error "Expected (https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints):"
     log_error "  RSA:     $GAS_GITHUB_FINGERPRINT_RSA"
@@ -66,11 +86,12 @@ ensure_github_known_hosts() {
   chmod 600 "$known_hosts_file"
 
   local entry
-  for entry in "${verified[@]}"; do
+  while IFS= read -r entry; do
+    [[ -z "$entry" ]] && continue
     if ! grep -qF "$entry" "$known_hosts_file" 2>/dev/null; then
       echo "$entry" >> "$known_hosts_file"
     fi
-  done
+  done <<< "$verified"
 
   log_success "Verified github.com host keys against published fingerprints"
 }
