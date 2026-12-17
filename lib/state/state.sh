@@ -337,6 +337,21 @@ GAS_ACCOUNT_PROJECTION='
        then (.workspaces | map(gas_account_encode) | join("\u001e"))
        else "" end))'
 
+# Decode one encoded projection field into the named variable. Bash 3.2
+# (macOS system bash) mis-assigns `printf -v` with %b when the argument is
+# empty — it reuses the previous non-empty argument's bytes — so empty values
+# are assigned through %s instead of %b (found in review of PR #148; the
+# macOS CI leg caught it at test/state.bats "parse_account_fields keeps empty
+# fields and multiple workspaces").
+_decode_account_field() {
+  local encoded="$1" target="$2"
+  if [[ -n "$encoded" ]]; then
+    printf -v "$target" '%b' "$encoded"
+  else
+    printf -v "$target" '%s' ""
+  fi
+}
+
 # Unpack a projection dump (see GAS_ACCOUNT_PROJECTION) into globals:
 # ACCT_ID, ACCT_NAME, ACCT_SSH_ALIAS, ACCT_SSH_KEY_PATH, ACCT_GIT_NAME,
 # ACCT_GIT_EMAIL and the ACCT_WORKSPACES array.
@@ -351,12 +366,12 @@ _unpack_account_fields() {
   local encoded_id="" encoded_name="" encoded_alias="" encoded_key=""
   local encoded_name_git="" encoded_email=""
   IFS=$'\x1f' read -r encoded_id encoded_name encoded_alias encoded_key encoded_name_git encoded_email <<< "$scalar_data"
-  printf -v ACCT_ID '%b' "$encoded_id"
-  printf -v ACCT_NAME '%b' "$encoded_name"
-  printf -v ACCT_SSH_ALIAS '%b' "$encoded_alias"
-  printf -v ACCT_SSH_KEY_PATH '%b' "$encoded_key"
-  printf -v ACCT_GIT_NAME '%b' "$encoded_name_git"
-  printf -v ACCT_GIT_EMAIL '%b' "$encoded_email"
+  _decode_account_field "$encoded_id" ACCT_ID
+  _decode_account_field "$encoded_name" ACCT_NAME
+  _decode_account_field "$encoded_alias" ACCT_SSH_ALIAS
+  _decode_account_field "$encoded_key" ACCT_SSH_KEY_PATH
+  _decode_account_field "$encoded_name_git" ACCT_GIT_NAME
+  _decode_account_field "$encoded_email" ACCT_GIT_EMAIL
 
   ACCT_WORKSPACES=()
   if [[ -n "$workspace_data" ]]; then
@@ -364,7 +379,7 @@ _unpack_account_fields() {
     local i encoded_ws decoded_ws
     for ((i=0; i<${#ACCT_WORKSPACES[@]}; i++)); do
       encoded_ws="${ACCT_WORKSPACES[$i]}"
-      printf -v decoded_ws '%b' "$encoded_ws"
+      _decode_account_field "$encoded_ws" decoded_ws
       ACCT_WORKSPACES[i]="$decoded_ws"
     done
   fi
