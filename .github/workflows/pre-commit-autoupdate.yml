@@ -1,0 +1,66 @@
+# Weekly pre-commit hook pin updates (plan task 2.3, closes F-DEP-003).
+# Dependabot has no pre-commit ecosystem, so this scheduled workflow runs
+# `pre-commit autoupdate` and opens a PR with the new pins. Every `rev` is
+# pinned to a full commit SHA (asserted by scripts/check-pre-commit-pins.sh
+# before the update), so a compromised upstream publish can only ever land
+# as a reviewable diff in the PR — never silently.
+
+name: pre-commit autoupdate
+
+on:
+  schedule:
+    # Weekly, Monday 06:17 UTC
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: pre-commit-autoupdate
+  cancel-in-progress: false
+
+jobs:
+  autoupdate:
+    name: Autoupdate pre-commit hook pins
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history so autoupdate can diff the pin tags properly.
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install pre-commit
+        run: python -m pip install pre-commit
+
+      - name: Validate pre-commit config
+        run: pre-commit validate-config
+
+      - name: Assert all hook revs are pinned SHAs
+        run: bash scripts/check-pre-commit-pins.sh
+
+      - name: Autoupdate hook pins
+        run: pre-commit autoupdate
+
+      - name: Open PR with the updated pins
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7.0.11
+        with:
+          title: "chore(pre-commit): autoupdate hook pins"
+          branch: chore/pre-commit-autoupdate
+          delete-branch: true
+          commit-message: "chore(pre-commit): autoupdate hook pins"
+          body: |
+            Automated `pre-commit autoupdate` run (weekly schedule).
+
+            All hook `rev`s remain pinned to full 40-hex SHAs
+            (`scripts/check-pre-commit-pins.sh` asserts this before the update).
+
+            Review the upstream releases for each bumped pin before merging.
