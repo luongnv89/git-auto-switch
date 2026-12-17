@@ -30,6 +30,14 @@ cmd_audit() {
   local issues=0
   local failed_repos=0
 
+  # Build the list of all configured SSH aliases for unknown-alias detection (issue #71)
+  local all_aliases=""
+  for ((a=0; a<account_count; a++)); do
+    local a_alias
+    a_alias=$(echo "$STATE_JSON" | jq -r ".accounts[$a].ssh_alias")
+    all_aliases+="$a_alias"$'\n'
+  done
+
   for ((i=0; i<account_count; i++)); do
     # Single jq projection: all fields + workspaces in one call (F-PERF-003)
     read_account_fields "$i"
@@ -66,6 +74,12 @@ cmd_audit() {
       while IFS= read -r repo; do
         ((total_repos++)) || true
 
+        # Issue #74: respect .gas-exclude — skip excluded repos entirely
+        if repo_is_excluded "$repo"; then
+          log_info "Skipped excluded repository: $repo (.gas-exclude present)"
+          continue
+        fi
+
         local current_dir
         current_dir=$(pwd)
 
@@ -98,6 +112,15 @@ cmd_audit() {
           if [[ "$origin_url" != *"$ssh_alias"* ]]; then
             if [[ "$origin_url" == *"github.com"* ]]; then
               remote_ok=false
+            else
+              # Issue #71: detect remotes using an unknown/renamed alias
+              local unknown_alias
+              unknown_alias=$(unknown_alias_in_remote "$origin_url" "$all_aliases")
+              if [[ -n "$unknown_alias" ]]; then
+                remote_ok=false
+                # Stash for reporting
+                origin_url="$origin_url [unknown alias: $unknown_alias]"
+              fi
             fi
           fi
         fi

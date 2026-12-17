@@ -88,10 +88,11 @@ ensure_ssh_key() {
   local opt="${2:-false}"
   local no_prompt="${3:-false}"
 
-  local ssh_key_path git_email name
+  local ssh_key_path git_email name acct_id
   ssh_key_path=$(echo "$account_json" | jq -r '.ssh_key_path')
   git_email=$(echo "$account_json" | jq -r '.git_email')
   name=$(echo "$account_json" | jq -r '.name')
+  acct_id=$(echo "$account_json" | jq -r '.id')
 
   local expanded_path
   expanded_path=$(expand_path "$ssh_key_path")
@@ -101,6 +102,17 @@ ensure_ssh_key() {
     return 0
   fi
 
+  # Issue #72: a missing key for an existing account is suspicious — the
+  # saved path may be wrong (typo). Detect when the expanded path contains
+  # $HOME beyond its leading position (e.g. /home/me/Users/me/.ssh/...)
+  # which means the saved path had a doubled home prefix.
+  local home_rest="${expanded_path#"$HOME"}"
+  if [[ "$home_rest" == *"$HOME"* ]]; then
+    log_error "SSH key path for account '$acct_id' looks wrong: $expanded_path"
+    log_error "  The expanded path contains $HOME twice — the saved path is likely a typo."
+    log_error "  Saved path: $ssh_key_path"
+  fi
+
   local no_passphrase="false"
   if [[ "$opt" == "--no-passphrase" || "$opt" == "true" || "${GAS_NO_PASSPHRASE:-false}" == "true" ]]; then
     no_passphrase="true"
@@ -108,12 +120,14 @@ ensure_ssh_key() {
 
   local passphrase=""
   if [[ "$no_passphrase" == "true" ]]; then
-    log_warn "Creating UNENCRYPTED SSH key for $name (explicit --no-passphrase opt-out)."
+    log_warn "Creating UNENCRYPTED SSH key for account '$acct_id' ($name) (explicit --no-passphrase opt-out)."
   else
     if [[ -n "${GAS_SSH_PASSPHRASE:-}" ]]; then
       passphrase="$GAS_SSH_PASSPHRASE"
     elif [[ -t 0 ]] && [[ "$no_prompt" != "true" ]]; then
-      read -r -s -p "Enter passphrase for new SSH key [$expanded_path] (empty requires --no-passphrase): " passphrase
+      # Issue #72: name the account in the passphrase prompt so the user
+      # knows which account the key is being generated for.
+      read -r -s -p "Enter passphrase for new SSH key for account '$acct_id' [$expanded_path] (empty requires --no-passphrase): " passphrase
       echo
       if [[ -z "$passphrase" ]]; then
         log_error "Empty passphrase requires explicit --no-passphrase to create an unencrypted key. Aborting."
@@ -127,7 +141,10 @@ ensure_ssh_key() {
         return 1
       fi
     else
-      log_error "Cannot prompt for SSH key passphrase (non-interactive). Set GAS_SSH_PASSPHRASE or re-run with --no-passphrase for an explicit unencrypted-key opt-out. Aborting."
+      # Issue #72: non-interactive runs must not silently generate a key
+      # for an existing account whose saved key path is missing.
+      log_error "SSH key for account '$acct_id' ($name) not found at: $expanded_path"
+      log_error "Cannot prompt for a passphrase (non-interactive). Fix the key path in config or set GAS_SSH_PASSPHRASE / use --no-passphrase explicitly. Aborting."
       return 1
     fi
     if [[ -z "$passphrase" ]]; then
@@ -136,7 +153,18 @@ ensure_ssh_key() {
     fi
   fi
 
-  log_info "Generating SSH key for $name..."
+  # Issue #72: interactive confirmation before generating a key for an
+  # existing account whose key is missing.
+  if [[ "$no_prompt" != "true" && -t 0 && "$no_passphrase" != "true" ]]; then
+    local gen_confirm=""
+    read -rp "Generate a new SSH key for account '$acct_id' at $expanded_path? [y/N] " gen_confirm
+    if [[ "$gen_confirm" != "y" && "$gen_confirm" != "Y" ]]; then
+      log_error "Aborted: no key generated for account '$acct_id'. Fix the key path and re-run."
+      return 1
+    fi
+  fi
+
+  log_info "Generating SSH key for account '$acct_id' ($name)..."
   mkdir -p "$(dirname "$expanded_path")"
   if [[ "$no_passphrase" == "true" ]]; then
     ssh-keygen -t ed25519 -f "$expanded_path" -C "$git_email" -N ""
@@ -165,14 +193,62 @@ backup_ssh_config() {
   create_backup "$SSH_CONFIG" "ssh_config"
 }
 
-# Remove managed SSH config block
+# Extract the Host aliases declared inside the existing managed SSH block.
+# Emits one alias per line. Used by issue #70 to detect entries that are
+# about to be removed because they are no longer in config.json.
+extract_managed_ssh_aliases() {
+  local config_file="${1:-$SSH_CONFIG}"
+  [[ -f "$config_file" ]] || return 0
+  # Print lines between markers, then extract "Host <alias>" entries
+  sed -n "/$MARKER_START/,/$MARKER_END/p" "$config_file" 2>/dev/null \
+    | sed -n 's/^[[:space:]]*Host[[:space:]]\+\([^[:space:]]\+\)$/\1/p'
+}
+
+# Remove managed SSH config block.
+# When the existing managed block contains aliases not present in the current
+# state (issue #70), list them and — in interactive mode — ask before removing.
+# $1 (optional): "true" = non-interactive (no_prompt), skip confirmation.
 remove_managed_ssh_config() {
+  local no_prompt="${1:-false}"
+
   if [[ ! -f "$SSH_CONFIG" ]]; then
     return 0
   fi
 
-  # Use sed to remove managed block
   if grep -q "$MARKER_START" "$SSH_CONFIG"; then
+    # Issue #70: detect aliases in the existing block that are not in config.json
+    local existing_aliases current_aliases unknown_aliases=""
+    existing_aliases=$(extract_managed_ssh_aliases "$SSH_CONFIG")
+    if [[ -n "$existing_aliases" && -n "${STATE_JSON:-}" ]]; then
+      current_aliases=$(echo "$STATE_JSON" | jq -r '.accounts[].ssh_alias' 2>/dev/null || true)
+      while IFS= read -r alias; do
+        [[ -z "$alias" ]] && continue
+        if ! echo "$current_aliases" | grep -qx "$alias"; then
+          unknown_aliases+="$alias"$'\n'
+        fi
+      done <<< "$existing_aliases"
+    fi
+
+    if [[ -n "$unknown_aliases" ]]; then
+      log_warn "The existing managed SSH config block contains aliases not in config.json:"
+      echo "$unknown_aliases" | while IFS= read -r a; do
+        [[ -n "$a" ]] && echo "  - $a"
+      done
+      if [[ "$no_prompt" != "true" && -t 0 ]]; then
+        local confirm=""
+        read -rp "Remove these aliases from the managed SSH block? [y/N] " confirm
+        if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
+          log_info "Keeping existing managed SSH block (aliases preserved)."
+          return 0
+        fi
+      else
+        log_warn "Non-interactive mode: removing unknown aliases without confirmation:"
+        echo "$unknown_aliases" | while IFS= read -r a; do
+          [[ -n "$a" ]] && echo "  - $a"
+        done
+      fi
+    fi
+
     # Create backup first
     cp "$SSH_CONFIG" "$SSH_CONFIG.bak"
 
@@ -188,8 +264,10 @@ remove_managed_ssh_config() {
 }
 
 # Apply SSH config for all accounts
+# $1 (optional): "true" = non-interactive (no_prompt), passed to remove_managed_ssh_config
 apply_ssh_config() {
   require_jq
+  local no_prompt="${1:-false}"
 
   # Ensure .ssh directory exists with the permissions sshd/ssh expect
   mkdir -p "$HOME/.ssh"
@@ -200,8 +278,8 @@ apply_ssh_config() {
   # Backup existing config
   backup_ssh_config
 
-  # Remove old managed block
-  remove_managed_ssh_config
+  # Remove old managed block (issue #70: warns about unknown aliases)
+  remove_managed_ssh_config "$no_prompt"
 
   # Generate and append new config
   local ssh_block
@@ -216,22 +294,45 @@ apply_ssh_config() {
 validate_ssh_connection() {
   local account_json="$1"
 
-  local ssh_alias name
+  local ssh_alias name ssh_key_path
   ssh_alias=$(echo "$account_json" | jq -r '.ssh_alias')
   name=$(echo "$account_json" | jq -r '.name')
+  ssh_key_path=$(echo "$account_json" | jq -r '.ssh_key_path')
 
   log_info "Testing SSH connection for $name..."
 
-  # Test SSH connection (GitHub returns exit code 1 with success message)
-  local output
-  if output=$(ssh -T "git@$ssh_alias" 2>&1); then
-    log_success "SSH connection successful for $name"
-    return 0
-  elif echo "$output" | grep -q "successfully authenticated"; then
-    log_success "SSH connection successful for $name"
-    return 0
+  local expanded_key
+  expanded_key=$(expand_path "$ssh_key_path")
+
+  # Test SSH connection with the account's specific key, bypassing any
+  # Host github.com entry in ~/.ssh/config that could authenticate with a
+  # different key (issue #69). Uses the alias's HostName via -F /dev/null
+  # plus explicit -i and IdentitiesOnly.
+  local output gh_login=""
+  if [[ -f "$expanded_key" ]]; then
+    if output=$(ssh -F /dev/null -i "$expanded_key" -o IdentitiesOnly=yes -o IdentityAgent=none -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -T git@github.com 2>&1); then
+      gh_login=$(echo "$output" | sed -n 's/.*Hi \([a-zA-Z0-9_-]*\)!.*/\1/p' | head -n1)
+      log_success "SSH connection successful for $name${gh_login:+ (GitHub user: $gh_login)}"
+      return 0
+    elif echo "$output" | grep -q "successfully authenticated"; then
+      gh_login=$(echo "$output" | sed -n 's/.*Hi \([a-zA-Z0-9_-]*\)!.*/\1/p' | head -n1)
+      log_success "SSH connection successful for $name${gh_login:+ (GitHub user: $gh_login)}"
+      return 0
+    else
+      log_error "SSH connection failed for $name: $output"
+      return 1
+    fi
   else
-    log_error "SSH connection failed for $name: $output"
-    return 1
+    # Key doesn't exist yet — fall back to alias-based check
+    if output=$(ssh -T "git@$ssh_alias" 2>&1); then
+      log_success "SSH connection successful for $name"
+      return 0
+    elif echo "$output" | grep -q "successfully authenticated"; then
+      log_success "SSH connection successful for $name"
+      return 0
+    else
+      log_error "SSH connection failed for $name: $output"
+      return 1
+    fi
   fi
 }

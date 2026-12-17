@@ -126,3 +126,47 @@ setup_git_repo() {
   [[ "$output" == *"repo1"* ]]
   [[ "$output" == *"Failed to audit"* ]]
 }
+
+# --- Issue #71: unknown alias detection in audit ---
+
+@test "audit detects remote with unknown SSH alias (issue #71)" {
+  create_test_state
+  save_state
+
+  mkdir -p "$HOME/workspace/personal/repo1"
+  cd "$HOME/workspace/personal/repo1"
+  git init -q
+  git config user.name "Test User"
+  git config user.email "john@personal.com"
+  git remote add origin "git@gh-old:owner/repo.git"
+
+  source "$PROJECT_ROOT/lib/commands/audit.sh"
+  cd "$HOME"
+
+  GAS_SCAN_CACHE_TTL=0 run cmd_audit
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"unknown alias"* ]]
+}
+
+# --- Issue #74: .gas-exclude respected by audit ---
+
+@test "audit skips repos with .gas-exclude (issue #74)" {
+  create_test_state
+  save_state
+
+  mkdir -p "$HOME/workspace/personal/repo1"
+  cd "$HOME/workspace/personal/repo1"
+  git init -q
+  git config user.name "Test User"
+  git config user.email "wrong@email.com"
+  git remote add origin "git@github.com:test/repo.git"
+  touch "$HOME/workspace/personal/repo1/.gas-exclude"
+
+  source "$PROJECT_ROOT/lib/commands/audit.sh"
+  cd "$HOME"
+
+  GAS_SCAN_CACHE_TTL=0 run cmd_audit
+  # Should not report issues for the excluded repo
+  [[ "$output" == *"Skipped excluded repository"* ]]
+  [[ "$output" != *"Issues in: $HOME/workspace/personal/repo1"* ]]
+}

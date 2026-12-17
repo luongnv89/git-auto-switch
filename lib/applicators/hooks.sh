@@ -6,7 +6,7 @@ apply_pre_commit_hook() {
   # Create hooks directory
   mkdir -p "$HOOKS_DIR"
 
-  # Generate and write hook
+  # Generate and write the gas pre-commit hook
   local hook_content
   hook_content=$(generate_pre_commit_hook)
 
@@ -21,10 +21,42 @@ apply_pre_commit_hook() {
   chmod +x "$hook_path"
 
   log_success "Installed pre-commit hook: $hook_path"
+
+  # Issue #73: also install chained wrappers for pre-push and commit-msg
+  # so that repos with their own hooks in .git/hooks still run them even
+  # when core.hooksPath points at $HOOKS_DIR.
+  local chained_types="pre-push commit-msg"
+  local ht chained_content chained_path
+  for ht in $chained_types; do
+    chained_content=$(generate_chained_hook "$ht")
+    chained_path="$HOOKS_DIR/$ht"
+    if [[ -f "$chained_path" ]]; then
+      create_backup "$chained_path" "$ht"
+    fi
+    echo "$chained_content" > "$chained_path"
+    chmod +x "$chained_path"
+    log_info "Installed chained $ht hook: $chained_path"
+  done
 }
 
-# Configure git to use global hooks directory
+# Configure git to use global hooks directory.
+# Issue #73: setting core.hooksPath globally makes Git ignore .git/hooks in
+# every repo. Instead of replacing an existing value silently, warn first.
+# The per-account includeIf configs already set hooksPath for managed
+# workspaces, so the global setting is only a fallback — we preserve any
+# pre-existing global hooksPath and warn when we must replace it.
 configure_global_hooks() {
+  local existing
+  existing=$(git config --global core.hooksPath 2>/dev/null || echo "")
+
+  if [[ -n "$existing" && "$existing" != "$HOOKS_DIR" ]]; then
+    log_warn "Existing global core.hooksPath is set to: $existing"
+    log_warn "Replacing it with $HOOKS_DIR. Repos outside managed workspaces"
+    log_warn "will use gas hooks instead of their own .git/hooks."
+    log_warn "To avoid this, unset the global hooksPath; managed workspaces"
+    log_warn "get the hook via includeIf gitconfig instead."
+  fi
+
   git config --global core.hooksPath "$HOOKS_DIR"
   log_info "Configured global hooks path: $HOOKS_DIR"
 }

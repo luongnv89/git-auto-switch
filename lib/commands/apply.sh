@@ -12,9 +12,11 @@ cmd_apply() {
   #                    keys generated during this run (logged by ensure_ssh_key)
   #   --yes, -y        non-interactive: never pause for confirmation
   #   --no-prompt      never prompt (same effect as --yes for apply)
+  #   --dry-run        preview remote changes without applying them (issue #74)
   # The first non-flag argument remains the account id/alias.
   local no_passphrase="false"
   local no_prompt="false"
+  local dry_run="false"
   local target=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -24,12 +26,15 @@ cmd_apply() {
       --yes|-y|--no-prompt)
         no_prompt="true"
         ;;
+      --dry-run)
+        dry_run="true"
+        ;;
       -h|--help)
         show_help
         return 0
         ;;
       --*)
-        die "Unknown option for 'apply': $1 (supported: --yes, --no-prompt, --no-passphrase)"
+        die "Unknown option for 'apply': $1 (supported: --yes, --no-prompt, --no-passphrase, --dry-run)"
         ;;
       *)
         if [[ -n "$target" ]]; then
@@ -81,11 +86,11 @@ cmd_apply() {
 
   # Step 2: Apply SSH config
   log_info "Step 2/5: Updating SSH config..."
-  apply_ssh_config
+  apply_ssh_config "$no_prompt"
 
   # Step 3: Apply Git config
   log_info "Step 3/5: Updating Git config..."
-  apply_git_config
+  apply_git_config "$no_prompt"
 
   # Step 4: Install pre-commit hook
   log_info "Step 4/5: Installing pre-commit hook..."
@@ -94,7 +99,12 @@ cmd_apply() {
 
   # Step 5: Rewrite remotes
   log_info "Step 5/5: Rewriting repository remotes..."
-  rewrite_all_remotes
+  if [[ "$dry_run" == "true" ]]; then
+    log_info "Dry-run mode: no changes will be made."
+    rewrite_all_remotes "dry-run"
+  else
+    rewrite_all_remotes
+  fi
 
   # Update last_applied in state
   save_state
@@ -151,7 +161,7 @@ apply_to_current_repo() {
     log_info "SSH alias '$ssh_alias' already present in $SSH_CONFIG"
   else
     log_info "SSH alias '$ssh_alias' missing — refreshing $SSH_CONFIG"
-    apply_ssh_config
+    apply_ssh_config "true"
   fi
 
   # Warn (don't fail) if the SSH key file does not exist; the user can fix

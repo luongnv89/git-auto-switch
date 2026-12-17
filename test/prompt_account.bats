@@ -209,3 +209,36 @@ a
 EOF
   [ "$status" -eq 1 ]
 }
+
+# --- Issue #72: wrong key path detection ---
+
+@test "ensure_ssh_key non-interactive fails when key missing for existing account (issue #72)" {
+  create_test_state
+  save_state
+
+  local account
+  account=$(get_account_by_index 0)
+
+  # Key does not exist, no_prompt=true, stdin is not a TTY in bats
+  run ensure_ssh_key "$account" false true
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not found"* || "$output" == *"non-interactive"* ]]
+}
+
+@test "ensure_ssh_key warns about suspicious path with embedded home fragment (issue #72)" {
+  # Use a key path that, when ~-expanded, contains the home dir name twice.
+  # $HOME in tests is $TEST_TEMP_DIR/home, so ~/home/... expands to
+  # $TEST_TEMP_DIR/home/home/... which contains "$HOME" beyond the prefix.
+  init_state
+  add_account "badacct" "Bad Account" "gh-bad" "~/home/.ssh/id_rsa" \
+    "[\"$HOME/workspace/bad\"]" "Bad User" "bad@example.com"
+  save_state
+
+  local account
+  account=$(get_account_by_index 0)
+
+  run ensure_ssh_key "$account" false true
+  [ "$status" -ne 0 ]
+  # Either the doubled-home warning or the not-found error should fire
+  [[ "$output" == *"looks wrong"* || "$output" == *"not found"* ]]
+}

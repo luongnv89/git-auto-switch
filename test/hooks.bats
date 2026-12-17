@@ -63,3 +63,33 @@ load test_helper
   [ -f "$HOOKS_DIR/pre-commit" ]
   grep -q "git-auto-switch" "$HOOKS_DIR/pre-commit"
 }
+
+# --- Issue #73: chained hooks and hooksPath warning ---
+
+@test "generate_chained_hook produces a wrapper for the given hook type (issue #73)" {
+  local content
+  content=$(generate_chained_hook "pre-push")
+  echo "$content" | grep -q "pre-push"
+  echo "$content" | grep -q "REPO_HOOK"
+  echo "$content" | grep -q '.git.*hooks.*pre-push\|git rev-parse --git-path hooks'
+}
+
+@test "apply_pre_commit_hook also installs pre-push and commit-msg chained hooks (issue #73)" {
+  create_test_state
+
+  apply_pre_commit_hook
+
+  [ -x "$HOOKS_DIR/pre-push" ]
+  [ -x "$HOOKS_DIR/commit-msg" ]
+  grep -q "pre-push" "$HOOKS_DIR/pre-push"
+  grep -q "commit-msg" "$HOOKS_DIR/commit-msg"
+}
+
+@test "configure_global_hooks warns when replacing existing hooksPath (issue #73)" {
+  git config --global core.hooksPath "/some/other/path"
+
+  run configure_global_hooks
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Existing global core.hooksPath"* ]]
+  [[ "$output" == *"/some/other/path"* ]]
+}

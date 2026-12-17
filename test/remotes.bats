@@ -267,3 +267,130 @@ setup_git_repo_with_remote() {
   echo "$repos" | grep -q "personal/repo1"
   ! echo "$repos" | grep -q "other/repo2"
 }
+
+# --- Issue #71: stale alias detection ---
+
+@test "rewrite_repo_remotes rewrites stale bare-alias remote to current alias (issue #71)" {
+  create_test_state
+  save_state
+
+  setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "git@gh-old:owner/repo.git"
+
+  rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal"
+
+  cd "$HOME/workspace/personal/repo1"
+  local new_url
+  new_url=$(git remote get-url origin)
+  [ "$new_url" = "git@gh-personal:owner/repo.git" ]
+}
+
+@test "rewrite_repo_remotes rewrites stale ssh:// bare-alias remote (issue #71)" {
+  create_test_state
+  save_state
+
+  setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "ssh://git@gh-old/owner/repo.git"
+
+  rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal"
+
+  cd "$HOME/workspace/personal/repo1"
+  local new_url
+  new_url=$(git remote get-url origin)
+  [ "$new_url" = "git@gh-personal:owner/repo.git" ]
+}
+
+@test "rewrite_repo_remotes leaves real-hostname remotes alone (issue #71)" {
+  create_test_state
+  save_state
+
+  setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "git@gitlab.com:user/repo.git"
+
+  rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal"
+
+  cd "$HOME/workspace/personal/repo1"
+  local new_url
+  new_url=$(git remote get-url origin)
+  [ "$new_url" = "git@gitlab.com:user/repo.git" ]
+  [ "$GAS_REWRITE_RESULT" = "skipped" ]
+}
+
+@test "unknown_alias_in_remote detects unknown bare alias (issue #71)" {
+  local result
+  result=$(unknown_alias_in_remote "git@gh-old:owner/repo.git" "gh-personal")
+  [ "$result" = "gh-old" ]
+}
+
+@test "unknown_alias_in_remote ignores known alias (issue #71)" {
+  run unknown_alias_in_remote "git@gh-personal:owner/repo.git" "gh-personal"
+  [ "$status" -eq 1 ]
+}
+
+@test "unknown_alias_in_remote ignores github.com (issue #71)" {
+  run unknown_alias_in_remote "git@github.com:owner/repo.git" "gh-personal"
+  [ "$status" -eq 1 ]
+}
+
+@test "unknown_alias_in_remote ignores real hostnames (issue #71)" {
+  run unknown_alias_in_remote "git@gitlab.com:owner/repo.git" "gh-personal"
+  [ "$status" -eq 1 ]
+}
+
+@test "rewrite_workspace_remotes reports rewritten/skipped counts (issue #71)" {
+  create_test_state
+  save_state
+
+  setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "git@github.com:user/repo1.git"
+  setup_git_repo_with_remote "$HOME/workspace/personal/repo2" "git@gitlab.com:user/repo2.git"
+
+  GAS_SCAN_CACHE_TTL=0 run rewrite_workspace_remotes "$HOME/workspace/personal" "gh-personal"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"rewritten: 1"* ]]
+  [[ "$output" == *"skipped: 1"* ]]
+}
+
+# --- Issue #74: .gas-exclude and dry-run ---
+
+@test "rewrite_repo_remotes skips repo with .gas-exclude (issue #74)" {
+  create_test_state
+  save_state
+
+  setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "git@github.com:user/repo.git"
+  touch "$HOME/workspace/personal/repo1/.gas-exclude"
+
+  rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal"
+
+  cd "$HOME/workspace/personal/repo1"
+  local new_url
+  new_url=$(git remote get-url origin)
+  # Should remain unchanged
+  [ "$new_url" = "git@github.com:user/repo.git" ]
+  [ "$GAS_REWRITE_RESULT" = "skipped" ]
+}
+
+@test "rewrite_repo_remotes dry-run does not change remote (issue #74)" {
+  create_test_state
+  save_state
+
+  setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "git@github.com:user/repo.git"
+
+  rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal" "dry-run"
+
+  cd "$HOME/workspace/personal/repo1"
+  local new_url
+  new_url=$(git remote get-url origin)
+  [ "$new_url" = "git@github.com:user/repo.git" ]
+  [ "$GAS_REWRITE_RESULT" = "rewritten" ]
+}
+
+@test "repo_is_excluded returns true when .gas-exclude exists (issue #74)" {
+  local dir="$TEST_TEMP_DIR/somerepo"
+  mkdir -p "$dir"
+  touch "$dir/.gas-exclude"
+  repo_is_excluded "$dir"
+  [ $? -eq 0 ]
+}
+
+@test "repo_is_excluded returns false when no .gas-exclude (issue #74)" {
+  local dir="$TEST_TEMP_DIR/somerepo"
+  mkdir -p "$dir"
+  ! repo_is_excluded "$dir"
+}

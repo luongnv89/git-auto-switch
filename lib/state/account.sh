@@ -272,7 +272,11 @@ check_prompt_ssh_key() {
     return 1
   fi
 
-  if ssh_output=$(ssh -i "$expanded_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -T git@github.com 2>&1); then
+  # Use -F /dev/null to bypass ~/.ssh/config entirely: a `Host github.com`
+  # entry with another account's IdentityFile would otherwise make the check
+  # pass with the wrong key (issue #69). IdentitiesOnly=yes further ensures
+  # the agent cannot silently substitute another key.
+  if ssh_output=$(ssh -F /dev/null -i "$expanded_key" -o IdentitiesOnly=yes -o IdentityAgent=none -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -T git@github.com 2>&1); then
     # SSH returns 1 on success with GitHub (it's expected)
     ssh_auth_ok=true
   elif echo "$ssh_output" | grep -q "successfully authenticated"; then
@@ -280,7 +284,27 @@ check_prompt_ssh_key() {
   fi
 
   if [[ "$ssh_auth_ok" == "true" ]]; then
-    log_success "SSH authentication successful"
+    # Parse the GitHub login from the output (e.g. "Hi account-a! ...")
+    local gh_login=""
+    gh_login=$(echo "$ssh_output" | sed -n 's/.*Hi \([a-zA-Z0-9_-]*\)!.*/\1/p' | head -n1)
+    if [[ -n "$gh_login" ]]; then
+      log_success "SSH authentication successful as GitHub user: $gh_login"
+      # Warn if that login is already used by another configured account
+      if [[ -n "${STATE_JSON:-}" ]]; then
+        local clash
+        clash=$(echo "$STATE_JSON" | jq -r --arg login "$gh_login" \
+          '.accounts[] | select(.git_email | ascii_downcase | contains($login | ascii_downcase) | not) | .id' 2>/dev/null || true)
+        # Check by matching the login against the account id/alias/name too
+        local existing
+        existing=$(echo "$STATE_JSON" | jq -r --arg login "$gh_login" \
+          '[.accounts[] | select((.id == $login) or (.ssh_alias == $login) or (.name | ascii_downcase == ($login | ascii_downcase)))] | .[0].id // empty' 2>/dev/null || true)
+        if [[ -n "$existing" ]]; then
+          log_warn "GitHub login '$gh_login' is already used by configured account '$existing'."
+        fi
+      fi
+    else
+      log_success "SSH authentication successful"
+    fi
   else
     log_error "SSH authentication failed. Have you added the public key to GitHub?"
     echo "  Public key: ${expanded_key}.pub"

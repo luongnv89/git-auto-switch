@@ -6,7 +6,9 @@ generate_pre_commit_hook() {
   cat <<'HOOK'
 #!/usr/bin/env bash
 # Pre-commit hook for git-auto-switch
-# Validates that the configured Git email matches the expected email for this workspace
+# Validates that the configured Git email matches the expected email for this workspace.
+# Issue #73: also runs the repository's own .git/hooks/pre-commit (and other
+# hooks) so setting a global core.hooksPath does not silently disable them.
 
 set -euo pipefail
 
@@ -63,6 +65,37 @@ if [[ "$configured_email" != "$expected_email" ]]; then
   echo "  git-auto-switch apply"
   echo
   exit 1
+fi
+
+exit 0
+HOOK
+}
+
+# Generate a hook wrapper that chains to the repo's own .git/hooks/<hook_type>
+# after running the gas check. Issue #73: when core.hooksPath points at
+# $HOOKS_DIR, Git skips .git/hooks entirely — this wrapper restores them.
+# Usage: generate_chained_hook <hook_type>  e.g. pre-commit, pre-push, commit-msg
+generate_chained_hook() {
+  local hook_type="$1"
+  cat <<HOOK
+#!/usr/bin/env bash
+# Chained $hook_type hook for git-auto-switch (issue #73).
+# Runs the gas-managed $hook_type first, then delegates to the repo's own
+# .git/hooks/$hook_type if it exists and is executable.
+
+set -euo pipefail
+
+GAS_HOOKS_DIR="\${GAS_HOOKS_DIR:-\$HOME/.git-hooks}"
+REPO_HOOK="\$(git rev-parse --git-path hooks)/$hook_type"
+
+# Run the gas-managed hook if present
+if [[ -x "\$GAS_HOOKS_DIR/$hook_type" ]]; then
+  "\$GAS_HOOKS_DIR/$hook_type" "\$@" || exit \$?
+fi
+
+# Chain to the repository's own hook (issue #73)
+if [[ -x "\$REPO_HOOK" && "\$REPO_HOOK" != "\$GAS_HOOKS_DIR/$hook_type" ]]; then
+  exec "\$REPO_HOOK" "\$@"
 fi
 
 exit 0
