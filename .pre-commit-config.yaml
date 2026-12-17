@@ -2,7 +2,9 @@
 # Install once with: pre-commit install && pre-commit install --hook-type pre-push
 # Run on demand with: pre-commit run --all-files
 #                     pre-commit run --all-files --hook-stage pre-push
-# Every `repo` rev is pinned; no floating refs.
+# Every `repo` rev is pinned to a full commit SHA (resolved from the
+# upstream tag via `git ls-remote <repo> refs/tags/<tag>^{}`); no floating
+# refs, so moving an upstream tag cannot change what hooks execute.
 
 # A hook with no `stages:` would otherwise also run on every push.
 default_stages: [pre-commit]
@@ -10,7 +12,7 @@ default_stages: [pre-commit]
 repos:
   # Whitespace / file hygiene on all files.
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: cef0300fd0fc4d2a87a85fa2093c6b283ea36f4b  # v5.0.0
     hooks:
       - id: trailing-whitespace
       - id: end-of-file-fixer
@@ -19,7 +21,7 @@ repos:
 
   # Python lint gate: the only place ruff runs (CI re-runs this hook).
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.16.4
+    rev: aab412d509121cb5f7533134b7e67f9fab59c682  # v0.16.4
     hooks:
       - id: ruff
 
@@ -29,7 +31,7 @@ repos:
   # test/*.bats is intentionally excluded — shellcheck's bats-aware rules
   # (e.g. SC2314) disagree with the suite's established style.
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.11.0.1
+    rev: 745eface02aef23e168a8afb6b5737818efbea95  # v0.11.0.1
     hooks:
       - id: shellcheck
         files: '^(git-auto-switch|install-curl\.sh|lib/.+\.sh|scripts/.+\.sh)$'
@@ -38,7 +40,7 @@ repos:
   # Secret scan gate: staged changes only. The CI security job scans the
   # full git history.
   - repo: https://github.com/gitleaks/gitleaks
-    rev: v8.30.1
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e  # v8.30.1
     hooks:
       - id: gitleaks
 
@@ -106,12 +108,12 @@ repos:
   # workflow security (zizmor, offline: no GitHub API calls). Both run only
   # when a workflow, dependabot.yml or this file changes.
   - repo: https://github.com/Mateusz-Grzelinski/actionlint-py
-    rev: v1.7.12.25
+    rev: 805f85e558841bf4d852335e036b33d2b26be1cc  # v1.7.12.25 (peeled from annotated tag 357f7eec)
     hooks:
       - id: actionlint
 
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: v1.33.1
+    rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # v1.33.1
     hooks:
       - id: zizmor
         args: ["--no-progress", "--offline"]
