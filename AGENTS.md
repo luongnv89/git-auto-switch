@@ -12,8 +12,9 @@ must never commit as the wrong account; the hook is the last guard.
 - Hooks, once per clone: `pre-commit install && pre-commit install --hook-type pre-push`
 - Lint: `make lint` (ShellCheck on `git-auto-switch`, `install-curl.sh`, `lib/**/*.sh`, `scripts/*.sh`)
 - Test one file: `bats test/<command>.bats`
-- Test all: `bash scripts/run-bats.sh` (~45 s, files in parallel); `make test` runs the same suite serially
-- Python launcher tests: `pre-commit run pytest --all-files` (pytest is not installed system-wide)
+- Test all: `bash scripts/run-bats.sh` (~45 s, files in parallel; 282/282 at baseline); `make test` runs the same suite serially
+- Python launcher tests: `pre-commit run pytest --all-files` (17/17 at baseline; pytest is not installed system-wide)
+- Environment: toolchain pins, env vars, and install/run notes in `AGENT_ENVIRONMENT.md`; verify the toolchain with `make check-deps`. No required env vars beyond `HOME`
 - CLI end to end: `bash scripts/e2e_test.sh` (runs `gas` against a temporary `HOME`)
 - Versions: `make version-check`; on a release bump run `scripts/check-version.sh --sync`, never edit the copies of `VERSION` by hand
 
@@ -41,6 +42,7 @@ must never commit as the wrong account; the hook is the last guard.
 
 - User-facing commands and flags: `README.md`
 - Contributor setup and toolchain: `CONTRIBUTING.md`
+- Agent environment note (Pre.1: toolchain, env vars, recorded build/test commands): `AGENT_ENVIRONMENT.md`
 - Coverage baseline: `COVERAGE.md`
 
 ## Token Efficiency
