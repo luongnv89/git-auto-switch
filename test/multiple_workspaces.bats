@@ -150,3 +150,44 @@ load test_helper
   [ -n "$account" ]
   [ "$(echo "$account" | jq -r '.id')" = "mid" ]
 }
+
+# --- Issue #101: workspaces JSON array built with jq, not concatenation -----
+
+@test "build_workspaces_json produces valid JSON for workspaces with spaces and quotes" {
+  PROMPT_WORKSPACES=("$HOME/my projects" '/tmp/w"quote' "/tmp/plain")
+
+  local json
+  json=$(build_workspaces_json)
+
+  # jq . parses the result and it round-trips to exactly the input array
+  echo "$json" | jq -e . >/dev/null
+  [ "$(echo "$json" | jq -c .)" = "$(jq -nc --args '$ARGS.positional' --args "$HOME/my projects" '/tmp/w"quote' "/tmp/plain")" ]
+  [ "$(echo "$json" | jq -r '.[0]')" = "$HOME/my projects" ]
+  [ "$(echo "$json" | jq -r '.[1]')" = '/tmp/w"quote' ]
+}
+
+@test "build_workspaces_json emits an empty array for no workspaces" {
+  PROMPT_WORKSPACES=()
+  [ "$(build_workspaces_json)" = "[]" ]
+}
+
+@test "gas add stores a spaced workspace and rejects a quoted one with a clear message (no raw jq abort)" {
+  init_state
+  PROMPT_WORKSPACES=("$HOME/my projects")
+  local ws_json
+  ws_json=$(build_workspaces_json)
+
+  # Direct call: `run` is a subshell and would not persist STATE_JSON
+  add_account "spaced" "Spaced" "gh-spaced" "$HOME/.ssh/id_spaced" "$ws_json" "Sam Space" "sam@example.com"
+  [ "$(echo "$STATE_JSON" | jq -r '.accounts[0].workspaces[0]')" = "$HOME/my projects" ]
+
+  # A quoted workspace still builds valid JSON, then fails validation with
+  # a clear message instead of a raw jq parse error under set -e
+  PROMPT_WORKSPACES=('/tmp/w"quote')
+  ws_json=$(build_workspaces_json)
+  echo "$ws_json" | jq -e . >/dev/null
+  run add_account "quoted" "Quoted" "gh-quoted" "$HOME/.ssh/id_q" "$ws_json" "Quinn" "q@example.com"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Invalid workspace path"* ]]
+  [ "$(get_account_count)" -eq 1 ]
+}

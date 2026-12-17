@@ -385,20 +385,12 @@ validate_account_candidate() {
 
 # Render the collected workspaces as a JSON array on stdout
 build_workspaces_json() {
-  local json="["
-  local first=true
-  local ws
-
-  for ws in "${PROMPT_WORKSPACES[@]}"; do
-    if [[ "$first" == "true" ]]; then
-      first=false
-    else
-      json+=","
-    fi
-    json+="\"$ws\""
-  done
-  json+="]"
-  printf '%s' "$json"
+  # Built with jq --args (issue #101) instead of string concatenation: a
+  # workspace containing quotes/spaces is escaped by jq, so the result is
+  # always valid JSON and can never inject extra array elements or kill
+  # `gas add` under set -e with a raw jq parse error.
+  require_jq
+  jq -nc --args '$ARGS.positional' --args "${PROMPT_WORKSPACES[@]}"
 }
 
 # Publish the validated PROMPT_* values into the ACCOUNT_* globals
