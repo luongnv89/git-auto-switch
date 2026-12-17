@@ -111,6 +111,52 @@ EOF
   fi
 }
 
+# --- Issue #127 (F-PERF-006): skip the ssh-keyscan round trip when pinned ---
+
+@test "ensure_github_known_hosts skips ssh-keyscan when github.com is already pinned (issue #127)" {
+  export GAS_SSH_KNOWN_HOSTS="$HOME/.ssh/known_hosts"
+  rm -f "$GAS_SSH_KNOWN_HOSTS"
+  export KEYSCAN_CALLS="$TEST_TEMP_DIR/keyscan-calls.log"
+  rm -f "$KEYSCAN_CALLS"
+  ssh-keyscan() {
+    echo "call" >> "$KEYSCAN_CALLS"
+    gas_github_known_host_keys
+  }
+  export -f ssh-keyscan
+
+  # First apply: nothing pinned yet, so the scan must run exactly once.
+  run ensure_github_known_hosts
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$KEYSCAN_CALLS" | tr -d ' ')" -eq 1 ]
+  grep -q "^github.com " "$GAS_SSH_KNOWN_HOSTS"
+
+  # Second apply: github.com is now pinned, so the early return must add no
+  # new ssh-keyscan fork — the invocation count stays at 1.
+  run ensure_github_known_hosts
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$KEYSCAN_CALLS" | tr -d ' ')" -eq 1 ]
+}
+
+@test "ensure_github_known_hosts single awk pass skips comment/blank/malformed lines (issue #127)" {
+  export GAS_SSH_KNOWN_HOSTS="$HOME/.ssh/known_hosts"
+  rm -f "$GAS_SSH_KNOWN_HOSTS"
+  ssh-keyscan() {
+    echo "# a comment line"
+    echo ""
+    echo "garbage-with-no-fields"
+    gas_github_known_host_keys
+    echo "github.com ssh-ed25519 AAAAC3FakeAttackerKeyAAAAMITMNOTGITHUB"
+  }
+  export -f ssh-keyscan
+
+  run ensure_github_known_hosts
+  [ "$status" -eq 0 ]
+  # The valid keys are recorded; the noise and the attacker key are not.
+  grep -q "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" "$GAS_SSH_KNOWN_HOSTS"
+  ! grep -q "FakeAttacker" "$GAS_SSH_KNOWN_HOSTS"
+  ! grep -q "garbage" "$GAS_SSH_KNOWN_HOSTS"
+}
+
 # --- Issue #97: ssh config Host/IdentityFile validated + escaped on emit -----
 
 @test "generate_ssh_config_entry rejects a malicious alias (newline/ProxyCommand injection)" {
