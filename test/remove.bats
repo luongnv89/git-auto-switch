@@ -78,6 +78,20 @@ setup_remove_command() {
   [ "$(jq '.accounts | length' "$CONFIG_FILE")" -eq 0 ]
 }
 
+@test "gas remove with no id prompts under the entry point's set -u" {
+  create_test_state
+  save_state
+
+  # Through the real entry point (set -euo pipefail): a missing id must
+  # reach the select menu, not abort on an unbound $1.
+  run bash "$PROJECT_ROOT/git-auto-switch" remove <<< "$(printf '%s\n' "1" "y" "n")"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"unbound variable"* ]]
+  [[ "$output" == *"removed successfully"* ]]
+
+  [ "$(jq '.accounts | length' "$CONFIG_FILE")" -eq 0 ]
+}
+
 @test "remove reapplies configuration when the user accepts" {
   create_test_state
   save_state

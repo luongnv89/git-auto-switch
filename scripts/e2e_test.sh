@@ -105,7 +105,8 @@ check "origin uses the new alias"    0 "git@gh-work:octo/demo" git -C "$repo" re
 check "apply <alias> switches back"  0 "Applied 'personal'"    in_dir "$repo" gas apply gh-personal < /dev/null
 check "apply rejects unknown id"     1 "not found"             in_dir "$repo" gas apply nobody < /dev/null
 check "remove <id>"                  0 "removed successfully"  gas remove work <<< $'y\ny'
-check "removed account is gone"      1 "not found"             gas remove work < /dev/null
+check "remove prompts without an id" 0 "removed successfully"  gas remove <<< $'1\ny\nn'
+check "removed account is gone"      1 "No accounts configured" gas remove work < /dev/null
 
 echo
 echo "e2e: $passed passed, $failed failed"
