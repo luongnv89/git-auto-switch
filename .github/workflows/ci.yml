@@ -84,11 +84,13 @@ jobs:
             pre-commit run --hook-stage "$stage" --from-ref "$base" --to-ref HEAD
           done
 
-  # The other supported OS, and Bash 3.2 (macOS's system bash), which no PR
-  # job covers. The Linux leg seeds the hook cache every PR restores.
+  # The other supported OS, and Bash 3.2 (macOS's system bash). Runs on PRs
+  # too: "Full suite (*)" are required status checks on main, so they must
+  # appear as check runs on PR heads for the base-branch policy to let a PR
+  # merge (#93). The Linux leg seeds the hook cache every PR restores.
   os-matrix:
     name: Full suite (${{ matrix.os }})
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:

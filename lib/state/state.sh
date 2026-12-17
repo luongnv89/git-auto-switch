@@ -253,12 +253,17 @@ list_account_ids() {
 # Find account by workspace (for pre-commit hook and `gas current`)
 find_account_by_workspace() {
   local repo_path="$1"
+  # Both sides of the comparison go through the same two-step canonicalization
+  # (expand_path, then physical_path) — the same helpers apply/audit/validate
+  # and the generated hook use — so the lookup can never diverge from them,
+  # and a symlinked path prefix (macOS $HOME=/var/folders/... vs git's
+  # /private/var/folders/..., issue #93) cannot break the match.
   local expanded_repo
-  expanded_repo=$(expand_path "$repo_path")
+  expanded_repo=$(physical_path "$(expand_path "$repo_path")")
 
   # Emit one "<account-index>\t<workspace>" pair per stored workspace, then
-  # canonicalize each through expand_path — the same helper apply/audit/
-  # validate use — so this lookup can never diverge from them.
+  # canonicalize each through expand_path + physical_path — the same helpers
+  # apply/audit/validate use — so this lookup can never diverge from them.
   local pairs
   pairs=$(echo "$STATE_JSON" | jq -r '
     .accounts as $accounts
@@ -269,7 +274,7 @@ find_account_by_workspace() {
 
   local idx ws expanded_ws
   while IFS=$'\t' read -r idx ws; do
-    expanded_ws=$(expand_path "$ws")
+    expanded_ws=$(physical_path "$(expand_path "$ws")")
     if [[ "${expanded_repo}/" == "${expanded_ws}/"* ]]; then
       echo "$STATE_JSON" | jq ".accounts[$idx]"
       return 0

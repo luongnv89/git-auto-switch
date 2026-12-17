@@ -25,11 +25,29 @@ if ! command -v jq &>/dev/null; then
   exit 0
 fi
 
-# Get current repository path
+# physical_path: resolve a path to its physical form (symlinks resolved via
+# cd + pwd -P) when it exists on disk, otherwise return it unchanged. This
+# mirrors physical_path() in lib/core/utils.sh — the standalone hook cannot
+# call it, so keep the two in sync. On macOS $HOME is /var/folders/... while
+# git rev-parse --show-toplevel reports the physical /private/var/folders/...,
+# so BOTH sides of the workspace comparison below must go through it or the
+# prefix match silently fails (issue #93). Bash 3.2-safe: no declare -A, no
+# mapfile, no lowercase expansion.
+physical_path() {
+  local p="$1" resolved
+  if resolved=$(cd "$p" 2>/dev/null && pwd -P); then
+    printf '%s\n' "$resolved"
+  else
+    printf '%s\n' "$p"
+  fi
+}
+
+# Get current repository path, resolved to its physical form
 repo_path=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
 if [[ -z "$repo_path" ]]; then
   exit 0
 fi
+repo_path=$(physical_path "$repo_path")
 
 # Issue #73: chain to the repository's own hook. A global (or includeIf)
 # core.hooksPath makes Git skip .git/hooks entirely, so run the repo's own
@@ -47,13 +65,32 @@ run_repo_hook() {
 
 # Find matching account by workspace. The workspace transform below mirrors
 # expand_path() in lib/core/utils.sh — the standalone hook cannot call it, so
-# keep the two in sync: leading ~ -> $HOME, trailing slashes stripped.
-expected_email=$(jq -r --arg repo "$repo_path" '
-  .accounts[] |
-  select(.workspaces[] as $ws | ($repo + "/") | startswith(
-    (($ws | sub("^~"; env.HOME) | sub("/+$"; "")) | if . == "" then "/" else . end) + "/")) |
-  .git_email
-' "$CONFIG_FILE" | head -n1)
+# keep the two in sync: leading ~ -> $HOME, trailing slashes stripped, empty
+# -> "/". Both the repo path (above) and each workspace are then resolved
+# through physical_path() so a symlinked path prefix (macOS $HOME=/var/... vs
+# git's /private/var/..., issue #93) cannot break the prefix match.
+workspace_pairs=$(jq -r '
+  .accounts[] | .git_email as $email | .workspaces[]? | "\($email)\t\(.)"
+' "$CONFIG_FILE" 2>/dev/null) || workspace_pairs=""
+expected_email=""
+while IFS=$'\t' read -r account_email workspace; do
+  if [[ -z "$workspace" ]]; then
+    continue
+  fi
+  # expand_path() mirror: leading ~ -> $HOME, trailing slashes stripped.
+  workspace="${workspace/#\~/$HOME}"
+  while [[ "$workspace" == */ && "$workspace" != "/" ]]; do
+    workspace="${workspace%/}"
+  done
+  if [[ -z "$workspace" ]]; then
+    workspace="/"
+  fi
+  workspace=$(physical_path "$workspace")
+  if [[ "$repo_path/" == "$workspace/"* ]]; then
+    expected_email="$account_email"
+    break
+  fi
+done <<< "$workspace_pairs"
 
 # If no matching workspace, the repo is not managed by gas — but its own
 # hook must still run (issue #73, criterion 3: repos outside workspaces

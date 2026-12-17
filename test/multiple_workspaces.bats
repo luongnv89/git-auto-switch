@@ -110,6 +110,23 @@ load test_helper
   [ -z "$account" ]
 }
 
+@test "workspace lookup matches through a symlinked path prefix (issue #93, macOS /var vs /private/var)" {
+  init_state
+  local link="$TEST_TEMP_DIR/link"
+  ln -s "$HOME" "$link"
+  mkdir -p "$HOME/workspace/main/repo"
+  add_account "main" "Main" "gh-main" "$HOME/.ssh/id_main" \
+    '["'"$link"'/workspace/main"]' "Main User" "main@example.com"
+
+  # The stored workspace goes through the symlink; the probed repo path is
+  # physical. Both sides canonicalize to the same physical form, so the
+  # lookup must still resolve the account.
+  local account
+  account=$(find_account_by_workspace "$HOME/workspace/main/repo")
+  [ -n "$account" ]
+  [ "$(echo "$account" | jq -r '.id')" = "main" ]
+}
+
 @test "workspace stored with a trailing slash still matches" {
   init_state
   add_account "trail" "Trail" "gh-trail" "$HOME/.ssh/id_trail" \

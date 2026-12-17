@@ -173,15 +173,25 @@ No required env vars beyond `HOME`.
 
 ## Branch Protection (maintainers)
 
-These expectations are recorded for maintainers; the settings themselves
-live in the repository admin page and are not changed by this file.
+`main` is protected through the GitHub branch-protection API (enabled for
+#93 under the owner's standing approval; the settings themselves live in the
+repository admin page and are not changed by this file). The enforced rule
+set, as returned by
+`gh api repos/:owner/:repo/branches/main/protection` (HTTP 200):
 
-- `main` accepts changes **only** through pull requests — no direct pushes.
-- Every PR must be green on **all** jobs in `.github/workflows/ci.yml`
-  that runs on pull requests (both "Verify hooks were not bypassed" legs and
-  the secret scan) before merging.
-- Branches must be up to date with `main` before merging.
-- Force-pushes to `main` and deletion of `main` stay disabled.
+- **Required status checks** (`strict: true` — branches must be up to date
+  with `main` before merging), with these exact check-run contexts:
+  - `Full suite (ubuntu-latest)` and `Full suite (macos-latest)`
+    (`.github/workflows/ci.yml`, `os-matrix` job — runs on push **and**
+    `pull_request`, so these contexts also appear as check runs on PR heads
+    and the base-branch policy can let PRs merge)
+  - `Secret scan (gitleaks)` (`.github/workflows/ci.yml`, `security` job)
+  - `Analyze (actions)`, `Analyze (python)`,
+    `Analyze (javascript-typescript)` (`.github/workflows/codeql.yml`)
+- **Enforce admins**: enabled — the rules apply to administrators too.
+- **Allow force pushes**: disabled. **Allow deletions**: disabled.
+- No `required_pull_request_reviews` and no push `restrictions` are
+  configured beyond the above.
 
 ## Reporting Issues
 
