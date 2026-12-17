@@ -11,7 +11,7 @@ cmd_current() {
   current_dir=$(pwd)
 
   # Find matching account by checking if current dir is inside any workspace.
-  # Routes through find_account_by_workspace so this match uses the same
+  # Routes through find_account_index_by_workspace so this match uses the same
   # canonicalizer (expand_path) as apply/audit/validate.
   local account_index
   account_index=$(find_account_index_by_workspace "$current_dir")

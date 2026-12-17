@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Account reads reuse one jq projection across load validation and command
+  loops, cutting `gas list` / `gas current` from 22 / 14 jq calls to 6 / 6 on
+  the same two-account fixture (#123)
 - `gas apply` skips the `ssh-keyscan` round trip when github.com's host keys
   are already pinned in `known_hosts` and parses the scan in a single pass, so
   back-to-back applies no longer re-verify host keys on every run (#127)
