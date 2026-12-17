@@ -11,22 +11,47 @@ generate_git_config_file() {
   git_email=$(echo "$account_json" | jq -r '.git_email')
   ssh_key_path=$(echo "$account_json" | jq -r '.ssh_key_path')
 
+  # Emit-side guard (issue #95): a newline/quote in these fields would
+  # inject arbitrary gitconfig directives, so validate before writing and
+  # escape on emit. Load/update already enforce the same charsets; this
+  # keeps a hand-crafted account JSON from ever being written raw.
+  validate_account_name "$id" \
+    || die "Refusing to emit gitconfig: invalid account id '$id'"
+  validate_gitconfig_value "$git_name" \
+    || die "Refusing to emit gitconfig for account '$id': invalid git_name '$git_name'"
+  validate_email "$git_email" \
+    || die "Refusing to emit gitconfig for account '$id': invalid git_email '$git_email'"
+  validate_gitconfig_value "$git_email" \
+    || die "Refusing to emit gitconfig for account '$id': invalid characters in git_email '$git_email'"
+  if [[ -n "$ssh_key_path" ]]; then
+    validate_key_path "$ssh_key_path" \
+      || die "Refusing to emit gitconfig for account '$id': invalid ssh_key_path '$ssh_key_path'"
+  fi
+
+  # Escape for the gitconfig value context (identity for values that pass
+  # validate_gitconfig_value; defense in depth for anything else).
+  local escaped_id escaped_name escaped_email escaped_key
+  escaped_id=$(escape_gitconfig_value "$id")
+  escaped_name=$(escape_gitconfig_value "$git_name")
+  escaped_email=$(escape_gitconfig_value "$git_email")
+
   # Expand ~ before quoting: git strips gitconfig quotes when parsing, so the
   # inner \" pair is what the shell sees — a literal ~ inside it would never
   # tilde-expand. The escaped quotes keep a spaced key path one argument when
   # git runs the sshCommand through a shell.
   expanded_key_path=$(expand_path "$ssh_key_path")
+  escaped_key=$(escape_gitconfig_value "$expanded_key_path")
 
   cat <<EOF
-# Git config for account: $id
+# Git config for account: $escaped_id
 # Managed by git-auto-switch
 
 [user]
-  name = $git_name
-  email = $git_email
+  name = $escaped_name
+  email = $escaped_email
 
 [core]
-  sshCommand = "ssh -i \"$expanded_key_path\""
+  sshCommand = "ssh -i \"$escaped_key\""
   hooksPath = $HOOKS_DIR
 EOF
 }

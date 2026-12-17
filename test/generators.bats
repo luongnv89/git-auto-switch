@@ -153,3 +153,65 @@ $MARKER_END"
   printf '%s\n' "$include_block" > "$global_cfg"
   [ "$(git config -f "$global_cfg" --get-regexp '^includeif\.gitdir:' | wc -l | tr -d ' ')" = "2" ]
 }
+# --- Issue #95: gitconfig account fields are validated + escaped on emit -----
+
+@test "generate_git_config_file rejects a newline/quote/= in git_email (never written raw)" {
+  init_state
+  local evil_email
+  evil_email=$(printf 'a@b.com\n[core]\n  sshCommand = evil')
+  STATE_JSON=$(echo "$STATE_JSON" | jq --arg email "$evil_email" \
+    '.accounts = [{id: "evil", name: "Evil", ssh_alias: "gh-evil", ssh_key_path: "/tmp/k", workspaces: ["/tmp/w"], git_name: "Evil", git_email: $email}]')
+  local account
+  account=$(get_account_by_index 0)
+
+  run generate_git_config_file "$account"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Refusing to emit gitconfig"* ]]
+  # No config body was emitted at all — the value never reaches a file raw
+  [[ "$output" != *"[user]"* ]]
+  [[ "$output" != *"Managed by git-auto-switch"* ]]
+}
+
+@test "generate_git_config_file rejects a quote in git_name and in ssh_key_path" {
+  init_state
+  STATE_JSON=$(echo "$STATE_JSON" | jq \
+    '.accounts = [{id: "evil", name: "Evil", ssh_alias: "gh-evil", ssh_key_path: "/tmp/k\";evil", workspaces: ["/tmp/w"], git_name: "Evil\"Name", git_email: "e@e.com"}]')
+  local account
+  account=$(get_account_by_index 0)
+
+  run generate_git_config_file "$account"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Refusing to emit gitconfig"* ]]
+}
+
+@test "generate_git_config_file rejects an injectable account id" {
+  init_state
+  STATE_JSON=$(echo "$STATE_JSON" | jq --arg id 'evil\n[core]' \
+    '.accounts = [{id: $id, name: "Evil", ssh_alias: "gh-evil", ssh_key_path: "/tmp/k", workspaces: ["/tmp/w"], git_name: "Evil", git_email: "e@e.com"}]')
+  local account
+  account=$(get_account_by_index 0)
+
+  run generate_git_config_file "$account"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"invalid account id"* ]]
+}
+
+@test "generate_git_config_file emits the expected directives for a valid account (anchored)" {
+  create_test_state
+  local account
+  account=$(get_account "personal")
+
+  local git_config
+  git_config=$(generate_git_config_file "$account")
+
+  local config_file="$HOME/gitconfig-personal"
+  printf '%s\n' "$git_config" > "$config_file"
+
+  # Anchored: git itself parses the generated file and sees exactly the
+  # expected user identity — nothing else can have been injected.
+  [ "$(git config -f "$config_file" --get user.name)" = "John Doe" ]
+  [ "$(git config -f "$config_file" --get user.email)" = "john@personal.com" ]
+  [ "$(git config -f "$config_file" --get core.hooksPath)" = "$HOOKS_DIR" ]
+  [ "$(git config -f "$config_file" --get core.sshCommand)" = "ssh -i \"$HOME/.ssh/id_personal\"" ]
+  [ "$(git config -f "$config_file" --name-only --get-regexp '^user\.' | wc -l | tr -d ' ')" = "2" ]
+}
