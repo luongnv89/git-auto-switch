@@ -63,7 +63,7 @@ repo_scan_cache_write() {
   local expanded_dir="$2"
   local repos="$3"
 
-  if ! mkdir -p "$(dirname "$cache_file")" 2>/dev/null; then
+  if ! mkdir -p "${cache_file%/*}" 2>/dev/null; then
     return 0
   fi
 
@@ -78,6 +78,35 @@ repo_scan_cache_write() {
     return 0
   fi
   rm -f "$tmp_file" 2>/dev/null
+  return 0
+}
+
+# Evict scan-cache files older than the TTL (F-PERF-005, issue #125): one
+# scan file per workspace would otherwise accumulate forever. Only files
+# whose header epoch parses are candidates — a file this function cannot
+# identify is left alone, never deleted on a guess. Always returns 0:
+# eviction never fails the caller.
+repo_scan_cache_prune() {
+  local ttl="$1"
+  local cache_dir="$CONFIG_DIR/cache/repo-scans"
+  [[ -d "$cache_dir" ]] || return 0
+
+  local now file header epoch
+  now=$(date +%s)
+  for file in "$cache_dir"/scan-*; do
+    [[ -f "$file" ]] || continue
+    IFS= read -r header < "$file" || continue
+    case "$header" in
+      "# gas-repo-scan v1 "*) epoch="${header##* }" ;;
+      *) continue ;;
+    esac
+    case "$epoch" in
+      ''|*[!0-9]*) continue ;;
+    esac
+    if (( now - epoch >= ttl )); then
+      rm -f "$file" 2>/dev/null
+    fi
+  done
   return 0
 }
 
@@ -97,6 +126,9 @@ find_git_repos() {
   local ttl="${GAS_SCAN_CACHE_TTL:-300}"
   local cache_file=""
   if [[ "$ttl" =~ ^[0-9]+$ ]] && (( ttl > 0 )); then
+    # Evict scan files older than the TTL so the cache directory stays
+    # bounded (F-PERF-005, issue #125).
+    repo_scan_cache_prune "$ttl"
     cache_file=$(repo_scan_cache_path "$expanded_dir")
     if repo_scan_cache_read "$cache_file" "$expanded_dir" "$ttl"; then
       return 0
@@ -104,9 +136,11 @@ find_git_repos() {
   fi
 
   local repos
-  # Find .git directories, limit depth for performance
-  repos=$(find "$expanded_dir" -maxdepth 5 -type d -name ".git" 2>/dev/null | while read -r git_dir; do
-    dirname "$git_dir"
+  # Find .git directories, limit depth for performance. -prune keeps the walk
+  # from descending into a matched .git (objects/refs/hooks), and ${git_dir%/*}
+  # drops the per-repo dirname fork (F-PERF-002, issue #119).
+  repos=$(find "$expanded_dir" -maxdepth 5 -type d -name ".git" -prune 2>/dev/null | while read -r git_dir; do
+    printf '%s\n' "${git_dir%/*}"
   done)
 
   if [[ -n "$cache_file" ]]; then

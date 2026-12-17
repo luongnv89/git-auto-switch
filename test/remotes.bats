@@ -268,6 +268,98 @@ setup_git_repo_with_remote() {
   ! echo "$repos" | grep -q "other/repo2"
 }
 
+# --- Issues #119/#125: pruned walk, no dirname fork, cache/backup retention ---
+
+@test "find_git_repos prunes the walk and forks no dirname per repo (issue #119)" {
+  create_test_state
+  save_state
+  setup_find_stub
+
+  # A dirname stub logs every fork; the scan path must not call it at all.
+  local real_dirname
+  real_dirname="$(command -v dirname)"
+  cat > "$STUB_BIN/dirname" <<EOF
+#!/usr/bin/env bash
+echo "dirname \$*" >> "$TEST_TEMP_DIR/dirname-calls.log"
+exec "$real_dirname" "\$@"
+EOF
+  chmod +x "$STUB_BIN/dirname"
+
+  local ws="$HOME/workspace/personal"
+  setup_git_repo_with_remote "$ws/repo1" "git@github.com:user/repo1.git"
+  setup_git_repo_with_remote "$ws/repo2" "git@github.com:user/repo2.git"
+  setup_git_repo_with_remote "$ws/repo3" "git@github.com:user/repo3.git"
+  cd "$HOME"
+
+  PATH="$STUB_BIN:$PATH" find_git_repos "$ws" >/dev/null
+
+  grep -q -- "-prune" "$FIND_CALLS_LOG"
+  [ ! -f "$TEST_TEMP_DIR/dirname-calls.log" ]
+}
+
+@test "find_git_repos does not descend into a matched .git directory (issue #119)" {
+  create_test_state
+  save_state
+
+  local ws="$HOME/workspace/personal"
+  setup_git_repo_with_remote "$ws/repo1" "git@github.com:user/repo1.git"
+  # A nested .git inside repo1's own .git must never surface as a repo.
+  mkdir -p "$ws/repo1/.git/nested/.git"
+  cd "$HOME"
+
+  local repos
+  repos=$(GAS_SCAN_CACHE_TTL=0 find_git_repos "$ws")
+
+  echo "$repos" | grep -q "personal/repo1"
+  ! echo "$repos" | grep -q "nested"
+}
+
+@test "find_git_repos evicts scan-cache files older than the TTL (issue #125)" {
+  create_test_state
+  save_state
+  setup_find_stub
+
+  local ws="$HOME/workspace/personal"
+  setup_git_repo_with_remote "$ws/repo1" "git@github.com:user/repo1.git"
+  cd "$HOME"
+
+  local cache_dir="$HOME/.git-auto-switch/cache/repo-scans"
+  mkdir -p "$cache_dir"
+  local now i
+  now=$(date +%s)
+  for i in {1..20}; do
+    printf '# gas-repo-scan v1 %s\n%s\n' "$((now - 100000))" "$HOME/old/ws$i" > "$cache_dir/scan-expired-$i"
+  done
+  for i in 1 2; do
+    printf '# gas-repo-scan v1 %s\n%s\n' "$now" "$HOME/fresh/ws$i" > "$cache_dir/scan-fresh-$i"
+  done
+
+  PATH="$STUB_BIN:$PATH" find_git_repos "$ws" >/dev/null
+
+  [ "$(ls "$cache_dir" | grep -c '^scan-expired-')" -eq 0 ]
+  [ "$(ls "$cache_dir" | grep -c '^scan-fresh-')" -eq 2 ]
+}
+
+@test "find_git_repos leaves unparseable scan-cache files untouched (issue #125)" {
+  create_test_state
+  save_state
+  setup_find_stub
+
+  local ws="$HOME/workspace/personal"
+  setup_git_repo_with_remote "$ws/repo1" "git@github.com:user/repo1.git"
+  cd "$HOME"
+
+  local cache_dir="$HOME/.git-auto-switch/cache/repo-scans"
+  mkdir -p "$cache_dir"
+  echo "not a gas scan file" > "$cache_dir/scan-corrupt"
+  echo "keep me" > "$cache_dir/notes.txt"
+
+  PATH="$STUB_BIN:$PATH" find_git_repos "$ws" >/dev/null
+
+  [ -f "$cache_dir/scan-corrupt" ]
+  [ -f "$cache_dir/notes.txt" ]
+}
+
 # --- Issue #71: stale alias detection ---
 
 @test "rewrite_repo_remotes rewrites stale bare-alias remote to current alias (issue #71)" {

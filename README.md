@@ -276,10 +276,13 @@ Repository scans are cached per workspace under
 `~/.git-auto-switch/cache/repo-scans/` so back-to-back commands (e.g.
 `gas apply` then `gas audit --fix`) walk each workspace once. Entries
 expire after `GAS_SCAN_CACHE_TTL` seconds (default `300`; set `0` to
-disable).
+disable); expired entry files are evicted on the next scan, so the cache
+directory stays bounded.
 
 Backups are written to `~/.git-auto-switch/backup/<timestamp>/` before
-every change. Restore with:
+every change; only the newest `GAS_BACKUP_KEEP` (default `10`)
+timestamped directories are kept, older ones are pruned automatically.
+Restore with:
 
 ```bash
 cp ~/.git-auto-switch/backup/<timestamp>/ssh_config ~/.ssh/config
