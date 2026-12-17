@@ -587,37 +587,8 @@ SSHEOF
 
 # --- Issue #74 / R6: access probe before rewriting a remote ---
 
-# Stub git so `ls-remote` is answered by the stub (offline) while every other
-# git call delegates to the real binary. GIT_STUB_LS_REMOTE_RC controls the exit
-# code, GIT_STUB_LS_REMOTE_ERR the captured stderr (used to classify the
-# probe outcome); GIT_STUB_LOG records the invocation incl. GIT_SSH_COMMAND.
-setup_git_ls_remote_stub() {
-  GIT_STUB_BIN="$TEST_TEMP_DIR/gitstub"
-  GIT_STUB_LOG="$TEST_TEMP_DIR/git-stub.log"
-  mkdir -p "$GIT_STUB_BIN"
-  touch "$GIT_STUB_LOG"
-  local real_git
-  real_git="$(command -v git)"
-  cat > "$GIT_STUB_BIN/git" <<STUBEOF
-#!/usr/bin/env bash
-if [[ "\$1" == "ls-remote" ]]; then
-  echo "ls-remote url=\$2 GIT_SSH_COMMAND=\$GIT_SSH_COMMAND" >> "$GIT_STUB_LOG"
-  if [[ -n "\${GIT_STUB_LS_REMOTE_ERR:-}" ]]; then
-    echo "\$GIT_STUB_LS_REMOTE_ERR" >&2
-  fi
-  exit "\${GIT_STUB_LS_REMOTE_RC:-0}"
-fi
-exec "$real_git" "\$@"
-STUBEOF
-  chmod +x "$GIT_STUB_BIN/git"
-}
-
-# Pre-seed known_hosts with a pinned github.com entry so the probe does not
-# shell out to ssh-keyscan.
-seed_known_hosts() {
-  printf 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakePinnedKeyForTests\n' \
-    > "$HOME/.ssh/known_hosts"
-}
+# setup_git_ls_remote_stub / setup_git_ls_remote_sleep_stub / seed_known_hosts
+# / ls_remote_call_count live in test_helper.bash (shared with audit.bats).
 
 @test "rewrite_repo_remotes probes access with the account key before set-url (issue #74)" {
   create_test_state
@@ -758,4 +729,198 @@ fatal: Could not read from remote repository." \
   run bash -c 'source "'"$PROJECT_ROOT"'/lib/core/constants.sh"; source "'"$PROJECT_ROOT"'/lib/core/logger.sh"; source "'"$PROJECT_ROOT"'/lib/core/utils.sh"; source "'"$PROJECT_ROOT"'/lib/state/state.sh"; source "'"$PROJECT_ROOT"'/lib/state/account.sh"; source "'"$PROJECT_ROOT"'/lib/applicators/remotes.sh"; load_state'
   [ "$status" -ne 0 ]
   [[ "$output" == *"Invalid SSH key path"* ]]
+}
+
+# --- Issues #116/#121: probe verdict cache, bounded parallel drain, memoized lookups ---
+
+@test "probe_remote_access memoizes the verdict per (url,key) within a run (issue #116)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  seed_known_hosts
+  setup_git_ls_remote_stub
+
+  GAS_REMOTE_ACCESS_CHECK=true PATH="$GIT_STUB_BIN:$PATH" \
+    probe_remote_access "git@github.com:user/repo.git" "gh-personal"
+  GAS_REMOTE_ACCESS_CHECK=true PATH="$GIT_STUB_BIN:$PATH" \
+    probe_remote_access "git@github.com:user/repo.git" "gh-personal"
+
+  [ "$(ls_remote_call_count)" -eq 1 ]
+}
+
+@test "probe verdict cache persists beyond the per-run memo within the TTL (issue #116)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  seed_known_hosts
+  setup_git_ls_remote_stub
+
+  GAS_REMOTE_ACCESS_CHECK=true PATH="$GIT_STUB_BIN:$PATH" \
+    probe_remote_access "git@github.com:user/repo.git" "gh-personal"
+  [ "$(ls_remote_call_count)" -eq 1 ]
+
+  # Simulate a fresh process: the per-run memo is gone, the persistent cache
+  # under $CONFIG_DIR survives and answers without a new ls-remote.
+  GAS_PROBE_MEMO=""
+  GAS_REMOTE_ACCESS_CHECK=true PATH="$GIT_STUB_BIN:$PATH" \
+    probe_remote_access "git@github.com:user/repo.git" "gh-personal"
+  [ "$(ls_remote_call_count)" -eq 1 ]
+}
+
+@test "GAS_PROBE_CACHE_TTL=0 disables the verdict cache (issue #116)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  seed_known_hosts
+  setup_git_ls_remote_stub
+
+  GAS_PROBE_CACHE_TTL=0 GAS_REMOTE_ACCESS_CHECK=true PATH="$GIT_STUB_BIN:$PATH" \
+    probe_remote_access "git@github.com:user/repo.git" "gh-personal"
+  GAS_PROBE_CACHE_TTL=0 GAS_REMOTE_ACCESS_CHECK=true PATH="$GIT_STUB_BIN:$PATH" \
+    probe_remote_access "git@github.com:user/repo.git" "gh-personal"
+
+  [ "$(ls_remote_call_count)" -eq 2 ]
+}
+
+@test "rewrite_workspace_remotes drains probes in bounded parallel batches (issue #116)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  seed_known_hosts
+  setup_git_ls_remote_sleep_stub
+
+  local ws="$HOME/workspace/personal" i
+  for i in 1 2 3 4 5; do
+    setup_git_repo_with_remote "$ws/repo$i" "git@github.com:user/repo$i.git"
+  done
+  cd "$HOME"
+
+  # Five 2s probes would take ~10s serially; with the parallel cap they
+  # overlap into one ~2s round. Each run executes in a fresh subshell, so
+  # only the persistent verdict cache carries over between the two runs.
+  GAS_REMOTE_ACCESS_CHECK=true GIT_STUB_SLEEP=2 GAS_PROBE_PARALLEL=5 \
+    PATH="$GIT_STUB_BIN:$PATH" \
+    run assert_completes_within 8 rewrite_workspace_remotes "$ws" "gh-personal"
+  [ "$status" -eq 0 ]
+  [ "$(ls_remote_call_count)" -eq 5 ]
+
+  # Every repo was still rewritten through the serial loop.
+  for i in 1 2 3 4 5; do
+    [ "$(git -C "$ws/repo$i" remote get-url origin)" = "git@gh-personal:user/repo$i.git" ]
+  done
+
+  # Repeat run with the remotes reset: the persistent verdict cache answers
+  # and no new probe spawns.
+  for i in 1 2 3 4 5; do
+    git -C "$ws/repo$i" remote set-url origin "git@github.com:user/repo$i.git"
+  done
+  GAS_REMOTE_ACCESS_CHECK=true GIT_STUB_SLEEP=2 GAS_PROBE_PARALLEL=5 \
+    PATH="$GIT_STUB_BIN:$PATH" \
+    run assert_completes_within 8 rewrite_workspace_remotes "$ws" "gh-personal"
+  [ "$status" -eq 0 ]
+  [ "$(ls_remote_call_count)" -eq 5 ]
+}
+
+@test "drained probe verdicts preserve per-repo rewrite semantics (issue #116)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  seed_known_hosts
+  setup_git_ls_remote_sleep_stub
+
+  local ws="$HOME/workspace/personal"
+  setup_git_repo_with_remote "$ws/repo-good" "git@github.com:user/repo-good.git"
+  setup_git_repo_with_remote "$ws/repo-bad" "git@github.com:user/repo-bad.git"
+  cd "$HOME"
+
+  # The stub denies only repo-bad; each repo must get its OWN verdict.
+  GAS_REMOTE_ACCESS_CHECK=true GIT_STUB_FAIL_URL="repo-bad" GAS_PROBE_PARALLEL=2 \
+    PATH="$GIT_STUB_BIN:$PATH" \
+    rewrite_workspace_remotes "$ws" "gh-personal" > "$TEST_TEMP_DIR/drain.log" 2>&1
+
+  [ "$(git -C "$ws/repo-good" remote get-url origin)" = "git@gh-personal:user/repo-good.git" ]
+  [ "$(git -C "$ws/repo-bad" remote get-url origin)" = "git@github.com:user/repo-bad.git" ]
+  [ "$(ls_remote_call_count)" -eq 2 ]
+  grep -q "rewritten: 1" "$TEST_TEMP_DIR/drain.log"
+  grep -q "broken: 1" "$TEST_TEMP_DIR/drain.log"
+}
+
+@test "GAS_REMOTE_ACCESS_CHECK=false skips the probe drain entirely (issue #116)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  seed_known_hosts
+  setup_git_ls_remote_stub
+
+  local ws="$HOME/workspace/personal" i
+  for i in 1 2 3; do
+    setup_git_repo_with_remote "$ws/repo$i" "git@github.com:user/repo$i.git"
+  done
+  cd "$HOME"
+
+  GAS_REMOTE_ACCESS_CHECK=false PATH="$GIT_STUB_BIN:$PATH" \
+    rewrite_workspace_remotes "$ws" "gh-personal" > /dev/null 2>&1
+
+  [ ! -s "$GIT_STUB_LOG" ]
+  [ "$(git -C "$ws/repo1" remote get-url origin)" = "git@gh-personal:user/repo1.git" ]
+}
+
+@test "alias and key lookups do not re-parse state per repo (issue #121)" {
+  create_test_state
+  save_state
+  setup_jq_stub
+  # The jq stub reads JQ_CALLS_LOG from its environment (same convention as
+  # current.bats/list.bats, which pass it through `env`); export it so the
+  # directly-called functions' stub invocations are logged too.
+  export JQ_CALLS_LOG
+
+  # Stale-alias remotes force a host_is_github_alias lookup per repo; the
+  # old code re-parsed the whole STATE_JSON with jq on every one.
+  cat > "$SSH_CONFIG" <<'EOF'
+Host gh-old
+  HostName github.com
+  User git
+EOF
+  local ws="$HOME/workspace/personal" i
+  for i in 1 2 3 4 5; do
+    setup_git_repo_with_remote "$ws/repo$i" "git@gh-old:user/repo$i.git"
+  done
+  cd "$HOME"
+
+  PATH="$STUB_BIN:$PATH" rewrite_workspace_remotes "$ws" "gh-personal" > /dev/null 2>&1
+
+  # One account-count parse + one cached projection for the whole run,
+  # independent of the repo count (was one jq per repo before the memo).
+  [ "$(jq_call_count)" -le 2 ]
+  for i in 1 2 3 4 5; do
+    [ "$(git -C "$ws/repo$i" remote get-url origin)" = "git@gh-personal:user/repo$i.git" ]
+  done
+}
+
+@test "ssh_config_hostname_for memoizes per host (issue #121)" {
+  cat > "$SSH_CONFIG" <<'EOF'
+Host gh-old
+  HostName github.com
+  User git
+EOF
+  # Instrument awk via a PATH stub that logs every invocation.
+  local real_awk
+  real_awk="$(command -v awk)"
+  mkdir -p "$TEST_TEMP_DIR/awkbin"
+  cat > "$TEST_TEMP_DIR/awkbin/awk" <<EOF
+#!/usr/bin/env bash
+echo "awk-call \$1" >> "$TEST_TEMP_DIR/awk-calls.log"
+exec "$real_awk" "\$@"
+EOF
+  chmod +x "$TEST_TEMP_DIR/awkbin/awk"
+
+  PATH="$TEST_TEMP_DIR/awkbin:$PATH" ssh_config_hostname_for_set "gh-old"
+  [ "$SSH_CONFIG_HOSTNAME_RESULT" = "github.com" ]
+  PATH="$TEST_TEMP_DIR/awkbin:$PATH" ssh_config_hostname_for_set "gh-old"
+  PATH="$TEST_TEMP_DIR/awkbin:$PATH" ssh_config_hostname_for_set "gh-old"
+  [ "$(wc -l < "$TEST_TEMP_DIR/awk-calls.log" | tr -d ' ')" -eq 1 ]
+
+  # A different host costs exactly one more lookup.
+  PATH="$TEST_TEMP_DIR/awkbin:$PATH" ssh_config_hostname_for_set "gh-other"
+  [ "$(wc -l < "$TEST_TEMP_DIR/awk-calls.log" | tr -d ' ')" -eq 2 ]
 }
