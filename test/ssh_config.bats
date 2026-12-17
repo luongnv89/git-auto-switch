@@ -125,9 +125,10 @@ EOF
   run generate_ssh_config_entry "$account"
   [ "$status" -ne 0 ]
   [[ "$output" == *"Refusing to emit ssh config"* ]]
-  [[ "$output" != *"ProxyCommand"* ]] || true
-  # No Host block was emitted
+  # No Host block was emitted (the die message quotes the offending value,
+  # so only the emitted directive shape is asserted absent)
   [[ "$output" != *"Host gh-evil"* ]]
+  [[ "$output" != *"  HostName github.com"* ]]
 }
 
 @test "generate_ssh_config_entry rejects an IdentityFile path with a newline" {
@@ -142,7 +143,10 @@ EOF
   run generate_ssh_config_entry "$account"
   [ "$status" -ne 0 ]
   [[ "$output" == *"Refusing to emit ssh config"* ]]
-  [[ "$output" != *"ProxyCommand"* ]]
+  # No Host/IdentityFile block was emitted (the die message quotes the
+  # offending value, so only the emitted directive shape is asserted absent)
+  [[ "$output" != *"Host gh-evil"* ]]
+  [[ "$output" != *"IdentityFile /tmp/key"* ]]
 }
 
 @test "generate_ssh_config_entry quotes a spaced IdentityFile path as one token" {
