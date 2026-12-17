@@ -547,7 +547,8 @@ seed_known_hosts() {
   # accept-new).
   grep -q "url=git@github.com:user/repo.git" "$GIT_STUB_LOG"
   grep -q -- "-F /dev/null" "$GIT_STUB_LOG"
-  grep -q -- "-i $HOME/.ssh/id_personal" "$GIT_STUB_LOG"
+  # The key path is quoted as one shell word (issue #98)
+  grep -q -- "-i '$HOME/.ssh/id_personal'" "$GIT_STUB_LOG"
   grep -q -- "-o IdentitiesOnly=yes" "$GIT_STUB_LOG"
   grep -q -- "-o StrictHostKeyChecking=yes" "$GIT_STUB_LOG"
   ! grep -q -- "accept-new" "$GIT_STUB_LOG"
@@ -629,4 +630,40 @@ fatal: Could not read from remote repository." \
 
   cd "$HOME/workspace/personal/repo1"
   [ "$(git remote get-url origin)" = "git@github.com:user/repo.git" ]
+}
+
+# --- Issue #98: key path quoted as one shell word in GIT_SSH_COMMAND -------
+
+@test "probe_remote_access passes a spaced key path as a single quoted shell word" {
+  init_state
+  add_account "personal" "Personal" "gh-personal" "$HOME/.ssh/my keys/id_rsa" \
+    '["'"$HOME"'/workspace/personal"]' "John Doe" "john@personal.com"
+  save_state
+  mkdir -p "$HOME/.ssh/my keys"
+  touch "$HOME/.ssh/my keys/id_rsa"
+  seed_known_hosts
+  setup_git_ls_remote_stub
+
+  GAS_REMOTE_ACCESS_CHECK=true GIT_STUB_LS_REMOTE_RC=0 PATH="$GIT_STUB_BIN:$PATH" \
+    probe_remote_access "git@github.com:user/repo.git" "gh-personal"
+
+  # The constructed GIT_SSH_COMMAND keeps the spaced path one shell word
+  grep -q -- "-i '$HOME/.ssh/my keys/id_rsa'" "$GIT_STUB_LOG"
+  # ...and no unquoted variant that would word-split
+  ! grep -q -- "-i $HOME/.ssh/my keys/id_rsa" "$GIT_STUB_LOG"
+}
+
+@test "probe_remote_access refuses a key path with shell metacharacters" {
+  init_state
+  # Bypass add_account validation to prove the probe itself never builds a
+  # command from a metacharacter-laden path.
+  STATE_JSON=$(echo "$STATE_JSON" | jq --arg key '/tmp/key;reboot' \
+    '.accounts = [{id: "evil", name: "Evil", ssh_alias: "gh-evil", ssh_key_path: $key, workspaces: ["/tmp/w"], git_name: "Evil", git_email: "e@e.com"}]')
+  save_state
+  mkdir -p /tmp
+  touch "/tmp/key;reboot" 2>/dev/null || true
+
+  run bash -c 'source "'"$PROJECT_ROOT"'/lib/core/constants.sh"; source "'"$PROJECT_ROOT"'/lib/core/logger.sh"; source "'"$PROJECT_ROOT"'/lib/core/utils.sh"; source "'"$PROJECT_ROOT"'/lib/state/state.sh"; source "'"$PROJECT_ROOT"'/lib/state/account.sh"; source "'"$PROJECT_ROOT"'/lib/applicators/remotes.sh"; load_state'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Invalid SSH key path"* ]]
 }
