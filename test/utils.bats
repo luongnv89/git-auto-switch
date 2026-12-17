@@ -128,3 +128,47 @@ load test_helper
   [ "$(file_mode "$backup_dir")" = "700" ]
   [ "$(file_mode "$backup_dir/gitconfig")" = "600" ]
 }
+
+@test "create_backup caps timestamped backups to GAS_BACKUP_KEEP, newest kept (issue #125)" {
+  local i d
+  for i in {1..10}; do
+    printf -v d '20200101_%06d' "$i"
+    mkdir -p "$BACKUP_DIR/$d"
+  done
+
+  echo "user.email=x@y.z" > "$HOME/.gitconfig"
+  GAS_BACKUP_KEEP=3 create_backup "$HOME/.gitconfig" "gitconfig"
+
+  [ "$(ls -1 "$BACKUP_DIR" | grep -cE '^[0-9]{8}_[0-9]{6}$')" -eq 3 ]
+  # The just-written backup is the newest and survives the cap.
+  local newest
+  newest=$(ls -1 "$BACKUP_DIR" | sort -r | head -1)
+  [ -f "$BACKUP_DIR/$newest/gitconfig" ]
+  [ ! -d "$BACKUP_DIR/20200101_000001" ]
+}
+
+@test "prune_backups defaults to keeping the newest 10 backups (issue #125)" {
+  local i d
+  for i in {1..12}; do
+    printf -v d '20200101_%06d' "$i"
+    mkdir -p "$BACKUP_DIR/$d"
+  done
+
+  prune_backups
+
+  [ "$(ls -1 "$BACKUP_DIR" | grep -cE '^[0-9]{8}_[0-9]{6}$')" -eq 10 ]
+  [ -d "$BACKUP_DIR/20200101_000012" ]
+  [ ! -d "$BACKUP_DIR/20200101_000001" ]
+}
+
+@test "prune_backups leaves non-timestamp entries untouched (issue #125)" {
+  mkdir -p "$BACKUP_DIR/20200101_000001" "$BACKUP_DIR/20200101_000002"
+  echo "keep me" > "$BACKUP_DIR/README"
+  mkdir -p "$BACKUP_DIR/not-a-timestamp"
+
+  GAS_BACKUP_KEEP=1 prune_backups
+
+  [ -f "$BACKUP_DIR/README" ]
+  [ -d "$BACKUP_DIR/not-a-timestamp" ]
+  [ "$(ls -1 "$BACKUP_DIR" | grep -cE '^[0-9]{8}_[0-9]{6}$')" -eq 1 ]
+}

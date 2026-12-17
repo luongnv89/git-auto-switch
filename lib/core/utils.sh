@@ -148,6 +148,37 @@ generate_id() {
   echo "$label" | tr '[:upper:]' '[:lower:]' | tr ' ' '-' | tr -cd 'a-z0-9-'
 }
 
+# Cap backup growth (F-PERF-005, issue #125): keep only the newest
+# GAS_BACKUP_KEEP timestamped backup dirs (default 10). Timestamp names
+# (YYYYMMDD_HHMMSS) sort chronologically; only entries matching that format
+# are candidates, so anything else under $BACKUP_DIR is left untouched.
+# Always returns 0: pruning never fails the caller.
+prune_backups() {
+  local keep="${GAS_BACKUP_KEEP:-10}"
+  case "$keep" in
+    ''|*[!0-9]*) return 0 ;;
+  esac
+  [[ -d "$BACKUP_DIR" ]] || return 0
+
+  local path name count=0
+  # Newest first: timestamp names (YYYYMMDD_HHMMSS) sort chronologically.
+  # Only directories matching that exact format are candidates — anything
+  # else under $BACKUP_DIR is left untouched.
+  printf '%s\n' "$BACKUP_DIR"/* 2>/dev/null | sort -r | while IFS= read -r path; do
+    name="${path##*/}"
+    case "$name" in
+      [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9]) ;;
+      *) continue ;;
+    esac
+    [[ -d "$path" ]] || continue
+    count=$((count + 1))
+    if (( count > keep )); then
+      rm -rf "${path:?}" 2>/dev/null
+    fi
+  done
+  return 0
+}
+
 # Create backup with timestamp
 create_backup() {
   local source="$1"
@@ -165,4 +196,7 @@ create_backup() {
     chmod 600 "$backup_path/$backup_name"
     log_info "Backed up $source to $backup_path/$backup_name"
   fi
+
+  # Cap backup growth (F-PERF-005, issue #125).
+  prune_backups
 }

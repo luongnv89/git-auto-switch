@@ -39,7 +39,7 @@ Agent instructions: this file is the cross-agent source of truth;
 ## Conventions
 
 - Test setup comes from `test/test_helper.bash` (a temporary `HOME` per test); copy the closest existing `test/*.bats`
-- Repository scans are cached for 300 s; a test that creates repositories between commands sets `GAS_SCAN_CACHE_TTL=0`
+- Repository scans are cached for 300 s; a test that creates repositories between commands sets `GAS_SCAN_CACHE_TTL=0`. Scan-cache files older than the TTL are evicted on the next scan, and `~/.git-auto-switch/backup/` keeps only the newest `GAS_BACKUP_KEEP` (default 10) timestamped dirs — retention stays bounded (issues #119, #125)
 
 ## Read when needed
 
