@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `gas apply` skips the `ssh-keyscan` round trip when github.com's host keys
+  are already pinned in `known_hosts` and parses the scan in a single pass, so
+  back-to-back applies no longer re-verify host keys on every run (#127)
+
 ### Fixed
 - CONTRIBUTING.md "run specific test file" example pointed at a nonexistent
   `test/cleanup.bats`; it now uses the existing `test/apply.bats` (#128)
