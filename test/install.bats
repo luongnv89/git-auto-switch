@@ -86,3 +86,61 @@ teardown() {
   [ "$status" -eq 0 ]
   [ -f "$TEST_TMP/d.out" ]
 }
+
+# --- Issue #99: fail closed without a checksum; traversal-safe extract ---
+
+@test "download_and_verify fails closed when no checksum is available" {
+  echo "payload" > "$TEST_TMP/plain.tar.gz"
+  # No sidecar, no GAS_CHECKSUM: the curl | bash path must refuse.
+  run download_and_verify "file://$TEST_TMP/plain.tar.gz" "$TEST_TMP/out.tar.gz"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"refusing to install unverified"* ]]
+  [ ! -f "$TEST_TMP/out.tar.gz" ]
+}
+
+@test "download_and_verify proceeds without a checksum only with --allow-unverified" {
+  echo "payload" > "$TEST_TMP/plain2.tar.gz"
+  ALLOW_UNVERIFIED=true run download_and_verify "file://$TEST_TMP/plain2.tar.gz" "$TEST_TMP/out2.tar.gz"
+  [ "$status" -eq 0 ]
+  [ -f "$TEST_TMP/out2.tar.gz" ]
+  [[ "$output" == *"UNVERIFIED"* ]]
+}
+
+@test "download_and_extract rejects an archive with absolute member paths" {
+  echo "evil" > "$TEST_TMP/abs.txt"
+  tar -czf "$TEST_TMP/evil-abs.tar.gz" -P "$TEST_TMP/abs.txt"
+  export GAS_DOWNLOAD_URL="file://$TEST_TMP/evil-abs.tar.gz"
+  export GAS_CHECKSUM="$(sha256sum "$TEST_TMP/evil-abs.tar.gz" | awk '{print $1}')"
+
+  mkdir -p "$TEST_TMP/extract"
+  run download_and_extract "v0.0.0-test" "$TEST_TMP/extract"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"unsafe paths"* ]]
+}
+
+@test "download_and_extract rejects an archive with ../ member paths" {
+  mkdir -p "$TEST_TMP/src2/gas" "$TEST_TMP/victim" "$TEST_TMP/extract2"
+  echo "evil" > "$TEST_TMP/victim/v.txt"
+  echo "payload" > "$TEST_TMP/src2/gas/file.txt"
+  tar -czf "$TEST_TMP/evil2.tar.gz" -P -C "$TEST_TMP/src2" ../victim
+  export GAS_DOWNLOAD_URL="file://$TEST_TMP/evil2.tar.gz"
+  export GAS_CHECKSUM="$(sha256sum "$TEST_TMP/evil2.tar.gz" | awk '{print $1}')"
+
+  run download_and_extract "v0.0.0-test" "$TEST_TMP/extract2"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"unsafe paths"* ]]
+  # Nothing was extracted
+  [ ! -d "$TEST_TMP/extract2/victim" ]
+}
+
+@test "download_and_extract accepts a verified, well-formed archive" {
+  mkdir -p "$TEST_TMP/src3/git-auto-switch-main" "$TEST_TMP/extract3"
+  echo "payload" > "$TEST_TMP/src3/git-auto-switch-main/file.txt"
+  tar -czf "$TEST_TMP/good2.tar.gz" -C "$TEST_TMP/src3" git-auto-switch-main
+  sha256sum "$TEST_TMP/good2.tar.gz" | awk '{print $1}' > "$TEST_TMP/good2.tar.gz.sha256"
+  export GAS_DOWNLOAD_URL="file://$TEST_TMP/good2.tar.gz"
+
+  run download_and_extract "v0.0.0-test" "$TEST_TMP/extract3"
+  [ "$status" -eq 0 ]
+  [ -f "$TEST_TMP/extract3/git-auto-switch-main/file.txt" ]
+}
