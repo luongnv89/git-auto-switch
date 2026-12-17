@@ -4,7 +4,7 @@
 # Canonicalize a path: expand a leading ~ to $HOME and strip trailing slashes.
 # This is the single canonicalizer every workspace/path comparison routes
 # through (state lookup, apply/audit/validate, gas current). The generated
-# pre-commit hook cannot call it, so it embeds a jq mirror — keep the two in
+# pre-commit hook cannot call it, so it embeds a mirror — keep the two in
 # sync (see lib/generators/hooks.sh).
 expand_path() {
   local path="$1"
@@ -14,6 +14,23 @@ expand_path() {
     path="${path%/}"
   done
   echo "$path"
+}
+
+# Resolve a path to its physical form (symlinks resolved via cd + pwd -P)
+# when it exists on disk, otherwise return it unchanged. Path comparisons that
+# mix a logical prefix with a physical one must canonicalize BOTH sides
+# through this helper: on macOS $HOME is /var/folders/... while git resolves
+# the same directory to /private/var/folders/... (issue #93). The generated
+# pre-commit hook cannot call this either, so it embeds a mirror — keep the
+# two in sync (see lib/generators/hooks.sh). Bash 3.2-safe: no declare -A,
+# no mapfile.
+physical_path() {
+  local path="$1" resolved
+  if resolved=$(cd "$path" 2>/dev/null && pwd -P); then
+    printf '%s\n' "$resolved"
+  else
+    printf '%s\n' "$path"
+  fi
 }
 
 # Validate email format (basic check)
