@@ -210,7 +210,14 @@ probe_remote_access() {
   if ! grep -q "^github.com " "$known_hosts_file" 2>/dev/null; then
     ensure_github_known_hosts >/dev/null 2>&1 || true
   fi
-  local ssh_cmd="ssh -F /dev/null -i $expanded_key -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes"
+  # The key path is quoted as ONE shell word (issue #98): unquoted, a
+  # spaced path word-splits and `;`/`$()`/backticks in a path would inject
+  # commands into the shell that runs GIT_SSH_COMMAND. validate_key_path
+  # rejects those metacharacters at input; shell_quote_word is the
+  # emit-side guard.
+  local quoted_key ssh_cmd
+  quoted_key=$(shell_quote_word "$expanded_key")
+  ssh_cmd="ssh -F /dev/null -i $quoted_key -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes"
   local err rc
   err=$(GIT_SSH_COMMAND="$ssh_cmd" git ls-remote "$url" 2>&1 >/dev/null)
   rc=$?
