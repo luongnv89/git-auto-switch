@@ -120,6 +120,81 @@ EOF
   echo "$aliases" | grep -qx "gh-work"
 }
 
+# --- Issue #92: extractor edge-case regression tests (pins the #91 portable
+# sed -E fix by behavior on both GNU and BSD sed) ---
+
+@test "extract_managed_ssh_aliases emits one alias per line for multiple managed hosts (issue #92)" {
+  cat > "$SSH_CONFIG" <<EOF
+$MARKER_START
+Host gh-one
+  HostName github.com
+Host gh-two
+  HostName github.com
+Host gh-three
+  HostName github.com
+$MARKER_END
+EOF
+
+  local aliases
+  aliases=$(extract_managed_ssh_aliases "$SSH_CONFIG")
+  # Exact, ordered output: one alias per line, nothing else
+  [ "$aliases" = "$(printf 'gh-one\ngh-two\ngh-three')" ]
+  [ "$(echo "$aliases" | wc -l)" -eq 3 ]
+}
+
+@test "extract_managed_ssh_aliases returns empty when no managed block is present (issue #92)" {
+  cat > "$SSH_CONFIG" <<EOF
+Host unmanaged-host
+  HostName example.com
+  User git
+EOF
+
+  run extract_managed_ssh_aliases "$SSH_CONFIG"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "extract_managed_ssh_aliases returns empty for a missing config file (issue #92)" {
+  run extract_managed_ssh_aliases "$HOME/.ssh/does-not-exist"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "extract_managed_ssh_aliases tolerates irregular whitespace inside the managed block (issue #92)" {
+  {
+    printf '%s\n' "$MARKER_START"
+    printf '\tHost\tgh-tabbed\n'
+    printf '   Host    gh-spaced\n'
+    printf 'HostName not-a-host-alias\n'
+    printf '# Host commented-out\n'
+    printf 'Host gh-trailing extra words\n'
+    printf '%s\n' "$MARKER_END"
+  } > "$SSH_CONFIG"
+
+  local aliases
+  aliases=$(extract_managed_ssh_aliases "$SSH_CONFIG")
+  # Only well-formed "Host <alias>" lines match, whatever the whitespace;
+  # HostName/comment/trailing-word lines must not leak into the output.
+  [ "$aliases" = "$(printf 'gh-tabbed\ngh-spaced')" ]
+}
+
+@test "extract_managed_ssh_aliases ignores Host lines outside the managed block (issue #92)" {
+  cat > "$SSH_CONFIG" <<EOF
+Host before-block
+  HostName example.com
+$MARKER_START
+Host gh-inside
+  HostName github.com
+$MARKER_END
+Host after-block
+  HostName example.com
+EOF
+
+  local aliases
+  aliases=$(extract_managed_ssh_aliases "$SSH_CONFIG")
+  [ "$aliases" = "gh-inside" ]
+}
+
 @test "remove_managed_ssh_config warns about unknown aliases (issue #70)" {
   create_test_state
   save_state
