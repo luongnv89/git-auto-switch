@@ -44,6 +44,36 @@ load test_helper
   [ "$result" = "/data/~archive" ]
 }
 
+@test "physical_path resolves a symlinked prefix to the physical path (issue #93)" {
+  local link="$TEST_TEMP_DIR/link"
+  ln -s "$HOME" "$link"
+  local result
+  result=$(physical_path "$link/workspace")
+  [ "$result" = "$(cd "$HOME/workspace" && pwd -P)" ]
+}
+
+@test "physical_path resolves a symlinked HOME prefix like macOS /var vs /private/var (issue #93)" {
+  local real_base="$TEST_TEMP_DIR/realhome"
+  mkdir -p "$real_base/workspace"
+  local link_base="$TEST_TEMP_DIR/linkhome"
+  ln -s "$real_base" "$link_base"
+  local result
+  result=$(physical_path "$link_base/workspace")
+  [ "$result" = "$(cd "$real_base/workspace" && pwd -P)" ]
+}
+
+@test "physical_path returns the input unchanged when the path does not exist" {
+  local result
+  result=$(physical_path "$TEST_TEMP_DIR/no/such/dir")
+  [ "$result" = "$TEST_TEMP_DIR/no/such/dir" ]
+}
+
+@test "physical_path keeps an already-physical path unchanged" {
+  local result
+  result=$(physical_path "$HOME/workspace")
+  [ "$result" = "$(cd "$HOME/workspace" && pwd -P)" ]
+}
+
 @test "validate_email accepts valid emails" {
   run validate_email "user@example.com"
   [ "$status" -eq 0 ]

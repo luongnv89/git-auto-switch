@@ -23,9 +23,16 @@ load test_helper
   hook_content=$(generate_pre_commit_hook)
 
   # The standalone hook cannot call expand_path; it must embed the same
-  # canonicalization: anchored leading ~, trailing slashes stripped.
-  echo "$hook_content" | grep -q 'sub("\^~"; env.HOME)'
-  echo "$hook_content" | grep -q 'sub("/+\$"; "")'
+  # canonicalization in bash: anchored leading ~ -> $HOME, trailing slashes
+  # stripped — plus physical_path's symlink resolution (pwd -P) on both sides
+  # of the workspace comparison (issue #93, macOS /var vs /private/var).
+  printf '%s\n' "$hook_content" | grep -qF 'workspace="${workspace/#\~/$HOME}"'
+  printf '%s\n' "$hook_content" | grep -qF 'while [[ "$workspace" == */ && "$workspace" != "/" ]]; do'
+  printf '%s\n' "$hook_content" | grep -qF 'workspace="${workspace%/}"'
+  printf '%s\n' "$hook_content" | grep -qF 'physical_path() {'
+  printf '%s\n' "$hook_content" | grep -q 'pwd -P'
+  printf '%s\n' "$hook_content" | grep -qF 'repo_path=$(physical_path "$repo_path")'
+  printf '%s\n' "$hook_content" | grep -qF 'workspace=$(physical_path "$workspace")'
 }
 
 @test "generate_pre_commit_hook exits 0 for unmanaged repos" {
@@ -214,6 +221,52 @@ setup_repo_with_own_hook() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"identity mismatch"* ]]
   [ ! -f "$marker" ]
+}
+
+# --- Issue #93: a symlinked path prefix (macOS $HOME=/var/folders/... vs
+# --- git's physical /private/var/folders/...) must not break the match ---
+
+@test "gas pre-commit blocks a wrong email when the workspace sits behind a symlinked prefix (issue #93)" {
+  local link="$TEST_TEMP_DIR/link"
+  ln -s "$HOME" "$link"
+  init_state
+  add_account "personal" "Personal" "gh-personal" "$HOME/.ssh/id_personal" \
+    '["'"$link"'/workspace/personal"]' "John Doe" "john@personal.com"
+  save_state
+  apply_pre_commit_hook
+
+  local repo="$HOME/workspace/personal/repo"
+  local marker="$TEST_TEMP_DIR/should-not-run-symlink"
+  setup_repo_with_own_hook "$repo" "pre-commit" "$marker"
+  git -C "$repo" config user.email "wrong@example.com"
+
+  cd "$repo"
+  # git rev-parse --show-toplevel resolves the physical path while the stored
+  # workspace goes through the symlink — the match must still hold.
+  run "$HOOKS_DIR/pre-commit"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"identity mismatch"* ]]
+  [ ! -f "$marker" ]
+}
+
+@test "gas pre-commit chains to the repo hook with the right email behind a symlinked prefix (issue #93)" {
+  local link="$TEST_TEMP_DIR/link"
+  ln -s "$HOME" "$link"
+  init_state
+  add_account "personal" "Personal" "gh-personal" "$HOME/.ssh/id_personal" \
+    '["'"$link"'/workspace/personal"]' "John Doe" "john@personal.com"
+  save_state
+  apply_pre_commit_hook
+
+  local repo="$HOME/workspace/personal/repo"
+  local marker="$TEST_TEMP_DIR/repo-pre-commit-ran-symlink"
+  setup_repo_with_own_hook "$repo" "pre-commit" "$marker"
+  git -C "$repo" config user.email "john@personal.com"
+
+  cd "$repo"
+  run "$HOOKS_DIR/pre-commit"
+  [ "$status" -eq 0 ]
+  [ -f "$marker" ]
 }
 
 # --- Cycle 2: no_prompt threading (R4-yes) and preserved hooksPath in validate ---
