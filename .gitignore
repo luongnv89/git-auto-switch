@@ -20,6 +20,9 @@ test/tmp/
 coverage.xml
 coverage/
 
+# Verify skill run logs
+.verify/
+
 # Environment
 .env
 .env.local
