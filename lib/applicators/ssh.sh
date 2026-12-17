@@ -25,20 +25,20 @@ EOF
 ensure_github_known_hosts() {
   local known_hosts_file="${GAS_SSH_KNOWN_HOSTS:-$HOME/.ssh/known_hosts}"
 
-  # Issue #127 (F-PERF-006): return early only when every published key line
-  # is already pinned verbatim. A hostname-only match is not proof that the
-  # key was verified, so any missing or unrecognized line still needs a scan.
-  local allowed pin_entry all_pinned
+  # Issue #127 (F-PERF-006): return early when any published key line is
+  # already pinned verbatim, including after a partial verified scan. A
+  # hostname-only match without a published key still needs verification.
+  local allowed pin_entry any_pinned
   allowed=$(gas_github_known_host_keys)
-  all_pinned=true
+  any_pinned=false
   while IFS= read -r pin_entry; do
     [[ -z "$pin_entry" ]] && continue
-    if ! grep -qFx "$pin_entry" "$known_hosts_file" 2>/dev/null; then
-      all_pinned=false
+    if grep -qFx "$pin_entry" "$known_hosts_file" 2>/dev/null; then
+      any_pinned=true
       break
     fi
   done <<< "$allowed"
-  if [[ -n "$allowed" && "$all_pinned" == true ]]; then
+  if [[ "$any_pinned" == true ]]; then
     return 0
   fi
 

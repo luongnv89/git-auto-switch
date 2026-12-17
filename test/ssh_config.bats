@@ -137,6 +137,25 @@ EOF
   [ "$(wc -l < "$KEYSCAN_CALLS" | tr -d ' ')" -eq 1 ]
 }
 
+@test "ensure_github_known_hosts skips ssh-keyscan after a partial verified scan (issue #127)" {
+  export GAS_SSH_KNOWN_HOSTS="$HOME/.ssh/known_hosts"
+  rm -f "$GAS_SSH_KNOWN_HOSTS"
+  export KEYSCAN_CALLS="$TEST_TEMP_DIR/keyscan-calls.log"
+  rm -f "$KEYSCAN_CALLS"
+  ssh-keyscan() {
+    echo "call" >> "$KEYSCAN_CALLS"
+    gas_github_known_host_keys | sed -n '1p'
+  }
+  export -f ssh-keyscan
+
+  run ensure_github_known_hosts
+  [ "$status" -eq 0 ]
+  run ensure_github_known_hosts
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$KEYSCAN_CALLS" | tr -d ' ')" -eq 1 ]
+  [ "$(wc -l < "$GAS_SSH_KNOWN_HOSTS" | tr -d ' ')" -eq 1 ]
+}
+
 @test "ensure_github_known_hosts verifies an unverified existing key (issue #127)" {
   export GAS_SSH_KNOWN_HOSTS="$HOME/.ssh/known_hosts"
   echo "github.com ssh-ed25519 AAAAC3FakeAttackerKeyAAAAMITMNOTGITHUB" > "$GAS_SSH_KNOWN_HOSTS"
