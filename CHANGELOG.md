@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gas apply` skips the `ssh-keyscan` round trip when github.com's host keys
   are already pinned in `known_hosts` and parses the scan in a single pass, so
   back-to-back applies no longer re-verify host keys on every run (#127)
+- Repository scans prune the `find` walk at each `.git` (`-prune`) and drop
+  the per-repo `dirname` fork, and on-disk retention is now bounded:
+  scan-cache files older than `GAS_SCAN_CACHE_TTL` are evicted on the next
+  scan, and `~/.git-auto-switch/backup/` keeps only the newest
+  `GAS_BACKUP_KEEP` (default 10) timestamped directories (#119, #125)
 
 ### Fixed
 - CONTRIBUTING.md "run specific test file" example pointed at a nonexistent
