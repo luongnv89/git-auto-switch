@@ -30,12 +30,14 @@ cmd_audit() {
   local issues=0
   local failed_repos=0
 
-  # Build the list of all configured SSH aliases for unknown-alias detection (issue #71)
+  # Build the list of all configured SSH aliases for unknown-alias detection
+  # (issue #71) from the cached account projections — no per-account jq fork
+  # (issue #121); load_state has already warmed the projection cache.
   local all_aliases=""
+  local a
   for ((a=0; a<account_count; a++)); do
-    local a_alias
-    a_alias=$(echo "$STATE_JSON" | jq -r ".accounts[$a].ssh_alias")
-    all_aliases+="$a_alias"$'\n'
+    read_account_fields "$a"
+    all_aliases+="$ACCT_SSH_ALIAS"$'\n'
   done
 
   for ((i=0; i<account_count; i++)); do
@@ -71,6 +73,13 @@ cmd_audit() {
         continue
       fi
 
+      # Issue #116: in fix mode, pre-compute this workspace's access-probe
+      # verdicts in bounded parallel batches so the per-repo fixes below
+      # never block on serial ls-remote round trips.
+      if [[ "$fix_mode" == true ]]; then
+        gas_prime_probe_verdicts "$repos" "$ssh_alias"
+      fi
+
       while IFS= read -r repo; do
         ((total_repos++)) || true
 
@@ -80,8 +89,8 @@ cmd_audit() {
           continue
         fi
 
-        local current_dir
-        current_dir=$(pwd)
+        # $PWD instead of $(pwd) (issue #121): same logical cwd, no fork.
+        local current_dir="$PWD"
 
         if ! cd "$repo"; then
           log_warn "Cannot access repository: $repo (skipping)"

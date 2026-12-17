@@ -170,3 +170,116 @@ setup_git_repo() {
   [[ "$output" == *"Skipped excluded repository"* ]]
   [[ "$output" != *"Issues in: $HOME/workspace/personal/repo1"* ]]
 }
+
+# --- Issues #116/#121: audit-loop fork reduction and fix-mode probe drain ---
+
+@test "audit spawns at most two git forks per repo and no per-repo jq (issue #121)" {
+  create_test_state
+  save_state
+
+  # Three correctly configured repos: expected email, alias remote.
+  local i
+  for i in 1 2 3; do
+    mkdir -p "$HOME/workspace/personal/repo$i"
+    cd "$HOME/workspace/personal/repo$i"
+    git init -q
+    git config user.name "Test User"
+    git config user.email "john@personal.com"
+    git remote add origin "git@gh-personal:user/repo$i.git"
+  done
+  cd "$HOME"
+
+  # Instrument git and jq via PATH stubs that log every invocation.
+  setup_jq_stub
+  export JQ_CALLS_LOG
+  local real_git
+  real_git="$(command -v git)"
+  cat > "$STUB_BIN/git" <<EOF
+#!/usr/bin/env bash
+echo "git \$*" >> "$TEST_TEMP_DIR/git-calls.log"
+exec "$real_git" "\$@"
+EOF
+  chmod +x "$STUB_BIN/git"
+
+  source "$PROJECT_ROOT/lib/commands/audit.sh"
+
+  GAS_SCAN_CACHE_TTL=0 PATH="$STUB_BIN:$PATH" run cmd_audit
+  [ "$status" -eq 0 ]
+
+  # Exactly two git reads per repo (email + origin URL) — the per-repo pwd
+  # fork is gone and no other git call sneaks into the loop.
+  [ "$(wc -l < "$TEST_TEMP_DIR/git-calls.log" | tr -d ' ')" -eq 6 ]
+
+  # The repo loop adds no jq parses: the same run over one repo would cost
+  # the identical count (state load + cached projections only).
+  local three_repo_jq
+  three_repo_jq=$(jq_call_count)
+  mkdir -p "$HOME/workspace/personal/repo4"
+  cd "$HOME/workspace/personal/repo4"
+  git init -q
+  git config user.email "john@personal.com"
+  git remote add origin "git@gh-personal:user/repo4.git"
+  cd "$HOME"
+  : > "$TEST_TEMP_DIR/git-calls.log"
+  setup_jq_stub
+  : > "$JQ_CALLS_LOG"
+  GAS_SCAN_CACHE_TTL=0 PATH="$STUB_BIN:$PATH" run cmd_audit
+  [ "$status" -eq 0 ]
+  [ "$(jq_call_count)" -eq "$three_repo_jq" ]
+  [ "$(wc -l < "$TEST_TEMP_DIR/git-calls.log" | tr -d ' ')" -eq 8 ]
+}
+
+@test "audit --fix drains access probes up front and probes each repo once (issue #116)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  seed_known_hosts
+  setup_git_ls_remote_stub
+
+  # Three repos with the right email but a github.com remote (needs fixing).
+  local i
+  for i in 1 2 3; do
+    mkdir -p "$HOME/workspace/personal/repo$i"
+    cd "$HOME/workspace/personal/repo$i"
+    git init -q
+    git config user.name "Test User"
+    git config user.email "john@personal.com"
+    git remote add origin "git@github.com:user/repo$i.git"
+  done
+  cd "$HOME"
+
+  # Log every git call so the probe/rewrite ordering is observable.
+  local real_git
+  real_git="$(command -v git)"
+  cat > "$GIT_STUB_BIN/git" <<STUBEOF
+#!/usr/bin/env bash
+if [[ "\$1" == "ls-remote" ]]; then
+  echo "ls-remote url=\$2" >> "$GIT_STUB_LOG"
+  exit "\${GIT_STUB_LS_REMOTE_RC:-0}"
+fi
+echo "git \$*" >> "$GIT_STUB_LOG"
+exec "$real_git" "\$@"
+STUBEOF
+  chmod +x "$GIT_STUB_BIN/git"
+
+  source "$PROJECT_ROOT/lib/commands/audit.sh"
+
+  GAS_REMOTE_ACCESS_CHECK=true GAS_SCAN_CACHE_TTL=0 PATH="$GIT_STUB_BIN:$PATH" run cmd_audit --fix
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Fixed 3 issue(s)"* ]]
+
+  # Each mismatched remote was probed exactly once.
+  [ "$(ls_remote_call_count)" -eq 3 ]
+  for i in 1 2 3; do
+    [ "$(git -C "$HOME/workspace/personal/repo$i" remote get-url origin)" = "git@gh-personal:user/repo$i.git" ]
+  done
+
+  # Every probe completed before the first rewrite: the drain ran up front
+  # instead of interleaving one serial probe per repo.
+  local first_seturl_line last_lsremote_line
+  first_seturl_line=$(grep -n 'remote set-url' "$GIT_STUB_LOG" | head -n1 | cut -d: -f1)
+  last_lsremote_line=$(grep -n 'ls-remote' "$GIT_STUB_LOG" | tail -n1 | cut -d: -f1)
+  [ -n "$first_seturl_line" ]
+  [ -n "$last_lsremote_line" ]
+  [ "$last_lsremote_line" -lt "$first_seturl_line" ]
+}
