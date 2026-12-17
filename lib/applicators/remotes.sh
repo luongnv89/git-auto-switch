@@ -652,7 +652,9 @@ gas_probe_drain() {
   while IFS=$'\t' read -r url alias; do
     [[ -n "$url" ]] || continue
     i=$((i + 1))
-    gas_probe_worker "$url" "$alias" "$run_tmp/$i.rc" &
+    # </dev/null: the worker must never consume the parent's requests-file
+    # stdin (the read loop above is iterating over it).
+    gas_probe_worker "$url" "$alias" "$run_tmp/$i.rc" < /dev/null &
     if (( i % cap == 0 )); then
       wait
       while (( collected < i )); do
