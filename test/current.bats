@@ -76,6 +76,27 @@ setup_current_command() {
   [[ "$output" == *"gas audit --fix"* ]]
 }
 
+@test "current keeps full-CLI jq to one account projection per account (F-PERF-004)" {
+  create_test_state
+  add_account "work" "Work" "gh-work" "$HOME/.ssh/id_work" \
+    '["'"$HOME"'/workspace/work"]' "John Work" "john@work.com"
+  save_state
+  mkdir -p "$HOME/workspace/personal/project1"
+  cd "$HOME/workspace/personal/project1"
+  setup_jq_stub
+  : > "$JQ_CALLS_LOG"
+
+  run env PATH="$STUB_BIN:$PATH" JQ_CALLS_LOG="$JQ_CALLS_LOG" \
+    bash "$PROJECT_ROOT/git-auto-switch" current
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Current Account: Personal"* ]]
+  [[ "$output" == *"Account ID:  personal"* ]]
+  [ "$(jq_projection_count)" -eq 2 ]
+  # Three fixed load calls and one workspace lookup, plus two projections.
+  [ "$(jq_call_count)" -eq 6 ]
+}
+
 @test "current flags an origin that bypasses the SSH alias" {
   create_test_state
   save_state

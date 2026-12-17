@@ -39,6 +39,25 @@ setup_list_command() {
   [[ "$output" == *"$HOME/workspace/personal"* ]]
 }
 
+@test "list keeps full-CLI jq to one account projection per account (F-PERF-004)" {
+  create_test_state
+  add_account "work" "Work" "gh-work" "$HOME/.ssh/id_work" \
+    '["'"$HOME"'/workspace/work"]' "John Work" "john@work.com"
+  save_state
+  setup_jq_stub
+  : > "$JQ_CALLS_LOG"
+
+  run env PATH="$STUB_BIN:$PATH" JQ_CALLS_LOG="$JQ_CALLS_LOG" \
+    bash "$PROJECT_ROOT/git-auto-switch" list
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"[personal] Personal"* ]]
+  [[ "$output" == *"[work] Work"* ]]
+  [ "$(jq_projection_count)" -eq 2 ]
+  # Four fixed schema/count calls plus one projection for each account.
+  [ "$(jq_call_count)" -eq 6 ]
+}
+
 @test "list prints every configured account" {
   create_test_state
   add_account "work" "Work" "gh-work" "$HOME/.ssh/id_work" \

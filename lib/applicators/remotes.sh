@@ -552,16 +552,12 @@ rewrite_all_remotes() {
   account_count=$(get_account_count)
 
   for ((i=0; i<account_count; i++)); do
-    local account
-    account=$(get_account_by_index "$i")
-
-    local ssh_alias workspaces_count
-    ssh_alias=$(echo "$account" | jq -r '.ssh_alias')
-    workspaces_count=$(echo "$account" | jq '.workspaces | length')
+    # Reuse the load-time projection when possible (F-PERF-004).
+    read_account_fields "$i"
+    local ssh_alias="$ACCT_SSH_ALIAS" workspaces_count=${#ACCT_WORKSPACES[@]}
 
     for ((j=0; j<workspaces_count; j++)); do
-      local workspace
-      workspace=$(echo "$account" | jq -r ".workspaces[$j]")
+      local workspace="${ACCT_WORKSPACES[$j]}"
       rewrite_workspace_remotes "$workspace" "$ssh_alias" "$dry_run"
     done
   done
