@@ -158,6 +158,18 @@ No required env vars beyond `HOME`.
 4. Run `make all` to ensure lint and tests pass
 5. Commit with a descriptive message
 6. Push and open a Pull Request
+7. Write the PR body so it links its issue and carries a durable analysis
+   record (`.github/PULL_REQUEST_TEMPLATE.md` provides both sections):
+   - The first line links the issue: `Closes #<issue-number>`.
+   - A `## Decision Record` section with the five stable labels — **Root
+     cause**, **Options considered**, **Options rejected**, **Selected option**,
+     **Residual risk** — so the record survives the squash merge into git
+     history even when the PR was written outside the resolver flow.
+   - When the linked issue is a bug, the Decision Record also carries a
+     **Reproduction** line citing a runnable regression test or reproduction
+     command (e.g. `bats test/<file>.bats --filter '<name>'`), so the
+     bug-proof gate can run it red at the merge base and green at the PR
+     head instead of reading "not reproduced".
 
 ## Branch Protection (maintainers)
 
