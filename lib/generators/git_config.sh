@@ -48,6 +48,13 @@ generate_git_include_block() {
     local id
     id=$(echo "$account" | jq -r '.id')
 
+    # Emit-side guard (issue #96): these lines land in the GLOBAL
+    # ~/.gitconfig, so a quote/newline in the id or workspace would break
+    # out of the value and affect every repo. Validate before emit and
+    # escape on emit (load/update already enforce the same charsets).
+    validate_account_name "$id" \
+      || die "Refusing to emit includeIf for invalid account id: '$id'"
+
     # Get all workspaces for this account
     local workspaces_count
     workspaces_count=$(echo "$account" | jq '.workspaces | length')
@@ -56,12 +63,15 @@ generate_git_include_block() {
       local workspace
       workspace=$(echo "$account" | jq -r ".workspaces[$j]")
 
+      validate_workspace_path "$workspace" \
+        || die "Refusing to emit includeIf for account '$id': invalid workspace path '$workspace'"
+
       # Expand ~ for gitdir matching
       local expanded_workspace
       expanded_workspace=$(expand_path "$workspace")
 
-      output+="[includeIf \"gitdir:${expanded_workspace}/\"]"$'\n'
-      output+="  path = ~/.gitconfig-${id}"$'\n'
+      output+="[includeIf \"gitdir:$(escape_gitconfig_value "$expanded_workspace")/\"]"$'\n'
+      output+="  path = ~/.gitconfig-$(escape_gitconfig_value "$id")"$'\n'
     done
   done
 

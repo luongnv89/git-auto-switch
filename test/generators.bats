@@ -103,3 +103,53 @@ load test_helper
   echo "$hook_content" | grep -q "CONFIG_FILE"
   echo "$hook_config" | grep -q "git rev-parse" || true
 }
+
+# --- Issue #96: workspace/id charset validated before the global includeIf emit
+
+@test "generate_git_include_block rejects a workspace containing a quote or newline" {
+  init_state
+  STATE_JSON=$(echo "$STATE_JSON" | jq --arg ws $'/tmp/w"\n[core]\n  sshCommand = evil' \
+    '.accounts = [{id: "evil", name: "Evil", ssh_alias: "gh-evil", ssh_key_path: "/tmp/k", workspaces: [$ws], git_name: "Evil", git_email: "e@e.com"}]')
+
+  run generate_git_include_block
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Refusing to emit includeIf"* ]]
+  # No includeIf directive was emitted (the die message quotes the
+  # offending value, so only the emitted directive shape is asserted absent)
+  [[ "$output" != *"[includeIf"* ]]
+  [[ "$output" != *"gitdir:"* ]]
+}
+
+@test "generate_git_include_block rejects an injectable account id" {
+  init_state
+  STATE_JSON=$(echo "$STATE_JSON" | jq --arg id 'evil"\n[include]' \
+    '.accounts = [{id: $id, name: "Evil", ssh_alias: "gh-evil", ssh_key_path: "/tmp/k", workspaces: ["/tmp/w"], git_name: "Evil", git_email: "e@e.com"}]')
+
+  run generate_git_include_block
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"invalid account id"* ]]
+}
+
+@test "generate_git_include_block emits the exact expected shape for valid accounts" {
+  create_test_state
+  STATE_JSON=$(echo "$STATE_JSON" | jq --arg ws "$HOME/work/my projects" \
+    '.accounts += [{id: "work", name: "Work", ssh_alias: "gh-work", ssh_key_path: "$HOME/.ssh/id_work", workspaces: [$ws], git_name: "Jane", git_email: "jane@work.com"}]')
+
+  local include_block
+  include_block=$(generate_git_include_block)
+
+  # Anchored diff: exactly these lines, in this shape, nothing more
+  local expected
+  expected="$MARKER_START
+[includeIf \"gitdir:$HOME/workspace/personal/\"]
+  path = ~/.gitconfig-personal
+[includeIf \"gitdir:$HOME/work/my projects/\"]
+  path = ~/.gitconfig-work
+$MARKER_END"
+  [ "$include_block" = "$expected" ]
+
+  # git itself accepts the emitted conditions
+  local global_cfg="$HOME/.gitconfig"
+  printf '%s\n' "$include_block" > "$global_cfg"
+  [ "$(git config -f "$global_cfg" --get-regexp '^includeif\.gitdir:' | wc -l | tr -d ' ')" = "2" ]
+}
