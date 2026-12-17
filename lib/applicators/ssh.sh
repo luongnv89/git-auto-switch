@@ -25,11 +25,20 @@ EOF
 ensure_github_known_hosts() {
   local known_hosts_file="${GAS_SSH_KNOWN_HOSTS:-$HOME/.ssh/known_hosts}"
 
-  # Issue #127 (F-PERF-006): when github.com is already pinned, its keys were
-  # verified against the published fingerprints on the run that pinned them.
-  # Return early instead of re-running the ssh-keyscan round trip on every
-  # apply. Mirrors the guard in probe_remote_access (lib/applicators/remotes.sh).
-  if grep -q "^github.com " "$known_hosts_file" 2>/dev/null; then
+  # Issue #127 (F-PERF-006): return early only when every published key line
+  # is already pinned verbatim. A hostname-only match is not proof that the
+  # key was verified, so any missing or unrecognized line still needs a scan.
+  local allowed pin_entry all_pinned
+  allowed=$(gas_github_known_host_keys)
+  all_pinned=true
+  while IFS= read -r pin_entry; do
+    [[ -z "$pin_entry" ]] && continue
+    if ! grep -qFx "$pin_entry" "$known_hosts_file" 2>/dev/null; then
+      all_pinned=false
+      break
+    fi
+  done <<< "$allowed"
+  if [[ -n "$allowed" && "$all_pinned" == true ]]; then
     return 0
   fi
 
@@ -43,18 +52,16 @@ ensure_github_known_hosts() {
     return 1
   fi
 
-  local allowed
-  allowed=$(gas_github_known_host_keys)
-
   # Issue #127 (F-PERF-006): one awk pass over the scan output instead of two
   # awk + one grep fork per scanned line. The allowed keyblobs load once in
-  # BEGIN and arrive as data (-v), never interpolated into the program text.
+  # BEGIN and arrive as data (ENVIRON), never interpolated into the program
+  # text. ENVIRON also preserves newlines on BSD awk, unlike a -v assignment.
   # Emits the same "github.com <keytype> <keyblob>" lines the old loop built.
   # ssh-keyscan format: <host> <keytype> <base64> [comment]
   local verified
-  verified=$(awk -v allowed="$allowed" '
+  verified=$(GAS_GITHUB_ALLOWED_KEYS="$allowed" awk '
     BEGIN {
-      n = split(allowed, rows, "\n")
+      n = split(ENVIRON["GAS_GITHUB_ALLOWED_KEYS"], rows, "\n")
       for (i = 1; i <= n; i++) {
         if (split(rows[i], f, " ") >= 3) good[f[3]] = 1
       }

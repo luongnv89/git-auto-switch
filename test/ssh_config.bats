@@ -137,6 +137,24 @@ EOF
   [ "$(wc -l < "$KEYSCAN_CALLS" | tr -d ' ')" -eq 1 ]
 }
 
+@test "ensure_github_known_hosts verifies an unverified existing key (issue #127)" {
+  export GAS_SSH_KNOWN_HOSTS="$HOME/.ssh/known_hosts"
+  echo "github.com ssh-ed25519 AAAAC3FakeAttackerKeyAAAAMITMNOTGITHUB" > "$GAS_SSH_KNOWN_HOSTS"
+  export KEYSCAN_CALLS="$TEST_TEMP_DIR/keyscan-calls.log"
+  rm -f "$KEYSCAN_CALLS"
+  ssh-keyscan() {
+    echo "call" >> "$KEYSCAN_CALLS"
+    echo "github.com ssh-ed25519 AAAAC3FakeAttackerKeyAAAAMITMNOTGITHUB"
+  }
+  export -f ssh-keyscan
+
+  run ensure_github_known_hosts
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"mismatch"* ]]
+  [ "$(wc -l < "$KEYSCAN_CALLS" | tr -d ' ')" -eq 1 ]
+  ! grep -q "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" "$GAS_SSH_KNOWN_HOSTS"
+}
+
 @test "ensure_github_known_hosts single awk pass skips comment/blank/malformed lines (issue #127)" {
   export GAS_SSH_KNOWN_HOSTS="$HOME/.ssh/known_hosts"
   rm -f "$GAS_SSH_KNOWN_HOSTS"
