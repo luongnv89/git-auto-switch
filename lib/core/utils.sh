@@ -120,9 +120,19 @@ ssh_config_quote_value() {
 
 # Quote a value as a single shell word (for GIT_SSH_COMMAND): wrap in
 # single quotes, escaping embedded single quotes as '\'' (issue #98).
+# Written as a split loop instead of ${v//\'/...} because Bash 3.2
+# (macOS) misparses backslash-quote sequences in the replacement word.
 shell_quote_word() {
   local v="$1"
-  printf "'%s'" "${v//\'/\'\\\'\'}"
+  local q="'"
+  local out=""
+  local rest="$v"
+  while [[ "$rest" == *"$q"* ]]; do
+    out+="${rest%%"$q"*}'\\''"
+    rest="${rest#*"$q"}"
+  done
+  out+="$rest"
+  printf "'%s'" "$out"
 }
 
 # Check if jq is available
