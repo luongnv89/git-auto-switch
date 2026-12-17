@@ -15,8 +15,11 @@
 # anything is extracted or executed. Precedence:
 #   1. --checksum <sha256> / GAS_CHECKSUM env var (explicit pin, recommended)
 #   2. "<tarball-url>.sha256" sidecar (or GAS_CHECKSUM_URL override)
-#   3. No checksum found: warn and continue (main-branch snapshots publish
-#      no sidecar). On mismatch the download is deleted and install aborts.
+#   3. No checksum found: FAIL CLOSED (issue #99) — the install aborts with
+#      a clear message. Override explicitly with --allow-unverified /
+#      GAS_ALLOW_UNVERIFIED=true (never do this for a release tarball you
+#      did not produce yourself). On mismatch the download is deleted and
+#      the install aborts.
 #
 # Dependency bootstrap: runtime deps (git, jq) are ensured by the extracted
 # tree's lib/bootstrap.sh — the single implementation shared with the npm and
@@ -32,8 +35,9 @@
 #   GAS_CHECKSUM   - Expected SHA256 of the release tarball (default: empty)
 #   GAS_CHECKSUM_URL - Override URL of the .sha256 sidecar file (default: empty)
 #   GAS_DOWNLOAD_URL - Override tarball URL (test hook; default: empty)
+#   GAS_ALLOW_UNVERIFIED - "true" to proceed without a checksum (default: false)
 #
-# Flags: uninstall | --checksum <sha256> | --help
+# Flags: uninstall | --checksum <sha256> | --allow-unverified | --help
 #
 
 set -euo pipefail
@@ -63,6 +67,7 @@ AUTO_INSTALL="${AUTO_INSTALL:-false}"
 GAS_CHECKSUM="${GAS_CHECKSUM:-}"
 GAS_CHECKSUM_URL="${GAS_CHECKSUM_URL:-}"
 GAS_DOWNLOAD_URL="${GAS_DOWNLOAD_URL:-}"
+ALLOW_UNVERIFIED="${GAS_ALLOW_UNVERIFIED:-false}"
 
 # Directory the release tarball extracted to (set by download_and_extract)
 EXTRACTED_DIR=""
@@ -222,9 +227,19 @@ download_and_verify() {
         expected=$(fetch_expected_checksum "$url" 2>/dev/null || true)
     fi
     if [[ -z "$expected" ]]; then
-        print_warn "No checksum available for $url"
-        print_info "Pin it with: GAS_CHECKSUM=<sha256> bash $0  (or --checksum <sha256>)"
-        return 0
+        if [[ "$ALLOW_UNVERIFIED" == "true" ]]; then
+            print_warn "No checksum available for $url — proceeding UNVERIFIED (--allow-unverified)"
+            print_info "Pin it with: GAS_CHECKSUM=<sha256> bash $0  (or --checksum <sha256>)"
+            return 0
+        fi
+        # Fail closed (issue #99): the curl | bash path must never extract
+        # or execute a payload that was not checksum-verified.
+        print_error "No checksum available for $url — refusing to install unverified"
+        print_error "  Provide one: --checksum <sha256> / GAS_CHECKSUM=<sha256>"
+        print_error "  or publish a '<tarball>.sha256' sidecar next to the tarball"
+        print_error "  Explicit override (not recommended): --allow-unverified"
+        rm -f "$dest"
+        return 1
     fi
     if ! verify_sha256 "$dest" "$expected"; then
         print_error "Refusing to use $dest (checksum mismatch)"
@@ -279,6 +294,16 @@ download_and_extract() {
     local tarball="$tmp_dir/gas.tar.gz"
     if ! download_and_verify "$download_url" "$tarball"; then
         print_error "Aborting installation (download/verification failed)"
+        exit 1
+    fi
+
+    # Traversal-safe extraction (issue #99): reject any archive member that
+    # is absolute or escapes the extraction dir via ".." before tar runs.
+    local unsafe_members
+    unsafe_members=$(tar -tzf "$tarball" | grep -E '(^|/)\.\.(/|$)|^/' || true)
+    if [[ -n "$unsafe_members" ]]; then
+        print_error "Refusing to extract: archive contains unsafe paths:"
+        echo "$unsafe_members" | head -5 >&2
         exit 1
     fi
 
@@ -468,9 +493,13 @@ main() {
                 GAS_CHECKSUM="$2"
                 shift 2
                 ;;
+            --allow-unverified)
+                ALLOW_UNVERIFIED="true"
+                shift
+                ;;
             --help|-h)
                 print_header
-                echo "  Usage: bash install-curl.sh [uninstall] [--checksum <sha256>]"
+                echo "  Usage: bash install-curl.sh [uninstall] [--checksum <sha256>] [--allow-unverified]"
                 echo ""
                 echo "  Prefer a package manager first: pip install git-auto-switch,"
                 echo "  npm install -g git-auto-switch."
