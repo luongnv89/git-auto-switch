@@ -7,6 +7,9 @@ workspace folder, with a per-repo override (`gas apply <id|alias>`) and a
 pre-commit hook that blocks email mismatches. Invariant: local repo config
 must never commit as the wrong account; the hook is the last guard.
 
+Agent instructions: this file is the cross-agent source of truth;
+`CLAUDE.md` is a thin `@AGENTS.md` wrapper.
+
 ## Commands
 
 - Hooks, once per clone: `pre-commit install && pre-commit install --hook-type pre-push`
