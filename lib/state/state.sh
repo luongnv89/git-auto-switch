@@ -19,6 +19,81 @@ EOF
 )
 }
 
+# jq program that type-checks the state file's schema and prints one
+# message per violation (empty output = valid). Required: version string,
+# accounts array, metadata object; each account needs string id, name,
+# ssh_alias, git_email and a workspaces array of strings. Optional scalar
+# fields (ssh_key_path, git_name, created_at) must be strings when present.
+# shellcheck disable=SC2016  # $i/$a are jq variables inside the jq program
+GAS_STATE_SCHEMA_CHECK='
+  [
+    (if (.version | type) != "string" then "version: expected a string, got \(.version | type)" else empty end),
+    (if (.accounts | type) != "array" then "accounts: expected an array, got \(.accounts | type)" else empty end),
+    (if (.metadata | type) != "object" then "metadata: expected an object, got \(.metadata | type)" else empty end),
+    (if (.metadata | type) == "object"
+     and (.metadata.last_applied | type) != "null"
+     and (.metadata.last_applied | type) != "string"
+     then "metadata.last_applied: expected a string or null, got \(.metadata.last_applied | type)" else empty end),
+    (if (.accounts | type) == "array" then
+       [ .accounts | to_entries[] | .key as $i | .value as $a |
+         (if ($a | type) != "object" then
+            "accounts[\($i)]: expected an object, got \($a | type)"
+          else
+            [ (if ($a.id | type) != "string" then "accounts[\($i)].id: expected a string, got \($a.id | type)" else empty end),
+              (if ($a.name | type) != "string" then "accounts[\($i)].name: expected a string, got \($a.name | type)" else empty end),
+              (if ($a.ssh_alias | type) != "string" then "accounts[\($i)].ssh_alias: expected a string, got \($a.ssh_alias | type)" else empty end),
+              (if ($a.git_email | type) != "string" then "accounts[\($i)].git_email: expected a string, got \($a.git_email | type)" else empty end),
+              (if ($a.workspaces | type) != "array" then
+                 "accounts[\($i)].workspaces: expected an array, got \($a.workspaces | type)"
+               else
+                 [ $a.workspaces[] | select((type) != "string") | "accounts[\($i)].workspaces[]: expected string entries" ] | .[]
+               end),
+              (if ($a | has("ssh_key_path")) and (($a.ssh_key_path | type) != "string") then "accounts[\($i)].ssh_key_path: expected a string, got \($a.ssh_key_path | type)" else empty end),
+              (if ($a | has("git_name")) and (($a.git_name | type) != "string") then "accounts[\($i)].git_name: expected a string, got \($a.git_name | type)" else empty end),
+              (if ($a | has("created_at")) and (($a.created_at | type) != "string") then "accounts[\($i)].created_at: expected a string, got \($a.created_at | type)" else empty end)
+            ] | .[]
+          end)
+       ] | .[]
+     else empty end)
+  ] | .[]
+'
+
+# Charset-validate the security-sensitive fields of one account (the
+# ACCT_* globals populated by read_account_fields / parse_account_fields).
+# Emits one log_error line per violation; returns 1 on the first problem.
+validate_account_field_charsets() {
+  local label="${1:-account}"
+
+  if ! validate_account_name "$ACCT_ID"; then
+    log_error "Invalid account id in $label: '$ACCT_ID' (must be alphanumeric with dashes/underscores)"
+    return 1
+  fi
+  if ! validate_ssh_alias "$ACCT_SSH_ALIAS"; then
+    log_error "Invalid SSH alias in $label: '$ACCT_SSH_ALIAS' (must be alphanumeric with dashes/underscores)"
+    return 1
+  fi
+  if [[ -n "$ACCT_SSH_KEY_PATH" ]] && ! validate_key_path "$ACCT_SSH_KEY_PATH"; then
+    log_error "Invalid SSH key path in $label: '$ACCT_SSH_KEY_PATH' (no control chars or shell metacharacters; spaces allowed)"
+    return 1
+  fi
+  if [[ -n "$ACCT_GIT_NAME" ]] && ! validate_gitconfig_value "$ACCT_GIT_NAME"; then
+    log_error "Invalid git user.name in $label: '$ACCT_GIT_NAME' (no control chars, quotes, backslashes or comment starters)"
+    return 1
+  fi
+  if [[ -n "$ACCT_GIT_EMAIL" ]] && ! validate_gitconfig_value "$ACCT_GIT_EMAIL"; then
+    log_error "Invalid git user.email in $label: '$ACCT_GIT_EMAIL' (no control chars, quotes, backslashes or comment starters)"
+    return 1
+  fi
+  local ws
+  for ws in "${ACCT_WORKSPACES[@]}"; do
+    if ! validate_workspace_path "$ws"; then
+      log_error "Invalid workspace path in $label: '$ws' (no quotes, backslashes or control characters)"
+      return 1
+    fi
+  done
+  return 0
+}
+
 # Load state from config file
 load_state() {
   require_jq
@@ -33,6 +108,29 @@ load_state() {
   if ! echo "$STATE_JSON" | jq empty 2>/dev/null; then
     die "Invalid JSON in config file: $CONFIG_FILE"
   fi
+
+  # Schema/type check: a missing or typed-wrong field must fail here with a
+  # clear message instead of surfacing as a raw jq error inside a command
+  # substitution under set -e (issue #94).
+  local schema_errors
+  schema_errors=$(echo "$STATE_JSON" | jq -r "$GAS_STATE_SCHEMA_CHECK" 2>/dev/null) || schema_errors=""
+  if [[ -n "$schema_errors" ]]; then
+    while IFS= read -r line; do
+      [[ -n "$line" ]] && log_error "  $line"
+    done <<< "$schema_errors"
+    die "Invalid state schema in $CONFIG_FILE (see above)"
+  fi
+
+  # Charset-validate every account's emit-bound fields so a hand-edited or
+  # tampered state file can never reach the gitconfig/ssh-config emitters.
+  local account_count i
+  account_count=$(echo "$STATE_JSON" | jq '.accounts | length')
+  for ((i=0; i<account_count; i++)); do
+    read_account_fields "$i"
+    if ! validate_account_field_charsets "accounts[$i] of $CONFIG_FILE"; then
+      die "Invalid account field charset in $CONFIG_FILE (see above)"
+    fi
+  done
 
   return 0
 }
@@ -93,6 +191,12 @@ validate_state() {
     # Single jq projection: all fields + workspaces in one call (F-PERF-001)
     read_account_fields "$i"
     local id="$ACCT_ID" name="$ACCT_NAME" ssh_alias="$ACCT_SSH_ALIAS" git_email="$ACCT_GIT_EMAIL"
+
+    # Charset validation for every emit-bound field (issue #94): a value
+    # with quotes/newlines/metacharacters must never reach the emitters.
+    if ! validate_account_field_charsets "account '$id'"; then
+      ((errors++))
+    fi
 
     # Required fields
     if [[ -z "$id" ]]; then

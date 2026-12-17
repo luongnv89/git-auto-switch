@@ -51,6 +51,80 @@ validate_account_name() {
   [[ "$name" =~ ^[a-zA-Z][a-zA-Z0-9_-]*$ ]]
 }
 
+# Validate an SSH key path. Spaces are allowed (keys may live in
+# "~/My Keys/"); the emit sites quote the path as a single shell word
+# (GIT_SSH_COMMAND, shell_quote_word) or a quoted ssh_config token
+# (ssh_config_quote_value). Rejected: control characters (newline, tab...)
+# and the shell/ssh metacharacters ; $ ( ) ` & | < > " ' # — issue #98.
+validate_key_path() {
+  local path="$1"
+  [[ -n "$path" ]] || return 1
+  [[ "$path" =~ [[:cntrl:]] ]] && return 1
+  local re="[\$\`;&|<>()\"'#]"
+  [[ "$path" =~ $re ]] && return 1
+  return 0
+}
+
+# Validate a value destined for a gitconfig file (git_name, git_email,
+# includeIf paths). An unquoted gitconfig value is truncated at # / ; and
+# " \ are escape sequences, so all of those — plus control characters —
+# would break out of the value. Emit-side escaping (escape_gitconfig_value)
+# is defense in depth on top of this check (issue #95).
+validate_gitconfig_value() {
+  local value="$1"
+  [[ -n "$value" ]] || return 1
+  [[ "$value" =~ [[:cntrl:]] ]] && return 1
+  local re='["\\#;]'
+  [[ "$value" =~ $re ]] && return 1
+  return 0
+}
+
+# Validate a workspace path for the includeIf gitdir emit: the value lands
+# inside a double-quoted gitconfig string, so reject quotes, backslashes
+# and control characters (a newline would start a new directive) — issue #96.
+validate_workspace_path() {
+  local ws="$1"
+  [[ -n "$ws" ]] || return 1
+  [[ "$ws" =~ [[:cntrl:]] ]] && return 1
+  local re='["\\]'
+  [[ "$ws" =~ $re ]] && return 1
+  return 0
+}
+
+# Escape a value for emission inside a gitconfig file: backslash, double
+# quote and control characters become their gitconfig escape sequences.
+# Identity for values that already pass validate_gitconfig_value.
+escape_gitconfig_value() {
+  local v="$1"
+  v="${v//\\/\\\\}"
+  v="${v//\"/\\\"}"
+  v="${v//$'\n'/\\n}"
+  v="${v//$'\r'/\\r}"
+  v="${v//$'\t'/\\t}"
+  printf '%s' "$v"
+}
+
+# Quote a value for ssh_config: safe tokens are emitted raw (keeps the
+# config greppable); anything else is double-quoted with \ and " escaped,
+# which ssh_config parses as a single token (issue #97).
+ssh_config_quote_value() {
+  local v="$1"
+  if [[ "$v" =~ ^[A-Za-z0-9_./~@+:=,-]+$ ]]; then
+    printf '%s' "$v"
+  else
+    v="${v//\\/\\\\}"
+    v="${v//\"/\\\"}"
+    printf '"%s"' "$v"
+  fi
+}
+
+# Quote a value as a single shell word (for GIT_SSH_COMMAND): wrap in
+# single quotes, escaping embedded single quotes as '\'' (issue #98).
+shell_quote_word() {
+  local v="$1"
+  printf "'%s'" "${v//\'/\'\\\'\'}"
+}
+
 # Check if jq is available
 require_jq() {
   if ! command -v jq &>/dev/null; then
