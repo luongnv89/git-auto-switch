@@ -26,7 +26,6 @@ coverage/
 # Environment
 .env
 .env.local
-CLAUDE.md
 
 # Python build artifacts
 dist/
