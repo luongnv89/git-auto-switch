@@ -182,7 +182,9 @@ set, as returned by
 - **Required status checks** (`strict: true` — branches must be up to date
   with `main` before merging), with these exact check-run contexts:
   - `Full suite (ubuntu-latest)` and `Full suite (macos-latest)`
-    (`.github/workflows/ci.yml`, `os-matrix` job)
+    (`.github/workflows/ci.yml`, `os-matrix` job — runs on push **and**
+    `pull_request`, so these contexts also appear as check runs on PR heads
+    and the base-branch policy can let PRs merge)
   - `Secret scan (gitleaks)` (`.github/workflows/ci.yml`, `security` job)
   - `Analyze (actions)`, `Analyze (python)`,
     `Analyze (javascript-typescript)` (`.github/workflows/codeql.yml`)
