@@ -724,3 +724,46 @@ SSHEOF
   [[ "$output" != *"unbound variable"* ]]
   [[ "$output" == *"AFTER=[gh-stale"* ]]
 }
+
+@test "cmd_apply backs up configs owner-only via create_backup, no .bak beside them (issue #105)" {
+  create_test_state
+  save_state
+  setup_apply_command
+  export GAS_NO_PASSPHRASE=true
+
+  # Pre-existing managed blocks so both remove paths take their pre-remove backup
+  mkdir -p "$HOME/.ssh"
+  cat > "$SSH_CONFIG" <<SSHEOF
+$MARKER_START
+Host gh-stale
+  HostName github.com
+$MARKER_END
+SSHEOF
+  cat > "$GIT_CONFIG" <<GITEOF
+$MARKER_START
+[includeIf "gitdir:$HOME/workspace/stale/"]
+  path = $HOME/.gitconfig-stale
+$MARKER_END
+GITEOF
+  chmod 644 "$SSH_CONFIG" "$GIT_CONFIG"
+
+  run cmd_apply --yes
+  [ "$status" -eq 0 ]
+
+  # No raw .bak copies beside the configs
+  [ ! -e "$SSH_CONFIG.bak" ]
+  [ ! -e "$GIT_CONFIG.bak" ]
+
+  # Every backup file under BACKUP_DIR is owner-only 0600 (AC1 stat check)
+  local f count=0 bad=0
+  while IFS= read -r f; do
+    [ "$(file_mode "$f")" = "600" ] || bad=1
+    count=$((count + 1))
+  done < <(find "$BACKUP_DIR" -type f)
+  [ "$bad" -eq 0 ]
+  [ "$count" -ge 2 ]
+
+  # Both config copies exist under BACKUP_DIR
+  [ -n "$(find "$BACKUP_DIR" -name gitconfig -type f | head -1)" ]
+  [ -n "$(find "$BACKUP_DIR" -name ssh_config -type f | head -1)" ]
+}
