@@ -262,11 +262,12 @@ extract_managed_ssh_aliases() {
     | sed -nE 's/^[[:space:]]*Host[[:space:]]+([^[:space:]]+)$/\1/p'
 }
 
-# Remove managed SSH config block.
-# When the existing managed block contains aliases not present in the current
-# state (issue #70), list them and — in interactive mode — ask before removing.
-# $1 (optional): "true" = non-interactive (no_prompt), skip confirmation.
-remove_managed_ssh_config() {
+# Issue #70/#106: the shared precheck behind every SSH managed-block rewrite.
+# Warns about aliases in the existing managed block that are not in
+# config.json, asks before removing them in interactive mode, and records
+# them in GAS_REMOVED_SSH_ALIASES for the apply summary. Returns 0 when the
+# rewrite may proceed, 1 when the user chose to keep the existing block.
+gas_ssh_managed_block_precheck() {
   local no_prompt="${1:-false}"
 
   # Issue #70: the removed-alias collector must exist even on the
@@ -279,52 +280,72 @@ remove_managed_ssh_config() {
     return 0
   fi
 
-  if grep -q "$MARKER_START" "$SSH_CONFIG"; then
-    # Issue #70: detect aliases in the existing block that are not in config.json
-    local existing_aliases current_aliases unknown_aliases=""
-    existing_aliases=$(extract_managed_ssh_aliases "$SSH_CONFIG")
-    if [[ -n "$existing_aliases" && -n "${STATE_JSON:-}" ]]; then
-      current_aliases=$(echo "$STATE_JSON" | jq -r '.accounts[].ssh_alias' 2>/dev/null || true)
-      while IFS= read -r alias; do
-        [[ -z "$alias" ]] && continue
-        if ! echo "$current_aliases" | grep -qx "$alias"; then
-          unknown_aliases+="$alias"$'\n'
-        fi
-      done <<< "$existing_aliases"
-    fi
+  if ! grep -q "$MARKER_START" "$SSH_CONFIG"; then
+    return 0
+  fi
 
-    if [[ -n "$unknown_aliases" ]]; then
-      log_warn "The existing managed SSH config block contains aliases not in config.json:"
+  # Issue #70: detect aliases in the existing block that are not in config.json
+  local existing_aliases current_aliases unknown_aliases=""
+  existing_aliases=$(extract_managed_ssh_aliases "$SSH_CONFIG")
+  if [[ -n "$existing_aliases" && -n "${STATE_JSON:-}" ]]; then
+    current_aliases=$(echo "$STATE_JSON" | jq -r '.accounts[].ssh_alias' 2>/dev/null || true)
+    while IFS= read -r alias; do
+      [[ -z "$alias" ]] && continue
+      if ! echo "$current_aliases" | grep -qx "$alias"; then
+        unknown_aliases+="$alias"$'\n'
+      fi
+    done <<< "$existing_aliases"
+  fi
+
+  if [[ -n "$unknown_aliases" ]]; then
+    log_warn "The existing managed SSH config block contains aliases not in config.json:"
+    echo "$unknown_aliases" | while IFS= read -r a; do
+      if [[ -n "$a" ]]; then echo "  - $a"; fi
+    done
+    if [[ "$no_prompt" != "true" && -t 0 ]]; then
+      local confirm=""
+      read -rp "Remove these aliases from the managed SSH block? [y/N] " confirm
+      if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
+        return 1
+      fi
+    else
+      log_warn "Non-interactive mode: removing unknown aliases without confirmation:"
       echo "$unknown_aliases" | while IFS= read -r a; do
         if [[ -n "$a" ]]; then echo "  - $a"; fi
       done
-      if [[ "$no_prompt" != "true" && -t 0 ]]; then
-        local confirm=""
-        read -rp "Remove these aliases from the managed SSH block? [y/N] " confirm
-        if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
-          log_info "Keeping existing managed SSH block (aliases preserved)."
-          return 0
-        fi
-      else
-        log_warn "Non-interactive mode: removing unknown aliases without confirmation:"
-        echo "$unknown_aliases" | while IFS= read -r a; do
-          if [[ -n "$a" ]]; then echo "  - $a"; fi
-        done
-      fi
-      # Issue #70 criterion 4: record what was removed so the final apply
-      # summary can list every removed alias.
-      GAS_REMOVED_SSH_ALIASES+="$unknown_aliases"
     fi
+    # Issue #70 criterion 4: record what was removed so the final apply
+    # summary can list every removed alias.
+    GAS_REMOVED_SSH_ALIASES+="$unknown_aliases"
+  fi
+  return 0
+}
 
+# Remove managed SSH config block.
+# $1 (optional): "true" = non-interactive (no_prompt), skip confirmation.
+remove_managed_ssh_config() {
+  local no_prompt="${1:-false}"
+
+  if ! gas_ssh_managed_block_precheck "$no_prompt"; then
+    log_info "Keeping existing managed SSH block (aliases preserved)."
+    return 0
+  fi
+
+  if [[ ! -f "$SSH_CONFIG" ]]; then
+    return 0
+  fi
+
+  if grep -q "$MARKER_START" "$SSH_CONFIG"; then
     # Pre-remove backup via create_backup (issue #105): owner-only 0600 under
     # BACKUP_DIR and rotated by prune_backups, not a raw world-readable .bak.
     create_backup "$SSH_CONFIG" "ssh_config"
 
-    # Remove the managed block (sed compatible with both macOS and Linux)
-    if [[ "$(uname)" == "Darwin" ]]; then
-      sed -i '' "/$MARKER_START/,/$MARKER_END/d" "$SSH_CONFIG"
-    else
-      sed -i "/$MARKER_START/,/$MARKER_END/d" "$SSH_CONFIG"
+    # Issue #106 (F-BUG-010): one atomic compose -> same-dir temp -> chmod 600
+    # -> rename over the resolved target; a failure leaves the previous block
+    # intact and writes through symlinks instead of replacing them.
+    if ! atomic_write_managed_block "$SSH_CONFIG" ""; then
+      log_error "Could not rewrite $SSH_CONFIG; the previous content is intact."
+      return 1
     fi
 
     log_info "Removed existing managed SSH config block"
@@ -332,7 +353,7 @@ remove_managed_ssh_config() {
 }
 
 # Apply SSH config for all accounts
-# $1 (optional): "true" = non-interactive (no_prompt), passed to remove_managed_ssh_config
+# $1 (optional): "true" = non-interactive (no_prompt), passed to the precheck
 apply_ssh_config() {
   require_jq
   local no_prompt="${1:-false}"
@@ -346,14 +367,27 @@ apply_ssh_config() {
   # Backup existing config
   backup_ssh_config
 
-  # Remove old managed block (issue #70: warns about unknown aliases)
-  remove_managed_ssh_config "$no_prompt"
-
-  # Generate and append new config
+  # Issue #106: generate the replacement BEFORE any mutation, so a generator
+  # failure leaves the existing file untouched.
   local ssh_block
   ssh_block=$(generate_ssh_config)
 
-  echo "$ssh_block" >> "$SSH_CONFIG"
+  # Issue #70: warns about unknown aliases; a decline keeps the old block.
+  if ! gas_ssh_managed_block_precheck "$no_prompt"; then
+    log_info "Keeping existing managed SSH block (aliases preserved)."
+    return 0
+  fi
+
+  if grep -q "$MARKER_START" "$SSH_CONFIG"; then
+    create_backup "$SSH_CONFIG" "ssh_config"
+  fi
+
+  # Issue #106: one atomic rewrite — old block out, new block in, a single
+  # rename — instead of an in-place sed removal followed by a separate append.
+  if ! atomic_write_managed_block "$SSH_CONFIG" "$ssh_block"; then
+    log_error "Could not rewrite $SSH_CONFIG; the previous content is intact."
+    return 1
+  fi
 
   log_success "SSH config updated"
 }
