@@ -202,35 +202,85 @@ jobs:
           python -m pytest --cov=git_auto_switch --cov-report=term-missing --cov-report=xml tests/
           python -m coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
 
-      # One kcov process over the serial suite (scripts/run-bats.sh is a
+      # One kcov process over the full serial suite (scripts/run-bats.sh is a
       # parallel xargs runner, so one kcov cannot wrap it); --formatter tap
-      # pins the TAP stream the assertions parse. The suite result is
-      # asserted from that stream, never from kcov's exit code, which is
-      # logged for information only: exit-status propagation varies across
-      # kcov versions and modes, and the gate must not depend on it.
-      # Fail closed: no TAP plan line, any "not ok" line, or no
-      # coverage.json fails the step. kcov's console output carries no
-      # percentage, so the number is read from coverage.json into the
-      # step summary.
+      # pins the TAP stream the assertions parse. kcov traces bash by
+      # injecting BASH_ENV=bash-helper.sh, whose PS4 references ${BASH_SOURCE};
+      # under set -u in traced children that expansion is unbound, so exactly
+      # 3 tests fail as tracing artifacts (evidence 2026-12-18: local
+      # pinned-v44 full suite 358 ok / 3 not ok; exact target binary
+      # 43+dfsg-2 subset 82 ok / 3 not ok plus independent full-suite
+      # replication 358/3, 78.27%). Allowlist, pair-parsed (test name plus
+      # the immediately following '# (in test file <file>, line <N>)'
+      # diagnostic; test numbers never used as keys, name-only matching
+      # forbidden):
+      #   - test/apply.bats:617 — apply <id> with a stale managed block
+      #     survives set -u with GAS_REMOVED_* unset (U1)
+      #   - test/apply.bats:657 — remove_managed_* initialize their
+      #     collectors with the set -u :- guard (U1, Bash 3.2 safe)
+      #   - test/remotes.bats:387 — find_git_repos tolerates an unreadable
+      #     subdirectory under errexit (F-BUG-007, issue #103)
+      # Fail closed: any other failure, a missing or shifted diagnostic, a
+      # result-count mismatch vs the TAP plan (mid-suite abort), the bats
+      # 'Executed … instead of expected' warning, or total_lines=0 exits 1.
+      # kcov's exit status is informational only: bats exits 1 whenever the
+      # allowlisted artifacts fire, so rc cannot discriminate — the TAP
+      # assertions are the discriminators. The percentage is read from
+      # coverage.json (console output carries none) into the step summary.
       - name: Bash coverage (kcov)
         env:
           KCOV_OUT: coverage/kcov
         run: |
           mkdir -p "$KCOV_OUT"
           log="$RUNNER_TEMP/kcov-bats.log"
+          allowlist="$RUNNER_TEMP/kcov-allowlist.txt"
+          printf '%s\n' \
+            'test/apply.bats:617|apply <id> with a stale managed block survives set -u with GAS_REMOVED_* unset (U1)' \
+            'test/apply.bats:657|remove_managed_* initialize their collectors with the set -u :- guard (U1, Bash 3.2 safe)' \
+            'test/remotes.bats:387|find_git_repos tolerates an unreadable subdirectory under errexit (F-BUG-007, issue #103)' \
+            > "$allowlist"
           if kcov --include-path=lib,git-auto-switch "$KCOV_OUT" bats --formatter tap test/ > "$log" 2>&1; then
             status=0
           else
             status=$?
           fi
           cat "$log"
-          echo "kcov exit status: $status (informational; the TAP assertions below are the gate)"
-          if ! grep -qE '^1\.\.[0-9]+' "$log"; then
-            echo "no bats TAP plan line (1..N) in the kcov run output" >&2
-            exit 1
-          fi
-          if grep -qE '^not ok' "$log"; then
-            echo "bats reported failing tests under kcov" >&2
+          echo "kcov exit status: $status (informational; bats exits 1 whenever the allowlisted artifacts fire, so the TAP assertions below are the gate)"
+          if ! allowed=$(awk -v allowfile="$allowlist" '
+            BEGIN { while ((getline line < allowfile) > 0) allow[line] = 1 }
+            /^(not )?ok [0-9]+/ { results++ }
+            /^1\.\.[0-9]+/ { plan = $0; sub(/^1\.\./, "", plan); n = plan + 0 }
+            /^# bats warning: Executed/ { warn++ }
+            /^not ok / {
+              if (pending != "") { print "missing diagnostic line after: " pending > "/dev/stderr"; bad++ }
+              pending = $0
+              sub(/^not ok [0-9]+ /, "", pending)
+              next
+            }
+            pending != "" {
+              if ($0 ~ /^# \(in test file .*, line [0-9]+\)$/) {
+                loc = $0
+                sub(/^# \(in test file /, "", loc)
+                sub(/, line /, ":", loc)
+                sub(/\)$/, "", loc)
+                if ((loc "|" pending) in allow) { allowed++ }
+                else { print "non-allowlisted failure: " pending " @ " loc > "/dev/stderr"; bad++ }
+              } else {
+                print "missing or malformed diagnostic line after: " pending > "/dev/stderr"
+                bad++
+              }
+              pending = ""
+              next
+            }
+            END {
+              if (pending != "") { print "missing diagnostic line after: " pending > "/dev/stderr"; bad++ }
+              if (n == 0) { print "no bats TAP plan line (1..N) in the kcov run output" > "/dev/stderr"; exit 1 }
+              if (warn > 0) { print "bats warning line present (executed count differs from expected)" > "/dev/stderr"; exit 1 }
+              if (results != n) { printf "TAP result count %d != plan %d (truncated or aborted suite)\n", results, n > "/dev/stderr"; exit 1 }
+              if (bad > 0) { printf "%d non-allowlisted failure(s)\n", bad > "/dev/stderr"; exit 1 }
+              printf "%d\n", allowed
+            }' "$log"); then
+            echo "TAP assertions failed (messages above)" >&2
             exit 1
           fi
           json=""
@@ -242,10 +292,19 @@ jobs:
             exit 1
           fi
           read -r percent covered total <<< "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["percent_covered"], d["covered_lines"], d["total_lines"])' "$json")"
+          case $total in
+            ''|*[!0-9]*) echo "could not read total_lines from $json" >&2; exit 1 ;;
+          esac
+          if [ "$total" -eq 0 ]; then
+            echo "coverage.json reports total_lines=0 — no coverage data collected; refusing to publish" >&2
+            exit 1
+          fi
           {
             echo "### Bash coverage (kcov)"
             echo ""
             echo "- **${percent}%** bash line coverage (${covered}/${total} lines, scope: lib/, git-auto-switch)"
+            echo "- Allowlisted kcov PS4/BASH_SOURCE tracing artifacts under set -u (${allowed}/3 observed):"
+            sed 's/|/ — /' "$allowlist" | sed 's/^/  - /'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload coverage report
