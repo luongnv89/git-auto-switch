@@ -643,7 +643,8 @@ EOF
 
   setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "git@github.com:user/repo.git"
 
-  rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal" "dry-run"
+  # Issue #110: dry-run comes from the GAS_DRY_RUN named global.
+  GAS_DRY_RUN=true rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal"
 
   cd "$HOME/workspace/personal/repo1"
   local new_url
@@ -788,13 +789,56 @@ fatal: Could not read from remote repository." \
   setup_git_ls_remote_stub
   setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "git@github.com:user/repo.git"
 
-  GAS_REMOTE_ACCESS_CHECK=true GIT_STUB_LS_REMOTE_RC=128 PATH="$GIT_STUB_BIN:$PATH" \
-    rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal" "dry-run"
+  GAS_DRY_RUN=true GAS_REMOTE_ACCESS_CHECK=true GIT_STUB_LS_REMOTE_RC=128 PATH="$GIT_STUB_BIN:$PATH" \
+    rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal"
   [ "$GAS_REWRITE_RESULT" = "rewritten" ]
   [ ! -s "$GIT_STUB_LOG" ]
 
   cd "$HOME/workspace/personal/repo1"
   [ "$(git remote get-url origin)" = "git@github.com:user/repo.git" ]
+}
+
+@test "rewrite_all_remotes with GAS_DRY_RUN=true previews the whole chain without changing remotes (issue #110)" {
+  # Issue #110 AC1: the dry-run flag travels as the GAS_DRY_RUN named global
+  # through rewrite_all_remotes -> rewrite_workspace_remotes ->
+  # rewrite_repo_remotes -> apply_remote_rewrite, with no string param.
+  init_state
+  add_account "$(account_json \
+    --arg id "dev" --arg name "Developer" --arg ssh_alias "gh-dev" \
+    --arg ssh_key_path "$HOME/.ssh/id_dev" \
+    --argjson workspaces '["'"$HOME"'/workspace/a"]' \
+    --arg git_name "Dev User" --arg git_email "dev@example.com")"
+  save_state
+
+  setup_git_repo_with_remote "$HOME/workspace/a/repo1" "git@github.com:user/repo1.git"
+
+  GAS_DRY_RUN=true run rewrite_all_remotes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"[dry-run] Previewing remote changes in workspace"* ]]
+  [[ "$output" == *"[dry-run]"* ]]
+
+  cd "$HOME/workspace/a/repo1"
+  [ "$(git remote get-url origin)" = "git@github.com:user/repo1.git" ]
+}
+
+@test "rewrite_all_remotes with GAS_DRY_RUN=false applies for real (issue #110)" {
+  # The other side of the GAS_DRY_RUN branch (T1): the default path still
+  # rewrites, proving the global's default is a real apply.
+  init_state
+  add_account "$(account_json \
+    --arg id "dev" --arg name "Developer" --arg ssh_alias "gh-dev" \
+    --arg ssh_key_path "$HOME/.ssh/id_dev" \
+    --argjson workspaces '["'"$HOME"'/workspace/a"]' \
+    --arg git_name "Dev User" --arg git_email "dev@example.com")"
+  save_state
+
+  setup_git_repo_with_remote "$HOME/workspace/a/repo1" "git@github.com:user/repo1.git"
+
+  run rewrite_all_remotes
+  [ "$status" -eq 0 ]
+
+  cd "$HOME/workspace/a/repo1"
+  [ "$(git remote get-url origin)" = "git@gh-dev:user/repo1.git" ]
 }
 
 # --- Issue #98: key path quoted as one shell word in GIT_SSH_COMMAND -------

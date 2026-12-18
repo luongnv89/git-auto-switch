@@ -347,13 +347,14 @@ EOF
 @test "ensure_ssh_key generates unencrypted key only with explicit --no-passphrase" {
   create_test_state
   unset GAS_SSH_PASSPHRASE || true
-  unset GAS_NO_PASSPHRASE || true
   setup_ssh_keygen_mock
 
   local account
   account=$(get_account "personal")
 
-  run ensure_ssh_key "$account" "--no-passphrase"
+  # Issue #110: the opt-out is the GAS_NO_PASSPHRASE named global (set once in
+  # cmd_apply by --no-passphrase), not a positional string arg.
+  GAS_NO_PASSPHRASE=true run ensure_ssh_key "$account"
   [ "$status" -eq 0 ]
   grep -q "N=\[\]" "$SSH_KEYGEN_ARGS_FILE"
   [[ "$output" == *"NENCRYPTED"* ]]
@@ -723,7 +724,7 @@ GITEOF
     load_state
     cd "'"$HOME"'/some/repo"
     apply_to_current_repo "personal"
-    apply_git_config "true"
+    GAS_NO_PROMPT=true apply_git_config
     echo "COLLECTED_SSH=[$GAS_REMOVED_SSH_ALIASES]"
     echo "COLLECTED_WS=[$GAS_REMOVED_GIT_WORKSPACES]"
   '
@@ -764,7 +765,7 @@ SSHEOF
     source "'"$PROJECT_ROOT"'/lib/applicators/ssh.sh"
     unset GAS_REMOVED_SSH_ALIASES
     load_state
-    remove_managed_ssh_config "true"
+    GAS_NO_PROMPT=true remove_managed_ssh_config
     echo "AFTER=[$GAS_REMOVED_SSH_ALIASES]"
   '
   [ "$status" -eq 0 ]
@@ -864,8 +865,8 @@ EOF
     source "'"$PROJECT_ROOT"'/lib/applicators/ssh.sh"
     source "'"$PROJECT_ROOT"'/lib/applicators/git.sh"
     load_state
-    apply_ssh_config "true"
-    apply_git_config "true"
+    GAS_NO_PROMPT=true apply_ssh_config
+    GAS_NO_PROMPT=true apply_git_config
   '
   [ "$status" -ne 0 ]
   # Both configs are byte-identical: the previous managed blocks survive

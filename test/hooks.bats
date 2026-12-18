@@ -277,10 +277,11 @@ setup_repo_with_own_hook() {
 
 # --- Cycle 2: no_prompt threading (R4-yes) and preserved hooksPath in validate ---
 
-@test "configure_global_hooks with no_prompt=true keeps an existing hooksPath without prompting (issue #73)" {
+@test "configure_global_hooks with GAS_NO_PROMPT=true keeps an existing hooksPath without prompting (issue #73)" {
   git config --global core.hooksPath "/some/other/path"
 
-  run configure_global_hooks "true"
+  # Issue #110: non-interactive comes from the GAS_NO_PROMPT named global.
+  GAS_NO_PROMPT=true run configure_global_hooks
   [ "$status" -eq 0 ]
   [[ "$output" == *"Existing global core.hooksPath"* ]]
   [ "$(git config --global core.hooksPath)" = "/some/other/path" ]
