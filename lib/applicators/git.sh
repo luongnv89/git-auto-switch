@@ -28,8 +28,9 @@ extract_managed_git_workspaces() {
 # config.json, asks before removing them in interactive mode, and records
 # them in GAS_REMOVED_GIT_WORKSPACES for the apply summary. Returns 0 when
 # the rewrite may proceed, 1 when the user chose to keep the existing block.
+# Reads GAS_NO_PROMPT (issue #110) instead of a "true"/"false" string param.
 gas_git_managed_block_precheck() {
-  local no_prompt="${1:-false}"
+  local no_prompt="${GAS_NO_PROMPT:-false}"
 
   # Issue #70: the removed-workspace collector must exist even on the
   # 'gas apply <id|alias>' path, where cmd_apply returns before its own init.
@@ -82,11 +83,10 @@ gas_git_managed_block_precheck() {
 }
 
 # Remove managed includeIf blocks from ~/.gitconfig.
-# $1 (optional): "true" = non-interactive (no_prompt).
+# Non-interactive behavior comes from GAS_NO_PROMPT (issue #110), read by the
+# precheck directly.
 remove_managed_git_includes() {
-  local no_prompt="${1:-false}"
-
-  if ! gas_git_managed_block_precheck "$no_prompt"; then
+  if ! gas_git_managed_block_precheck; then
     log_info "Keeping existing managed Git includeIf block (workspaces preserved)."
     return 0
   fi
@@ -130,10 +130,10 @@ _create_git_config_file_from_fields() {
 }
 
 # Apply Git configuration for all accounts
-# $1 (optional): "true" = non-interactive (no_prompt), passed to the precheck
+# Non-interactive behavior comes from GAS_NO_PROMPT (issue #110), read by the
+# precheck directly.
 apply_git_config() {
   require_jq
-  local no_prompt="${1:-false}"
 
   # Backup existing configs
   backup_git_config
@@ -159,7 +159,7 @@ apply_git_config() {
   touch "$GIT_CONFIG"
 
   # Issue #70: warns about unknown workspaces; a decline keeps the old block.
-  if ! gas_git_managed_block_precheck "$no_prompt"; then
+  if ! gas_git_managed_block_precheck; then
     log_info "Keeping existing managed Git includeIf block (workspaces preserved)."
     return 0
   fi

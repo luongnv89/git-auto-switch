@@ -14,20 +14,24 @@ cmd_apply() {
   #   --no-prompt      never prompt (same effect as --yes for apply)
   #   --dry-run        preview remote changes without applying them (issue #74)
   # The first non-flag argument remains the account id/alias.
-  local no_passphrase="false"
-  local no_prompt="false"
-  local dry_run="false"
+  # Issue #110 (F-CLEAN-003): the flags are the named globals declared in
+  # lib/core/constants.sh — set once here, read by the applicators, never
+  # threaded through positional string params. The :- init preserves a value
+  # preset in the environment (e.g. the GAS_NO_PASSPHRASE=true test hook).
+  GAS_NO_PASSPHRASE="${GAS_NO_PASSPHRASE:-false}"
+  GAS_NO_PROMPT="${GAS_NO_PROMPT:-false}"
+  GAS_DRY_RUN="${GAS_DRY_RUN:-false}"
   local target=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --no-passphrase)
-        no_passphrase="true"
+        GAS_NO_PASSPHRASE="true"
         ;;
       --yes|-y|--no-prompt)
-        no_prompt="true"
+        GAS_NO_PROMPT="true"
         ;;
       --dry-run)
-        dry_run="true"
+        GAS_DRY_RUN="true"
         ;;
       -h|--help)
         show_help
@@ -45,9 +49,6 @@ cmd_apply() {
     esac
     shift
   done
-  if [[ "${GAS_NO_PASSPHRASE:-false}" == "true" ]]; then
-    no_passphrase="true"
-  fi
 
   # Validate state before applying
   if ! validate_state; then
@@ -86,7 +87,7 @@ cmd_apply() {
   for ((i=0; i<account_count; i++)); do
     local account
     account=$(get_account_by_index "$i")
-    ensure_ssh_key "$account" "$no_passphrase" "$no_prompt"
+    ensure_ssh_key "$account"
   done
 
   # Step 1b: Verify github.com host keys before trusting them.
@@ -95,25 +96,23 @@ cmd_apply() {
 
   # Step 2: Apply SSH config
   log_info "Step 2/5: Updating SSH config..."
-  apply_ssh_config "$no_prompt"
+  apply_ssh_config
 
   # Step 3: Apply Git config
   log_info "Step 3/5: Updating Git config..."
-  apply_git_config "$no_prompt"
+  apply_git_config
 
   # Step 4: Install pre-commit hook
   log_info "Step 4/5: Installing pre-commit hook..."
   apply_pre_commit_hook
-  configure_global_hooks "$no_prompt"
+  configure_global_hooks
 
   # Step 5: Rewrite remotes
   log_info "Step 5/5: Rewriting repository remotes..."
-  if [[ "$dry_run" == "true" ]]; then
+  if [[ "$GAS_DRY_RUN" == "true" ]]; then
     log_info "Dry-run mode: no changes will be made."
-    rewrite_all_remotes "dry-run"
-  else
-    rewrite_all_remotes
   fi
+  rewrite_all_remotes
 
   # Update last_applied in state
   save_state
@@ -184,7 +183,13 @@ apply_to_current_repo() {
     log_info "SSH alias '$ssh_alias' already present in $SSH_CONFIG"
   else
     log_info "SSH alias '$ssh_alias' missing — refreshing $SSH_CONFIG"
-    apply_ssh_config "true"
+    # Issue #110: this path is deliberately non-interactive (the historical
+    # hard-coded "true" arg), so force GAS_NO_PROMPT for the call and
+    # restore the caller's value afterwards.
+    local saved_no_prompt="${GAS_NO_PROMPT:-false}"
+    GAS_NO_PROMPT=true
+    apply_ssh_config
+    GAS_NO_PROMPT="$saved_no_prompt"
   fi
 
   # Warn (don't fail) if the SSH key file does not exist; the user can fix
@@ -230,7 +235,13 @@ apply_to_current_repo() {
       git -C "$repo_root" remote set-url origin "git@github.com:${BASH_REMATCH[2]}"
     fi
   fi
+  # Issue #110: the per-repo path has always applied for real (the historical
+  # call passed no dry-run arg, so --dry-run never reached it); pin
+  # GAS_DRY_RUN=false across the call to keep that behavior exact.
+  local saved_dry_run="${GAS_DRY_RUN:-false}"
+  GAS_DRY_RUN=false
   rewrite_repo_remotes "$repo_root" "$ssh_alias"
+  GAS_DRY_RUN="$saved_dry_run"
 
   echo
   log_success "Applied '$id' to $repo_root"
