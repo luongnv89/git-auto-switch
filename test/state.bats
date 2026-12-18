@@ -93,6 +93,23 @@ load test_helper
 
   run validate_state
   [ "$status" -eq 1 ]
+  [[ "$output" == *"Duplicate account ID: dup"* ]]
+}
+
+@test "validate_state fails for duplicate SSH aliases" {
+  init_state
+
+  # Same alias on two otherwise-distinct accounts (issue #113: pins the shared
+  # duplicate helper's alias path, which the status-only tests cannot tell
+  # apart from the ID path)
+  STATE_JSON=$(echo "$STATE_JSON" | jq '.accounts = [
+    {"id": "a1", "name": "First", "ssh_alias": "gh-same", "workspaces": ["~/w1"], "git_email": "a@a.com"},
+    {"id": "a2", "name": "Second", "ssh_alias": "gh-same", "workspaces": ["~/w2"], "git_email": "b@b.com"}
+  ]')
+
+  run validate_state
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Duplicate SSH alias: gh-same"* ]]
 }
 
 @test "save_state and load_state round-trip" {
