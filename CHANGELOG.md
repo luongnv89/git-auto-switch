@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The probe-drain pre-computation no longer re-classifies origin URLs with
+  its own five-branch case: `gas_probe_requests_for_repos` routes every URL
+  shape through `classify_remote_url` — the same helper the serial rewrite
+  path uses — and emits a probe request exactly when the classification is a
+  rewrite, so URL-shape knowledge lives in one place with no behavior
+  change (#115)
 - `gas apply` flags are now named globals (`GAS_NO_PROMPT`,
   `GAS_NO_PASSPHRASE`, `GAS_DRY_RUN`) declared with set -u safe defaults in
   `lib/core/constants.sh` and set once in `cmd_apply`; the applicators read
