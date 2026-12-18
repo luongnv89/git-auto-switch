@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `rewrite_repo_remotes` no longer repeats its dry-run/probe/log skeleton
+  five times: the URL-shape classification lives in `classify_remote_url`
+  and the shared sequence in `apply_remote_rewrite`, shrinking the function
+  from 163 to 57 lines with no behavior change (#108)
 - The CI coverage job now runs the full bats suite under `kcov` and publishes
   the bash coverage percentage (step summary + `coverage-kcov` artifact);
   `COVERAGE.md` records the measured number (54.64%, 2026-12-18) instead of
