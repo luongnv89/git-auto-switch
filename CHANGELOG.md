@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The two nesting hotspots are flattened to at most 3 indentation levels with
+  no behavior change: `validate_state` routes its duplicate ID/alias and
+  workspace-overlap checks through focused `_state_*` helpers (early-continue
+  guards, overlap detection extracted), and `cmd_audit` / `_audit_repo` move
+  their per-workspace, remote-validation and report/fix bodies into
+  `_audit_workspace` / `_audit_check_remote` / `_audit_report_*` helpers.
+  `scripts/check-nesting.sh` (awk indent counter, embedded jq/heredoc data
+  excluded) pins the limit, with bats coverage in `test/nesting_check.bats`
+  (#113)
 - The probe-drain pre-computation no longer re-classifies origin URLs with
   its own five-branch case: `gas_probe_requests_for_repos` routes every URL
   shape through `classify_remote_url` — the same helper the serial rewrite

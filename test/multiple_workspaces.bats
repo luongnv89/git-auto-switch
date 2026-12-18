@@ -51,6 +51,7 @@ load test_helper
 
   run validate_state
   [ "$status" -eq 1 ]
+  [[ "$output" == *"Duplicate workspace:"* ]]
 }
 
 @test "validate_state catches overlapping workspaces" {
@@ -64,6 +65,7 @@ load test_helper
 
   run validate_state
   [ "$status" -eq 1 ]
+  [[ "$output" == *"Overlapping workspaces:"* ]]
 }
 
 @test "validate_state passes for non-overlapping workspaces" {

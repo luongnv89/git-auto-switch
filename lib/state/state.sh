@@ -164,6 +164,61 @@ save_state() {
   log_success "State saved to $CONFIG_FILE"
 }
 
+# _state_log_duplicates <kind> <value> [seen ...] — log one
+# "Duplicate <kind>: <value>" error per seen entry equal to <value> (the inline
+# loop logged per match, so a value seen twice logs twice). Returns 0 when at
+# least one match was logged, 1 when the value is new. Callers guard the empty
+# seen list with && short-circuit: Bash 3.2 set -u rejects "${arr[@]}" on an
+# empty array, so that expansion must never be reached (the 95e49b2 guard,
+# kept at the call site).
+_state_log_duplicates() {
+  local kind="$1" value="$2"
+  shift 2
+  local seen found=1
+  for seen in "$@"; do
+    if [[ "$seen" == "$value" ]]; then
+      log_error "Duplicate $kind: $value"
+      found=0
+    fi
+  done
+  return "$found"
+}
+
+# _state_workspaces_overlap <expanded_a> <expanded_b> — do two expanded
+# workspace paths overlap (one inside the other)? Both sides must already be
+# canonicalized through expand_path, the single canonicalizer every workspace
+# comparison routes through.
+_state_workspaces_overlap() {
+  if [[ "$1/" == "$2/"* ]] || [[ "$2/" == "$1/"* ]]; then
+    return 0
+  fi
+  return 1
+}
+
+# _state_check_workspace <workspace> <expanded_workspace> [seen ...] — log one
+# error per seen workspace that duplicates or overlaps <workspace>, both checks
+# per seen entry in loop order (the inline loop's exact order). Returns 0 when
+# any error was logged, 1 when the workspace is clean. The expanded form of
+# <workspace> is hoisted by the caller — invariant across the seen loop — while
+# each seen entry is expanded per item.
+_state_check_workspace() {
+  local workspace="$1" expanded_workspace="$2"
+  shift 2
+  local seen_ws expanded_seen_ws found=1
+  for seen_ws in "$@"; do
+    if [[ "$seen_ws" == "$workspace" ]]; then
+      log_error "Duplicate workspace: $workspace"
+      found=0
+    fi
+    expanded_seen_ws=$(expand_path "$seen_ws")
+    if _state_workspaces_overlap "$expanded_workspace" "$expanded_seen_ws"; then
+      log_error "Overlapping workspaces: $workspace and $seen_ws"
+      found=0
+    fi
+  done
+  return "$found"
+}
+
 # Validate state structure and data
 validate_state() {
   require_jq
@@ -236,47 +291,19 @@ validate_state() {
     fi
 
     # Check for duplicates
-    if [[ ${#seen_ids[@]} -gt 0 ]]; then
-      for seen_id in "${seen_ids[@]}"; do
-        if [[ "$seen_id" == "$id" ]]; then
-          log_error "Duplicate account ID: $id"
-          ((errors++))
-        fi
-      done
-    fi
+    [[ ${#seen_ids[@]} -gt 0 ]] && _state_log_duplicates "account ID" "$id" "${seen_ids[@]}" && ((errors++))
     seen_ids+=("$id")
 
     # Check each workspace in the account
     for ((j=0; j<workspaces_count; j++)); do
       local workspace="${ACCT_WORKSPACES[$j]}"
-
-      if [[ ${#seen_workspaces[@]} -gt 0 ]]; then
-        for seen_ws in "${seen_workspaces[@]}"; do
-          if [[ "$seen_ws" == "$workspace" ]]; then
-            log_error "Duplicate workspace: $workspace"
-            ((errors++))
-          fi
-          # Check for overlapping workspaces (one inside another)
-          local expanded_ws expanded_seen_ws
-          expanded_ws=$(expand_path "$workspace")
-          expanded_seen_ws=$(expand_path "$seen_ws")
-          if [[ "${expanded_ws}/" == "${expanded_seen_ws}/"* ]] || [[ "${expanded_seen_ws}/" == "${expanded_ws}/"* ]]; then
-            log_error "Overlapping workspaces: $workspace and $seen_ws"
-            ((errors++))
-          fi
-        done
-      fi
+      local expanded_workspace
+      expanded_workspace=$(expand_path "$workspace")
+      [[ ${#seen_workspaces[@]} -gt 0 ]] && _state_check_workspace "$workspace" "$expanded_workspace" "${seen_workspaces[@]}" && ((errors++))
       seen_workspaces+=("$workspace")
     done
 
-    if [[ ${#seen_aliases[@]} -gt 0 ]]; then
-      for seen_alias in "${seen_aliases[@]}"; do
-        if [[ "$seen_alias" == "$ssh_alias" ]]; then
-          log_error "Duplicate SSH alias: $ssh_alias"
-          ((errors++))
-        fi
-      done
-    fi
+    [[ ${#seen_aliases[@]} -gt 0 ]] && _state_log_duplicates "SSH alias" "$ssh_alias" "${seen_aliases[@]}" && ((errors++))
     seen_aliases+=("$ssh_alias")
   done
 
