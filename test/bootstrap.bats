@@ -1,10 +1,12 @@
 #!/usr/bin/env bats
 # bootstrap.bats — shared launcher bootstrap (lib/bootstrap.sh, F-CLEAN-002).
 #
-# The single implementation of OS detection, package-manager detection, and
-# dependency install flows used by the npm launcher, the pip launcher, and
-# install-curl.sh. Tests source it under GAS_SOURCE_ONLY for unit coverage
-# and invoke it directly for the --target/--ensure contract.
+# The bootstrap module family — lib/bootstrap.sh and the modules it sources
+# (lib/bootstrap_output.sh, lib/bootstrap_detect.sh, lib/bootstrap_install.sh) —
+# implements OS detection, package-manager detection, and dependency install
+# flows for the npm launcher, the pip launcher, and install-curl.sh. Tests
+# source the entry file under GAS_SOURCE_ONLY for unit coverage and invoke it
+# directly for the --target/--ensure contract.
 
 setup() {
   export GAS_SOURCE_ONLY=true
@@ -64,10 +66,11 @@ setup() {
 @test "get_missing_deps stays set -u safe on an empty array (bash 3.2)" {
   # bash 3.2 (the project floor) errors on "${arr[*]}" when the array is
   # empty under set -u; the expansion must carry a :- default.
-  run grep -c 'echo "${missing\[\*\]:-}"' "$PROJECT_ROOT/lib/bootstrap.sh"
+  # get_missing_deps lives in lib/bootstrap_detect.sh since the #111 split.
+  run grep -c 'echo "${missing\[\*\]:-}"' "$PROJECT_ROOT/lib/bootstrap_detect.sh"
   [ "$status" -eq 0 ]
   [ "$output" -ge 1 ]
-  ! grep -q 'echo "${missing\[\*\]}"' "$PROJECT_ROOT/lib/bootstrap.sh"
+  ! grep -q 'echo "${missing\[\*\]}"' "$PROJECT_ROOT/lib/bootstrap_detect.sh"
 }
 
 # --------------------------------------------------------------------------
@@ -124,10 +127,12 @@ setup() {
 
 @test "install_homebrew never pipes a network stream into a shell" {
   # The installer body is downloaded to a file, verified non-empty, then
-  # executed as a file argument — no 'curl | bash' anywhere in the module.
-  ! grep -q 'curl[^|]*| *bash' "$PROJECT_ROOT/lib/bootstrap.sh"
-  grep -q '/bin/bash "\$tmp_file"' "$PROJECT_ROOT/lib/bootstrap.sh"
-  grep -q 'mktemp' "$PROJECT_ROOT/lib/bootstrap.sh"
+  # executed as a file argument — no 'curl | bash' anywhere in the bootstrap
+  # module family. install_homebrew lives in lib/bootstrap_install.sh since
+  # the #111 split.
+  ! grep -q 'curl[^|]*| *bash' "$PROJECT_ROOT"/lib/bootstrap*.sh
+  grep -q '/bin/bash "\$tmp_file"' "$PROJECT_ROOT/lib/bootstrap_install.sh"
+  grep -q 'mktemp' "$PROJECT_ROOT/lib/bootstrap_install.sh"
 }
 
 # --------------------------------------------------------------------------
