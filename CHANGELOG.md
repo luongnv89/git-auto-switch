@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kept (#152)
 
 ### Changed
+- The five copy-pasted fix-menu editors are collapsed into one parameterized
+  helper with no behavior change: `fix_menu_edit_field` takes the prompt
+  label, current value, target `PROMPT_*` global, validator and warning
+  message as arguments, and the five `fix_account_menu` choices route
+  through it, so the read-validate-assign skeleton lives in one place
+  (#114)
 - The two nesting hotspots are flattened to at most 3 indentation levels with
   no behavior change: `validate_state` routes its duplicate ID/alias and
   workspace-overlap checks through focused `_state_*` helpers (early-continue
