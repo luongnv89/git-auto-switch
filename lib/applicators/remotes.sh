@@ -285,10 +285,11 @@ gas_alias_list_contains() {
 }
 
 # True (0) when a dotless URL host is a GitHub alias gas may rewrite
-# (issue #71): a configured gas alias in config.json, a Host entry in
-# ~/.ssh/config whose HostName is github.com, or — with NO ssh-config entry
-# at all — a stale/unknown gas alias (a dotless host that nothing maps cannot
-# resolve anyway, so it is treated as a removed gas alias and rewritten).
+# (issue #71): a configured gas alias in config.json or a Host entry in
+# ~/.ssh/config whose HostName is github.com. A dotless host with NO
+# ssh-config entry and no state known-alias is NOT rewritable: it may be an
+# internal host resolved via internal DNS/search domains (issue #107,
+# F-BUG-011), so it is left unchanged.
 # A dotted host, or a Host entry mapped to any other HostName, is NOT
 # GitHub and must never be rewritten (issue #71 criterion 4).
 host_is_github_alias() {
@@ -303,8 +304,9 @@ host_is_github_alias() {
     [[ "$mapped" == "github.com" ]]
     return
   fi
-  # No ssh-config entry and dotless: stale gas alias — safe to rewrite
-  return 0
+  # No ssh-config entry and dotless: not known from state or mapped to
+  # github.com — may be an internal host, never rewrite (issue #107)
+  return 1
 }
 
 # SSH key path configured for an alias in config.json; assigns

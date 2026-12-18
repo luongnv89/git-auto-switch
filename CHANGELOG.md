@@ -33,6 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GAS_BACKUP_KEEP` (default 10) timestamped directories (#119, #125)
 
 ### Fixed
+- `host_is_github_alias` no longer treats an unmapped dotless host as a stale
+  gas alias: an internal remote like `git@git:org/repo` (resolved via internal
+  DNS/search domains) is left unchanged by `gas apply` and the workspace remote
+  rewrite, while hosts known from state or mapped to github.com in
+  `~/.ssh/config` are still rewritten (#107)
 - CONTRIBUTING.md "run specific test file" example pointed at a nonexistent
   `test/cleanup.bats`; it now uses the existing `test/apply.bats` (#128)
 - `gas apply` / `gas audit` no longer abort mid-run when a workspace contains
