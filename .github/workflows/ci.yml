@@ -140,7 +140,7 @@ jobs:
     name: Coverage
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -191,16 +191,74 @@ jobs:
           fi
           kcov --version
 
+      # Same pin as CONTRIBUTING.md and the Makefile's BATS_VERSION.
+      - name: Install bats
+        run: |
+          git clone --branch v1.14.0 --depth 1 https://github.com/bats-core/bats-core.git "$RUNNER_TEMP/bats-core"
+          sudo "$RUNNER_TEMP/bats-core/install.sh" /usr/local
+
       - name: Python coverage (M3 baseline in COVERAGE.md)
         run: |
           python -m pytest --cov=git_auto_switch --cov-report=term-missing --cov-report=xml tests/
           python -m coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+
+      # One kcov process over the serial suite (scripts/run-bats.sh is a
+      # parallel xargs runner, so one kcov cannot wrap it); --formatter tap
+      # pins the TAP stream the assertions parse. The suite result is
+      # asserted from that stream, never from kcov's exit code, which is
+      # logged for information only: exit-status propagation varies across
+      # kcov versions and modes, and the gate must not depend on it.
+      # Fail closed: no TAP plan line, any "not ok" line, or no
+      # coverage.json fails the step. kcov's console output carries no
+      # percentage, so the number is read from coverage.json into the
+      # step summary.
+      - name: Bash coverage (kcov)
+        env:
+          KCOV_OUT: coverage/kcov
+        run: |
+          mkdir -p "$KCOV_OUT"
+          log="$RUNNER_TEMP/kcov-bats.log"
+          if kcov --include-path=lib,git-auto-switch "$KCOV_OUT" bats --formatter tap test/ > "$log" 2>&1; then
+            status=0
+          else
+            status=$?
+          fi
+          cat "$log"
+          echo "kcov exit status: $status (informational; the TAP assertions below are the gate)"
+          if ! grep -qE '^1\.\.[0-9]+' "$log"; then
+            echo "no bats TAP plan line (1..N) in the kcov run output" >&2
+            exit 1
+          fi
+          if grep -qE '^not ok' "$log"; then
+            echo "bats reported failing tests under kcov" >&2
+            exit 1
+          fi
+          json=""
+          if [ -d "$KCOV_OUT" ]; then
+            json="$(find "$KCOV_OUT" -name coverage.json -not -path '*/kcov-merged/*' -print -quit)"
+          fi
+          if [ -z "$json" ]; then
+            echo "kcov produced no coverage.json under $KCOV_OUT" >&2
+            exit 1
+          fi
+          read -r percent covered total <<< "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["percent_covered"], d["covered_lines"], d["total_lines"])' "$json")"
+          {
+            echo "### Bash coverage (kcov)"
+            echo ""
+            echo "- **${percent}%** bash line coverage (${covered}/${total} lines, scope: lib/, git-auto-switch)"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload coverage report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-xml
           path: coverage.xml
+
+      - name: Upload bash coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-kcov
+          path: coverage/kcov
 
   # CI only: the gitleaks hook sees staged changes, so it finds nothing when
   # the guard re-runs it. This job scans every commit.
