@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The CI coverage job now runs the full bats suite under `kcov` and publishes
+  the bash coverage percentage (step summary + `coverage-kcov` artifact);
+  `COVERAGE.md` records the measured number (54.64%, 2026-12-18) instead of
+  claiming an unmeasured CI number, with the kcov tracing-artifact allowlist
+  documented (#102)
 - The pre-rewrite access probe (`git ls-remote`) is cached per repository
   URL + key (`GAS_PROBE_CACHE_TTL`, default 300s; `0` disables) and
   `gas apply` / `gas audit --fix` drain a workspace's probes in bounded
