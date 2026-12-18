@@ -1087,3 +1087,67 @@ EOF
   [ "$(grep -c '^apply_remote_rewrite() {' "$src")" -eq 1 ]
   [ "$(grep -c 'access not probed in dry-run' "$src")" -eq 1 ]
 }
+
+# --- Issue #115 / F-DEAD-003: the drain emitter routes through the one classifier
+
+@test "gas_probe_requests_for_repos emits probe requests exactly for classifier rewrites (issue #115)" {
+  # AC1: every URL shape the serial path would probe emits exactly one request
+  # in the resolvable git@github.com:<path> form, and every shape it would not
+  # probe emits none — both sides of the emitter's rewrite branch.
+  create_test_state
+  save_state
+
+  # gh-old is no longer in config.json, but ~/.ssh/config still maps it to
+  # github.com, so it is a GitHub alias and may be rewritten (issue #71).
+  cat > "$SSH_CONFIG" <<'EOF'
+Host gh-old
+  HostName github.com
+  User git
+EOF
+
+  local ws="$HOME/workspace/personal"
+  setup_git_repo_with_remote "$ws/repo-scp" "git@github.com:user/repo-scp.git"
+  setup_git_repo_with_remote "$ws/repo-https" "https://github.com/user/repo-https.git"
+  setup_git_repo_with_remote "$ws/repo-sshurl" "ssh://git@github.com/user/repo-sshurl.git"
+  setup_git_repo_with_remote "$ws/repo-stale" "git@gh-old:user/repo-stale.git"
+  setup_git_repo_with_remote "$ws/repo-stalessh" "ssh://git@gh-old/user/repo-stalessh.git"
+  setup_git_repo_with_remote "$ws/repo-dotted" "git@gitlab.com:user/repo-dotted.git"
+  setup_git_repo_with_remote "$ws/repo-other" "https://gitlab.com/user/repo-other.git"
+  setup_git_repo_with_remote "$ws/repo-already" "git@gh-personal:user/repo-already.git"
+
+  local out
+  out=$(gas_probe_requests_for_repos "$(printf '%s\n' \
+    "$ws/repo-scp" "$ws/repo-https" "$ws/repo-sshurl" "$ws/repo-stale" \
+    "$ws/repo-stalessh" "$ws/repo-dotted" "$ws/repo-other" "$ws/repo-already")" \
+    "gh-personal")
+
+  # The five rewrite shapes emit the resolvable probe form, one request each.
+  grep -q $'git@github.com:user/repo-scp.git\tgh-personal' <<< "$out"
+  grep -q $'git@github.com:user/repo-https.git\tgh-personal' <<< "$out"
+  grep -q $'git@github.com:user/repo-sshurl.git\tgh-personal' <<< "$out"
+  grep -q $'git@github.com:user/repo-stale.git\tgh-personal' <<< "$out"
+  grep -q $'git@github.com:user/repo-stalessh.git\tgh-personal' <<< "$out"
+  # Non-rewrite shapes emit nothing: dotted real host, other URL format,
+  # already on the target alias.
+  ! grep -q 'repo-dotted' <<< "$out"
+  ! grep -q 'repo-other' <<< "$out"
+  ! grep -q 'repo-already' <<< "$out"
+  [ "$(grep -c '' <<< "$out")" -eq 5 ]
+}
+
+@test "gas_probe_requests_for_repos keeps no private URL-shape classification (issue #115)" {
+  # AC1: the drain emitter routes every URL shape through classify_remote_url
+  # — the same helper the serial rewrite path uses — and carries no private
+  # case or regex of its own, so URL-shape knowledge lives in exactly one
+  # place (F-CLEAN-001 / F-DEAD-003).
+  local src="$PROJECT_ROOT/lib/applicators/remotes.sh"
+  local body
+  body=$(awk '/^gas_probe_requests_for_repos\(\)/{s=1} s{print} s&&/^}/{exit}' "$src")
+  [ -n "$body" ]
+  grep -q 'classify_remote_url' <<< "$body"
+  ! grep -q 'case "\$origin_url"' <<< "$body"
+  ! grep -q 'https://github.com/' <<< "$body"
+  ! grep -q 'ssh://git@github.com/' <<< "$body"
+  ! grep -q '=~ \^git@' <<< "$body"
+  ! grep -q '=~ \^ssh://git@' <<< "$body"
+}
