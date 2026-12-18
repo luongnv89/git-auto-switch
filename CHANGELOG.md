@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Bats regression tests pin the probe-verdict cache's TTL behavior for the
+  first time: a verdict entry older than `GAS_PROBE_CACHE_TTL` triggers a
+  fresh access probe, and the next prime (`gas_prime_probe_verdicts`) evicts
+  expired `probe-*` files from the cache directory while fresh ones are
+  kept (#152)
+
 ### Changed
 - The two nesting hotspots are flattened to at most 3 indentation levels with
   no behavior change: `validate_state` routes its duplicate ID/alias and
