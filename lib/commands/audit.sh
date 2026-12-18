@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # Audit repositories for identity issues
 
+# Shared command helpers (parse_flags / run_steps / print_summary, issue #112).
+# Resolved from this file's own location (two levels up = repo root) so the
+# helpers load both from the gas entry point and when a bats test sources
+# this file directly.
+_GAS_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$_GAS_REPO_ROOT/lib/commands/common.sh"
+
 cmd_audit() {
-  local fix_mode=false
-  if [[ "${1:-}" == "--fix" || "${1:-}" == "-f" ]]; then
-    fix_mode=true
-  fi
+  parse_flags audit "$@"
 
   # Check if initialized
   if ! load_state; then
@@ -20,25 +24,15 @@ cmd_audit() {
     return 0
   fi
 
-  echo
-  echo "========================================"
-  echo "  Repository Audit"
-  echo "========================================"
-  echo
+  print_summary banner "Repository Audit"
 
-  local total_repos=0
-  local issues=0
-  local failed_repos=0
+  # Counters the per-repo step increments: named globals reset per invocation
+  # (issue #112), the same collector pattern as GAS_REMOVED_* in cmd_apply.
+  GAS_AUDIT_TOTAL=0
+  GAS_AUDIT_ISSUES=0
+  GAS_AUDIT_FAILED=0
 
-  # Build the list of all configured SSH aliases for unknown-alias detection
-  # (issue #71) from the cached account projections — no per-account jq fork
-  # (issue #121); load_state has already warmed the projection cache.
-  local all_aliases=""
-  local a
-  for ((a=0; a<account_count; a++)); do
-    read_account_fields "$a"
-    all_aliases+="$ACCT_SSH_ALIAS"$'\n'
-  done
+  _audit_collect_aliases "$account_count"
 
   for ((i=0; i<account_count; i++)); do
     # Single jq projection: all fields + workspaces in one call (F-PERF-003)
@@ -76,132 +70,130 @@ cmd_audit() {
       # Issue #116: in fix mode, pre-compute this workspace's access-probe
       # verdicts in bounded parallel batches so the per-repo fixes below
       # never block on serial ls-remote round trips.
-      if [[ "$fix_mode" == true ]]; then
+      if [[ "${GAS_AUDIT_FIX:-false}" == true ]]; then
         gas_prime_probe_verdicts "$repos" "$ssh_alias"
       fi
 
       while IFS= read -r repo; do
-        ((total_repos++)) || true
-
-        # Issue #74: respect .gas-exclude — skip excluded repos entirely
-        if repo_is_excluded "$repo"; then
-          log_info "Skipped excluded repository: $repo (.gas-exclude present)"
-          continue
-        fi
-
-        # $PWD instead of $(pwd) (issue #121): same logical cwd, no fork.
-        local current_dir="$PWD"
-
-        if ! cd "$repo"; then
-          log_warn "Cannot access repository: $repo (skipping)"
-          ((failed_repos++)) || true
-          continue
-        fi
-
-        # Check email configuration
-        local repo_email
-        repo_email=$(git config user.email 2>/dev/null || echo "")
-
-        # Check remote URL
-        local origin_url
-        origin_url=$(git remote get-url origin 2>/dev/null || echo "")
-
-        local email_ok=true
-        local remote_ok=true
-
-        # Validate email
-        if [[ -z "$repo_email" ]]; then
-          email_ok=false
-        elif [[ "$repo_email" != "$git_email" ]]; then
-          email_ok=false
-        fi
-
-        # Validate remote (should use SSH alias)
-        if [[ -n "$origin_url" ]]; then
-          if [[ "$origin_url" != *"$ssh_alias"* ]]; then
-            if [[ "$origin_url" == *"github.com"* ]]; then
-              remote_ok=false
-            else
-              # Issue #71: detect remotes using an unknown/renamed alias
-              local unknown_alias
-              unknown_alias=$(unknown_alias_in_remote "$origin_url" "$all_aliases")
-              if [[ -n "$unknown_alias" ]]; then
-                remote_ok=false
-                # Stash for reporting
-                origin_url="$origin_url [unknown alias: $unknown_alias]"
-              fi
-            fi
-          fi
-        fi
-
-        # Report and optionally fix issues
-        if [[ "$email_ok" == false || "$remote_ok" == false ]]; then
-          ((issues++)) || true
-          echo
-          log_warn "Issues in: $repo"
-
-          if [[ "$email_ok" == false ]]; then
-            echo "  Email:"
-            echo "    Expected: $git_email"
-            echo "    Actual:   ${repo_email:-<not set>}"
-            if [[ "$fix_mode" == true ]]; then
-              # Remove local user.email to let includeIf take over
-              git config --unset user.email 2>/dev/null || true
-              log_success "  Fixed: Removed local user.email (will use global includeIf)"
-            fi
-          fi
-
-          if [[ "$remote_ok" == false ]]; then
-            echo "  Remote:"
-            echo "    Expected alias: $ssh_alias"
-            echo "    Actual URL:     $origin_url"
-            if [[ "$fix_mode" == true ]]; then
-              # Rewrite remote to use SSH alias (leaves non-GitHub hosts and
-              # repos the account cannot access unchanged — issue #71/#74)
-              rewrite_repo_remotes "$repo" "$ssh_alias"
-              if [[ "${GAS_REWRITE_RESULT:-}" == "rewritten" ]]; then
-                log_success "  Fixed: Rewrote remote to use $ssh_alias"
-              else
-                log_warn "  Not fixed: remote left unchanged (${GAS_REWRITE_RESULT:-unchanged})"
-              fi
-            fi
-          fi
-        fi
-
-        if ! cd "$current_dir"; then
-          log_warn "Failed to return to directory: $current_dir after auditing $repo"
-          ((failed_repos++)) || true
-          continue
-        fi
+        _audit_repo "$repo" "$ssh_alias" "$git_email" "${GAS_AUDIT_ALL_ALIASES:-}"
       done <<< "$repos"
     done
   done
 
-  # Summary
-  echo
-  echo "========================================"
-  echo "Audit Summary"
-  echo "========================================"
-  echo "  Total repositories: $total_repos"
-  echo "  Issues found: $issues"
-  echo "  Failed to audit: $failed_repos"
+  print_summary audit "$GAS_AUDIT_TOTAL" "$GAS_AUDIT_ISSUES" "$GAS_AUDIT_FAILED" "${GAS_AUDIT_FIX:-false}"
+}
 
-  if [[ $failed_repos -gt 0 ]]; then
-    echo
-    log_warn "Failed to audit $failed_repos repo(s)"
+# _audit_collect_aliases <account_count> — build the list of all configured
+# SSH aliases for unknown-alias detection (issue #71) into
+# GAS_AUDIT_ALL_ALIASES (issue #112): moved out of cmd_audit verbatim, from
+# the cached account projections — no per-account jq fork (issue #121);
+# load_state has already warmed the projection cache.
+_audit_collect_aliases() {
+  local account_count="$1" a
+  GAS_AUDIT_ALL_ALIASES=""
+  for ((a=0; a<account_count; a++)); do
+    read_account_fields "$a"
+    GAS_AUDIT_ALL_ALIASES+="$ACCT_SSH_ALIAS"$'\n'
+  done
+}
+
+# _audit_repo <repo> <ssh_alias> <git_email> <all_aliases> — one repository's
+# audit step (issue #112): the per-repo body of cmd_audit's repo loop, moved
+# verbatim (loop `continue` becomes `return 0`). The counters are the
+# GAS_AUDIT_* globals cmd_audit resets per invocation.
+_audit_repo() {
+  local repo="$1" ssh_alias="$2" git_email="$3" all_aliases="$4"
+
+  ((GAS_AUDIT_TOTAL++)) || true
+
+  # Issue #74: respect .gas-exclude — skip excluded repos entirely
+  if repo_is_excluded "$repo"; then
+    log_info "Skipped excluded repository: $repo (.gas-exclude present)"
+    return 0
   fi
 
-  if [[ $issues -gt 0 || $failed_repos -gt 0 ]]; then
-    echo
-    if [[ "$fix_mode" == true ]]; then
-      log_success "Fixed $issues issue(s)"
-    else
-      echo "To fix issues, run:"
-      echo "  git-auto-switch audit --fix"
+  # $PWD instead of $(pwd) (issue #121): same logical cwd, no fork.
+  local current_dir="$PWD"
+
+  if ! cd "$repo"; then
+    log_warn "Cannot access repository: $repo (skipping)"
+    ((GAS_AUDIT_FAILED++)) || true
+    return 0
+  fi
+
+  # Check email configuration
+  local repo_email
+  repo_email=$(git config user.email 2>/dev/null || echo "")
+
+  # Check remote URL
+  local origin_url
+  origin_url=$(git remote get-url origin 2>/dev/null || echo "")
+
+  local email_ok=true
+  local remote_ok=true
+
+  # Validate email
+  if [[ -z "$repo_email" ]]; then
+    email_ok=false
+  elif [[ "$repo_email" != "$git_email" ]]; then
+    email_ok=false
+  fi
+
+  # Validate remote (should use SSH alias)
+  if [[ -n "$origin_url" ]]; then
+    if [[ "$origin_url" != *"$ssh_alias"* ]]; then
+      if [[ "$origin_url" == *"github.com"* ]]; then
+        remote_ok=false
+      else
+        # Issue #71: detect remotes using an unknown/renamed alias
+        local unknown_alias
+        unknown_alias=$(unknown_alias_in_remote "$origin_url" "$all_aliases")
+        if [[ -n "$unknown_alias" ]]; then
+          remote_ok=false
+          # Stash for reporting
+          origin_url="$origin_url [unknown alias: $unknown_alias]"
+        fi
+      fi
     fi
-    return 1
-  else
-    log_success "All repositories are correctly configured!"
+  fi
+
+  # Report and optionally fix issues
+  if [[ "$email_ok" == false || "$remote_ok" == false ]]; then
+    ((GAS_AUDIT_ISSUES++)) || true
+    echo
+    log_warn "Issues in: $repo"
+
+    if [[ "$email_ok" == false ]]; then
+      echo "  Email:"
+      echo "    Expected: $git_email"
+      echo "    Actual:   ${repo_email:-<not set>}"
+      if [[ "${GAS_AUDIT_FIX:-false}" == true ]]; then
+        # Remove local user.email to let includeIf take over
+        git config --unset user.email 2>/dev/null || true
+        log_success "  Fixed: Removed local user.email (will use global includeIf)"
+      fi
+    fi
+
+    if [[ "$remote_ok" == false ]]; then
+      echo "  Remote:"
+      echo "    Expected alias: $ssh_alias"
+      echo "    Actual URL:     $origin_url"
+      if [[ "${GAS_AUDIT_FIX:-false}" == true ]]; then
+        # Rewrite remote to use SSH alias (leaves non-GitHub hosts and
+        # repos the account cannot access unchanged — issue #71/#74)
+        rewrite_repo_remotes "$repo" "$ssh_alias"
+        if [[ "${GAS_REWRITE_RESULT:-}" == "rewritten" ]]; then
+          log_success "  Fixed: Rewrote remote to use $ssh_alias"
+        else
+          log_warn "  Not fixed: remote left unchanged (${GAS_REWRITE_RESULT:-unchanged})"
+        fi
+      fi
+    fi
+  fi
+
+  if ! cd "$current_dir"; then
+    log_warn "Failed to return to directory: $current_dir after auditing $repo"
+    ((GAS_AUDIT_FAILED++)) || true
     return 0
   fi
 }

@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # Initialize git-auto-switch configuration
 
+# Shared command helpers (parse_flags / run_steps / print_summary, issue #112).
+# Resolved from this file's own location (two levels up = repo root) so the
+# helpers load both from the gas entry point and when a bats test sources
+# this file directly.
+_GAS_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$_GAS_REPO_ROOT/lib/commands/common.sh"
+
 # Cleanup handler for Ctrl+C during init
 _init_cleanup() {
   echo
@@ -32,11 +39,7 @@ cmd_init() {
     fi
   fi
 
-  echo
-  echo "========================================"
-  echo "  Git Auto Switch - Initial Setup"
-  echo "========================================"
-  echo
+  print_summary banner "Git Auto Switch - Initial Setup"
   echo "This wizard will help you configure multiple GitHub accounts"
   echo "with automatic identity switching based on workspace folders."
   echo
@@ -89,6 +92,24 @@ cmd_init() {
   # Remove interrupt handler - we're in the final phase
   trap - INT
 
+  _init_set_default_account
+
+  # Save final state
+  save_state
+
+  # Ask to apply configuration
+  echo
+  read -rp "Apply configuration now? [Y/n] " apply_now
+  if [[ "$apply_now" != "n" && "$apply_now" != "N" ]]; then
+    cmd_apply
+  fi
+
+  print_summary init
+}
+
+# _init_set_default_account — cmd_init's default-account selection (issue
+# #112), moved verbatim so the wizard function stays under the line budget.
+_init_set_default_account() {
   # Set default account
   local account_count
   account_count=$(get_account_count)
@@ -114,29 +135,4 @@ cmd_init() {
     account=$(get_account_by_index 0)
     set_default_git_identity "$account"
   fi
-
-  # Save final state
-  save_state
-
-  # Ask to apply configuration
-  echo
-  read -rp "Apply configuration now? [Y/n] " apply_now
-  if [[ "$apply_now" != "n" && "$apply_now" != "N" ]]; then
-    cmd_apply
-  fi
-
-  echo
-  echo "========================================"
-  log_success "Initialization complete!"
-  echo "========================================"
-  echo
-  echo "Quick reference:"
-  echo "  gas list      - Show all accounts"
-  echo "  gas add       - Add a new account"
-  echo "  gas remove    - Remove an account"
-  echo "  gas audit     - Check for identity issues"
-  echo "  gas validate  - Validate configuration"
-  echo
-  echo "Config saved to: $CONFIG_FILE"
-  echo
 }

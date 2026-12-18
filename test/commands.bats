@@ -73,3 +73,19 @@ test_find_account_for_directory() {
   account2=$(test_find_account_for_directory "$HOME/projects/repo2")
   [ "$(echo "$account2" | jq -r '.id')" = "dev" ]
 }
+
+@test "command functions stay under the 80-line ceiling (issue #112, AC1)" {
+  # AC1 pins each of the four command functions at <= 80 lines after the
+  # helper extraction. Measure from the definition line to the closing brace
+  # (column 0), the same span the acceptance criterion names.
+  local f fn lines
+  for f in audit validate apply init; do
+    fn="cmd_$f"
+    lines=$(awk -v fn="$fn" '
+      index($0, fn "() {") == 1 { start = NR }
+      start && /^}/ { print NR - start + 1; exit }
+    ' "$PROJECT_ROOT/lib/commands/$f.sh")
+    [ -n "$lines" ]
+    [ "$lines" -le 80 ]
+  done
+}
