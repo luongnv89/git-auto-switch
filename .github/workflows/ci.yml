@@ -140,7 +140,7 @@ jobs:
     name: Coverage
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -156,16 +156,168 @@ jobs:
         # Same pytest pin as the pytest hook in .pre-commit-config.yaml.
         run: pip install pytest==9.2.0 pytest-cov==7.1.0
 
+      # kcov is not preinstalled on the runner. Try the OS package first;
+      # when the target's apt carries no kcov, fall back to a source build
+      # pinned to the recorded v44 commit — content-addressed, so a
+      # re-pointed tag cannot pass the rev-parse check. Fail closed: the
+      # step exits non-zero when kcov is still missing at the end.
+      - name: Install kcov
+        env:
+          KCOV_REF: v44
+          KCOV_COMMIT: d58aaa2e4d1e7448a138fb86504f21001d9294f6
+        run: |
+          if ! command -v kcov >/dev/null 2>&1; then
+            sudo apt-get update
+            if ! sudo apt-get install -y kcov; then
+              echo "apt has no kcov on this target; falling back to the pinned source build"
+            fi
+          fi
+          if ! command -v kcov >/dev/null 2>&1; then
+            sudo apt-get install -y build-essential cmake binutils-dev libssl-dev \
+              libcurl4-openssl-dev libelf-dev libdw-dev libiberty-dev zlib1g-dev
+            git clone --branch "$KCOV_REF" --depth 1 https://github.com/SimonKagstrom/kcov "$RUNNER_TEMP/kcov"
+            actual="$(git -C "$RUNNER_TEMP/kcov" rev-parse HEAD)"
+            if [ "$actual" != "$KCOV_COMMIT" ]; then
+              echo "kcov $KCOV_REF resolved to $actual, expected $KCOV_COMMIT" >&2
+              exit 1
+            fi
+            cmake -S "$RUNNER_TEMP/kcov" -B "$RUNNER_TEMP/kcov/build"
+            cmake --build "$RUNNER_TEMP/kcov/build" --parallel "$(nproc)"
+            sudo cmake --install "$RUNNER_TEMP/kcov/build"
+          fi
+          if ! command -v kcov >/dev/null 2>&1; then
+            echo "kcov is still missing after apt and the pinned source build" >&2
+            exit 1
+          fi
+          kcov --version
+
+      # Same pin as CONTRIBUTING.md and the Makefile's BATS_VERSION.
+      - name: Install bats
+        run: |
+          git clone --branch v1.14.0 --depth 1 https://github.com/bats-core/bats-core.git "$RUNNER_TEMP/bats-core"
+          sudo "$RUNNER_TEMP/bats-core/install.sh" /usr/local
+
       - name: Python coverage (M3 baseline in COVERAGE.md)
         run: |
           python -m pytest --cov=git_auto_switch --cov-report=term-missing --cov-report=xml tests/
           python -m coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+
+      # One kcov process over the full serial suite (scripts/run-bats.sh is a
+      # parallel xargs runner, so one kcov cannot wrap it); --formatter tap
+      # pins the TAP stream the assertions parse. kcov traces bash by
+      # injecting BASH_ENV=bash-helper.sh, whose PS4 references ${BASH_SOURCE};
+      # under set -u in traced children that expansion is unbound, so exactly
+      # 3 tests fail as tracing artifacts (evidence 2026-12-18: local
+      # pinned-v44 full suite 358 ok / 3 not ok; exact target binary
+      # 43+dfsg-2 subset 82 ok / 3 not ok plus independent full-suite
+      # replication 358/3, 78.27%). Allowlist, pair-parsed (test name plus
+      # the immediately following '# (in test file <file>, line <N>)'
+      # diagnostic; test numbers never used as keys, name-only matching
+      # forbidden):
+      #   - test/apply.bats:617 — apply <id> with a stale managed block
+      #     survives set -u with GAS_REMOVED_* unset (U1)
+      #   - test/apply.bats:657 — remove_managed_* initialize their
+      #     collectors with the set -u :- guard (U1, Bash 3.2 safe)
+      #   - test/remotes.bats:387 — find_git_repos tolerates an unreadable
+      #     subdirectory under errexit (F-BUG-007, issue #103)
+      # Fail closed: any other failure, a missing or shifted diagnostic, a
+      # result-count mismatch vs the TAP plan (mid-suite abort), the bats
+      # 'Executed … instead of expected' warning, or total_lines=0 exits 1.
+      # kcov's exit status is informational only: bats exits 1 whenever the
+      # allowlisted artifacts fire, so rc cannot discriminate — the TAP
+      # assertions are the discriminators. The percentage is read from
+      # coverage.json (console output carries none) into the step summary.
+      - name: Bash coverage (kcov)
+        env:
+          KCOV_OUT: coverage/kcov
+        run: |
+          mkdir -p "$KCOV_OUT"
+          log="$RUNNER_TEMP/kcov-bats.log"
+          allowlist="$RUNNER_TEMP/kcov-allowlist.txt"
+          printf '%s\n' \
+            'test/apply.bats:617|apply <id> with a stale managed block survives set -u with GAS_REMOVED_* unset (U1)' \
+            'test/apply.bats:657|remove_managed_* initialize their collectors with the set -u :- guard (U1, Bash 3.2 safe)' \
+            'test/remotes.bats:387|find_git_repos tolerates an unreadable subdirectory under errexit (F-BUG-007, issue #103)' \
+            > "$allowlist"
+          if kcov --include-path=lib,git-auto-switch "$KCOV_OUT" bats --formatter tap test/ > "$log" 2>&1; then
+            status=0
+          else
+            status=$?
+          fi
+          cat "$log"
+          echo "kcov exit status: $status (informational; bats exits 1 whenever the allowlisted artifacts fire, so the TAP assertions below are the gate)"
+          if ! allowed=$(awk -v allowfile="$allowlist" '
+            BEGIN { while ((getline line < allowfile) > 0) allow[line] = 1 }
+            /^(not )?ok [0-9]+/ { results++ }
+            /^1\.\.[0-9]+/ { plan = $0; sub(/^1\.\./, "", plan); n = plan + 0 }
+            /^# bats warning: Executed/ { warn++ }
+            /^not ok / {
+              if (pending != "") { print "missing diagnostic line after: " pending > "/dev/stderr"; bad++ }
+              pending = $0
+              sub(/^not ok [0-9]+ /, "", pending)
+              next
+            }
+            pending != "" {
+              if ($0 ~ /^# \(in test file .*, line [0-9]+\)$/) {
+                loc = $0
+                sub(/^# \(in test file /, "", loc)
+                sub(/, line /, ":", loc)
+                sub(/\)$/, "", loc)
+                if ((loc "|" pending) in allow) { allowed++ }
+                else { print "non-allowlisted failure: " pending " @ " loc > "/dev/stderr"; bad++ }
+              } else {
+                print "missing or malformed diagnostic line after: " pending > "/dev/stderr"
+                bad++
+              }
+              pending = ""
+              next
+            }
+            END {
+              if (pending != "") { print "missing diagnostic line after: " pending > "/dev/stderr"; bad++ }
+              if (n == 0) { print "no bats TAP plan line (1..N) in the kcov run output" > "/dev/stderr"; exit 1 }
+              if (warn > 0) { print "bats warning line present (executed count differs from expected)" > "/dev/stderr"; exit 1 }
+              if (results != n) { printf "TAP result count %d != plan %d (truncated or aborted suite)\n", results, n > "/dev/stderr"; exit 1 }
+              if (bad > 0) { printf "%d non-allowlisted failure(s)\n", bad > "/dev/stderr"; exit 1 }
+              printf "%d\n", allowed
+            }' "$log"); then
+            echo "TAP assertions failed (messages above)" >&2
+            exit 1
+          fi
+          json=""
+          if [ -d "$KCOV_OUT" ]; then
+            json="$(find "$KCOV_OUT" -name coverage.json -not -path '*/kcov-merged/*' -print -quit)"
+          fi
+          if [ -z "$json" ]; then
+            echo "kcov produced no coverage.json under $KCOV_OUT" >&2
+            exit 1
+          fi
+          read -r percent covered total <<< "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["percent_covered"], d["covered_lines"], d["total_lines"])' "$json")"
+          case $total in
+            ''|*[!0-9]*) echo "could not read total_lines from $json" >&2; exit 1 ;;
+          esac
+          if [ "$total" -eq 0 ]; then
+            echo "coverage.json reports total_lines=0 — no coverage data collected; refusing to publish" >&2
+            exit 1
+          fi
+          {
+            echo "### Bash coverage (kcov)"
+            echo ""
+            echo "- **${percent}%** bash line coverage (${covered}/${total} lines, scope: lib/, git-auto-switch)"
+            echo "- Allowlisted kcov PS4/BASH_SOURCE tracing artifacts under set -u (${allowed}/3 observed):"
+            sed 's/|/ — /' "$allowlist" | sed 's/^/  - /'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload coverage report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-xml
           path: coverage.xml
+
+      - name: Upload bash coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-kcov
+          path: coverage/kcov
 
   # CI only: the gitleaks hook sees staged changes, so it finds nothing when
   # the guard re-runs it. This job scans every commit.
