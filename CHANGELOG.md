@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an unreadable directory: the repository scan tolerates `find` errors,
   reports them on stderr instead of discarding them, and never caches a
   partial repository list (#103)
+- AGENTS.md and AGENT_ENVIRONMENT.md stated a stale bats baseline count
+  (282/282 at baseline) that drifts stale with every test-adding PR; the
+  count is omitted so the contributor documentation cannot go stale again
+  (#145)
 
 ## [0.3.0] - 2026-09-16
 
