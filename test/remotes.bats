@@ -360,6 +360,78 @@ EOF
   [ -f "$cache_dir/notes.txt" ]
 }
 
+# --- F-BUG-007 (issue #103): degraded workspace scans ---
+
+@test "find_git_repos tolerates an unreadable subdirectory under errexit (F-BUG-007, issue #103)" {
+  [ "$(id -u)" -ne 0 ] || skip "chmod 000 cannot block reads when running as root"
+
+  local ws="$HOME/workspace/personal"
+  setup_git_repo_with_remote "$ws/repo1" "git@github.com:user/repo1.git"
+  mkdir -p "$ws/nested/locked"
+  chmod 000 "$ws/nested/locked"
+  cd "$HOME"
+
+  # Direct call in a nested shell carrying the entry scripts' set -euo
+  # pipefail (gas:9) — the context where an unguarded failed assignment
+  # aborts the run mid-apply. run captures the status either way.
+  run bash -c '
+    set -euo pipefail
+    source "$1/lib/core/constants.sh"
+    source "$1/lib/core/logger.sh"
+    source "$1/lib/core/utils.sh"
+    source "$1/lib/applicators/remotes.sh"
+    find_git_repos "$2"
+  ' _ "$PROJECT_ROOT" "$ws"
+  chmod 755 "$ws/nested/locked" # restore so teardown can remove the fixture
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"$ws/repo1"* ]]
+  [[ "$output" == *"Permission denied"* ]]
+}
+
+@test "find_git_repos does not cache a degraded walk (F-BUG-007, issue #103)" {
+  [ "$(id -u)" -ne 0 ] || skip "chmod 000 cannot block reads when running as root"
+  create_test_state
+  save_state
+  setup_find_stub
+
+  local ws="$HOME/workspace/personal"
+  setup_git_repo_with_remote "$ws/repo1" "git@github.com:user/repo1.git"
+  mkdir -p "$ws/locked"
+  chmod 000 "$ws/locked"
+  cd "$HOME"
+
+  # A partial list must never be served from the scan cache: both calls
+  # re-walk, and each still lists the readable repository.
+  local first second
+  first=$(PATH="$STUB_BIN:$PATH" find_git_repos "$ws" 2>/dev/null)
+  second=$(PATH="$STUB_BIN:$PATH" find_git_repos "$ws" 2>/dev/null)
+  chmod 755 "$ws/locked" # restore so teardown can remove the fixture
+
+  [ "$(find_call_count)" -eq 2 ]
+  [[ "$first" == *"$ws/repo1"* ]]
+  [[ "$second" == *"$ws/repo1"* ]]
+}
+
+@test "rewrite_workspace_remotes surfaces a degraded scan without aborting (F-BUG-007, issue #103)" {
+  [ "$(id -u)" -ne 0 ] || skip "chmod 000 cannot block reads when running as root"
+  create_test_state
+  save_state
+
+  local ws="$HOME/workspace/personal"
+  setup_git_repo_with_remote "$ws/repo1" "git@github.com:user/repo1.git"
+  mkdir -p "$ws/locked"
+  chmod 000 "$ws/locked"
+  cd "$HOME"
+
+  run rewrite_workspace_remotes "$ws" "gh-personal"
+  chmod 755 "$ws/locked" # restore so teardown can remove the fixture
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Permission denied"* ]]
+  [ "$(git -C "$ws/repo1" remote get-url origin)" = "git@gh-personal:user/repo1.git" ]
+}
+
 # --- Issue #71: stale alias detection ---
 
 @test "rewrite_repo_remotes rewrites stale bare-alias remote to current alias (issue #71)" {
