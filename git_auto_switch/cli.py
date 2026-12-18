@@ -2,9 +2,10 @@
 """Entry point for git-auto-switch CLI.
 
 Thin wrapper: all OS detection, package-manager detection, dependency
-install flows, and banners live in ``lib/bootstrap.sh`` — the single
-implementation shared with the npm launcher and install-curl.sh
-(F-CLEAN-002). This module only locates the bash CLI and delegates.
+install flows, and banners live in the ``lib/bootstrap*.sh`` module family,
+sourced by ``lib/bootstrap.sh`` — shared with the npm launcher and
+install-curl.sh (F-CLEAN-002). This module only locates the bash CLI and
+delegates.
 """
 
 import re
