@@ -1,0 +1,2 @@
+# False positive (issue #110 review fix, PR #173): test/prompt_account.bats:231 is a comment about the GAS_NO_PROMPT flag global, not a credential. gitleaks generic-api-key matched the token shape; the comment is reworded in the fix commit. Fingerprint of the historical finding in commit 9f6bb07:
+9f6bb0786c992c9b1443df39b5d70cc567f5cef8:test/prompt_account.bats:generic-api-key:231

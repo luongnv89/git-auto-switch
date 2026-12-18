@@ -228,7 +228,7 @@ EOF
   local account
   account=$(get_account_by_index 0)
 
-  # Key does not exist, GAS_NO_PROMPT=true (issue #110 named global), stdin is not a TTY in bats
+  # Key does not exist - the GAS_NO_PROMPT global is set (issue #110 named global), stdin is not a TTY in bats
   GAS_NO_PROMPT=true run ensure_ssh_key "$account"
   [ "$status" -ne 0 ]
   [[ "$output" == *"not found"* || "$output" == *"non-interactive"* ]]
