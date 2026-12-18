@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The four command functions no longer mix flag parsing, step orchestration
+  and summary output inline: the shared `parse_flags` / `run_steps` /
+  `print_summary` helpers live in `lib/commands/common.sh` (each command
+  file self-sources it, resolving the repo root from `BASH_SOURCE`), and
+  `cmd_audit` / `cmd_validate` / `cmd_apply` / `cmd_init` shrink from
+  204 / 169 / 145 / 119 lines to 74 / 52 / 67 / 78 with no behavior
+  change (#112)
 - `gas apply` flags are now named globals (`GAS_NO_PROMPT`,
   `GAS_NO_PASSPHRASE`, `GAS_DRY_RUN`) declared with set -u safe defaults in
   `lib/core/constants.sh` and set once in `cmd_apply`; the applicators read
