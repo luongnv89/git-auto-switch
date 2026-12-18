@@ -745,6 +745,128 @@ set_origin_url_checked() {
   return 0
 }
 
+# Classify an origin URL for rewrite_repo_remotes (F-CLEAN-001: the URL-shape
+# knowledge lives here once, not in five branches).
+# Sets GAS_CLASSIFY_KIND to one of:
+#   "rewrite"    — GAS_CLASSIFY_NEW_URL holds the target URL and
+#                  GAS_CLASSIFY_DRY_VERB / GAS_CLASSIFY_OK_VERB the per-shape
+#                  log verbs. GAS_CLASSIFY_DRY_RESULT is the result a dry-run
+#                  reports: "rewritten" for the git@github.com shape only
+#                  (issue #74 tests pin that quirk), "" for the other shapes.
+#   "skip_host"  — a non-GitHub host: GAS_CLASSIFY_HOST holds the host and
+#                  GAS_CLASSIFY_LOG_HOST is "true" when the dotless-host line
+#                  is logged (dotted real hostnames stay silent).
+#   "skip_other" — any other URL format.
+# $2 is the target ssh alias. Result globals follow the file's GAS_* convention.
+classify_remote_url() {
+  local origin_url="$1"
+  local ssh_alias="$2"
+
+  GAS_CLASSIFY_KIND="skip_other"
+  GAS_CLASSIFY_NEW_URL=""
+  GAS_CLASSIFY_DRY_VERB=""
+  GAS_CLASSIFY_OK_VERB=""
+  GAS_CLASSIFY_DRY_RESULT=""
+  GAS_CLASSIFY_HOST=""
+  GAS_CLASSIFY_LOG_HOST="false"
+
+  # Only rewrite github.com URLs
+  if [[ "$origin_url" == git@github.com:* ]]; then
+    GAS_CLASSIFY_KIND="rewrite"
+    GAS_CLASSIFY_NEW_URL="${origin_url/github.com/$ssh_alias}"
+    GAS_CLASSIFY_DRY_VERB="Would rewrite remote"
+    GAS_CLASSIFY_OK_VERB="Rewrote remote"
+    GAS_CLASSIFY_DRY_RESULT="rewritten"
+  elif [[ "$origin_url" == https://github.com/* ]]; then
+    # Convert HTTPS to SSH (issue #74: same exclusion rules apply)
+    GAS_CLASSIFY_KIND="rewrite"
+    GAS_CLASSIFY_NEW_URL="git@$ssh_alias:${origin_url#https://github.com/}"
+    GAS_CLASSIFY_DRY_VERB="Would convert HTTPS to SSH"
+    GAS_CLASSIFY_OK_VERB="Converted HTTPS to SSH"
+  elif [[ "$origin_url" == ssh://git@github.com/* ]]; then
+    # Convert explicit ssh:// URLs to the same scp-style alias form
+    GAS_CLASSIFY_KIND="rewrite"
+    GAS_CLASSIFY_NEW_URL="git@$ssh_alias:${origin_url#ssh://git@github.com/}"
+    GAS_CLASSIFY_DRY_VERB="Would convert ssh:// remote"
+    GAS_CLASSIFY_OK_VERB="Converted ssh:// remote"
+  elif [[ "$origin_url" =~ ^git@([a-zA-Z0-9._-]+):(.*)$ ]]; then
+    # Issue #71: scp-style remote pointing at a non-github.com host.
+    # If the host contains a dot it's a real hostname (gitlab.com, etc.) —
+    # never touch those. If it's a bare alias (no dot), only rewrite it when
+    # it is a known gas alias or ~/.ssh/config maps it to github.com;
+    # any other dotless host may be a non-GitHub host and is left unchanged
+    # (issue #71 criterion 4).
+    local remote_host="${BASH_REMATCH[1]}"
+    local remote_path="${BASH_REMATCH[2]}"
+    if [[ "$remote_host" != *.* ]] && host_is_github_alias "$remote_host"; then
+      # GitHub alias — rewrite to the current workspace alias.
+      GAS_CLASSIFY_KIND="rewrite"
+      GAS_CLASSIFY_NEW_URL="git@$ssh_alias:$remote_path"
+      GAS_CLASSIFY_DRY_VERB="Would rewrite stale alias remote"
+      GAS_CLASSIFY_OK_VERB="Rewrote stale alias remote"
+    else
+      # Real hostname (has a dot) or a non-GitHub dotless host — never change
+      GAS_CLASSIFY_KIND="skip_host"
+      GAS_CLASSIFY_HOST="$remote_host"
+      if [[ "$remote_host" != *.* ]]; then
+        GAS_CLASSIFY_LOG_HOST="true"
+      fi
+    fi
+  elif [[ "$origin_url" =~ ^ssh://git@([a-zA-Z0-9._-]+)/(.*)$ ]]; then
+    # Issue #71: ssh:// remote with a non-github.com host — same rule as the
+    # scp-style branch: only GitHub-mapped bare aliases are rewritten.
+    local remote_host="${BASH_REMATCH[1]}"
+    local remote_path="${BASH_REMATCH[2]}"
+    if [[ "$remote_host" != *.* ]] && host_is_github_alias "$remote_host"; then
+      GAS_CLASSIFY_KIND="rewrite"
+      GAS_CLASSIFY_NEW_URL="git@$ssh_alias:$remote_path"
+      GAS_CLASSIFY_DRY_VERB="Would rewrite stale ssh:// alias remote"
+      GAS_CLASSIFY_OK_VERB="Rewrote stale ssh:// alias remote"
+    else
+      GAS_CLASSIFY_KIND="skip_host"
+      GAS_CLASSIFY_HOST="$remote_host"
+      if [[ "$remote_host" != *.* ]]; then
+        GAS_CLASSIFY_LOG_HOST="true"
+      fi
+    fi
+  fi
+}
+
+# Apply one classified rewrite: the dry-run / probe / log sequence every
+# rewrite shape shares, exists once here (F-CLEAN-001).
+# Reads the classifier's GAS_CLASSIFY_* globals.
+# $1 repo_path, $2 ssh_alias, $3 dry_run, $4 origin_url.
+# Sets GAS_REWRITE_RESULT exactly as the per-branch code did: a dry-run reports
+# GAS_CLASSIFY_DRY_RESULT when non-empty (else stays "unchanged"), a successful
+# probe reports "rewritten", a refused probe leaves whatever
+# set_origin_url_checked set ("broken" on probe outcome 1).
+apply_remote_rewrite() {
+  local repo_path="$1"
+  local ssh_alias="$2"
+  local dry_run="$3"
+  local origin_url="$4"
+  local new_url="$GAS_CLASSIFY_NEW_URL"
+
+  if [[ "$dry_run" == "dry-run" ]]; then
+    log_info "[dry-run] $GAS_CLASSIFY_DRY_VERB in $repo_path (access not probed in dry-run)"
+    log_info "  Old: $origin_url"
+    log_info "  New: $new_url"
+    if [[ -n "$GAS_CLASSIFY_DRY_RESULT" ]]; then
+      GAS_REWRITE_RESULT="$GAS_CLASSIFY_DRY_RESULT"
+    fi
+    return 0
+  fi
+  if set_origin_url_checked "$new_url" "$ssh_alias"; then
+    log_info "$GAS_CLASSIFY_OK_VERB in $repo_path"
+    log_info "  Old: $origin_url"
+    log_info "  New: $new_url"
+    GAS_REWRITE_RESULT="rewritten"
+  else
+    log_warn "Account '$ssh_alias' has no access to $new_url — remote in $repo_path left unchanged"
+  fi
+  return 0
+}
+
 # Rewrite remotes for a single repository
 # Sets GAS_REWRITE_RESULT to one of: "rewritten", "skipped", "broken", "unchanged"
 # Returns 0 on success (including skips), 1 on error (e.g. cannot cd).
@@ -784,130 +906,24 @@ rewrite_repo_remotes() {
     return 0
   fi
 
-  # Only rewrite github.com URLs
-  if [[ "$origin_url" == git@github.com:* ]]; then
-    local new_url="${origin_url/github.com/$ssh_alias}"
-    if [[ "$dry_run" == "dry-run" ]]; then
-      log_info "[dry-run] Would rewrite remote in $repo_path (access not probed in dry-run)"
-      log_info "  Old: $origin_url"
-      log_info "  New: $new_url"
-    elif set_origin_url_checked "$new_url" "$ssh_alias"; then
-      log_info "Rewrote remote in $repo_path"
-      log_info "  Old: $origin_url"
-      log_info "  New: $new_url"
-      GAS_REWRITE_RESULT="rewritten"
-    else
-      log_warn "Account '$ssh_alias' has no access to $new_url — remote in $repo_path left unchanged"
-      cd "$current_dir" || return 0
-      return 0
-    fi
-    GAS_REWRITE_RESULT="rewritten"
-  elif [[ "$origin_url" == https://github.com/* ]]; then
-    # Convert HTTPS to SSH (issue #74: same exclusion rules apply)
-    local repo_part="${origin_url#https://github.com/}"
-    local new_url="git@$ssh_alias:$repo_part"
-    if [[ "$dry_run" == "dry-run" ]]; then
-      log_info "[dry-run] Would convert HTTPS to SSH in $repo_path (access not probed in dry-run)"
-      log_info "  Old: $origin_url"
-      log_info "  New: $new_url"
-    elif set_origin_url_checked "$new_url" "$ssh_alias"; then
-      log_info "Converted HTTPS to SSH in $repo_path"
-      log_info "  Old: $origin_url"
-      log_info "  New: $new_url"
-      GAS_REWRITE_RESULT="rewritten"
-    else
-      log_warn "Account '$ssh_alias' has no access to $new_url — remote in $repo_path left unchanged"
-      cd "$current_dir" || return 0
-      return 0
-    fi
-  elif [[ "$origin_url" == ssh://git@github.com/* ]]; then
-    # Convert explicit ssh:// URLs to the same scp-style alias form
-    local repo_part="${origin_url#ssh://git@github.com/}"
-    local new_url="git@$ssh_alias:$repo_part"
-    if [[ "$dry_run" == "dry-run" ]]; then
-      log_info "[dry-run] Would convert ssh:// remote in $repo_path (access not probed in dry-run)"
-      log_info "  Old: $origin_url"
-      log_info "  New: $new_url"
-    elif set_origin_url_checked "$new_url" "$ssh_alias"; then
-      log_info "Converted ssh:// remote in $repo_path"
-      log_info "  Old: $origin_url"
-      log_info "  New: $new_url"
-      GAS_REWRITE_RESULT="rewritten"
-    else
-      log_warn "Account '$ssh_alias' has no access to $new_url — remote in $repo_path left unchanged"
-      cd "$current_dir" || return 0
-      return 0
-    fi
-  elif [[ "$origin_url" =~ ^git@([a-zA-Z0-9._-]+):(.*)$ ]]; then
-    # Issue #71: scp-style remote pointing at a non-github.com host.
-    # If the host contains a dot it's a real hostname (gitlab.com, etc.) —
-    # never touch those. If it's a bare alias (no dot), only rewrite it when
-    # it is a known gas alias or ~/.ssh/config maps it to github.com;
-    # any other dotless host may be a non-GitHub host and is left unchanged
-    # (issue #71 criterion 4).
-    local remote_host="${BASH_REMATCH[1]}"
-    local remote_path="${BASH_REMATCH[2]}"
-    if [[ "$remote_host" != *.* ]] && host_is_github_alias "$remote_host"; then
-      # GitHub alias — rewrite to the current workspace alias.
-      local new_url="git@$ssh_alias:$remote_path"
-      if [[ "$dry_run" == "dry-run" ]]; then
-        log_info "[dry-run] Would rewrite stale alias remote in $repo_path (access not probed in dry-run)"
-        log_info "  Old: $origin_url"
-        log_info "  New: $new_url"
-      elif set_origin_url_checked "$new_url" "$ssh_alias"; then
-        log_info "Rewrote stale alias remote in $repo_path"
-        log_info "  Old: $origin_url"
-        log_info "  New: $new_url"
-        GAS_REWRITE_RESULT="rewritten"
-      else
-        log_warn "Account '$ssh_alias' has no access to $new_url — remote in $repo_path left unchanged"
-        cd "$current_dir" || return 0
-        return 0
-      fi
-    else
+  classify_remote_url "$origin_url" "$ssh_alias"
+
+  case "$GAS_CLASSIFY_KIND" in
+    rewrite)
+      apply_remote_rewrite "$repo_path" "$ssh_alias" "$dry_run" "$origin_url"
+      ;;
+    skip_host)
       # Real hostname (has a dot) or a non-GitHub dotless host — never change
-      if [[ "$remote_host" != *.* ]]; then
-        log_info "Leaving non-GitHub host '$remote_host' unchanged in $repo_path"
+      if [[ "$GAS_CLASSIFY_LOG_HOST" == "true" ]]; then
+        log_info "Leaving non-GitHub host '$GAS_CLASSIFY_HOST' unchanged in $repo_path"
       fi
       GAS_REWRITE_RESULT="skipped"
-      cd "$current_dir" || return 0
-      return 0
-    fi
-  elif [[ "$origin_url" =~ ^ssh://git@([a-zA-Z0-9._-]+)/(.*)$ ]]; then
-    # Issue #71: ssh:// remote with a non-github.com host — same rule as the
-    # scp-style branch: only GitHub-mapped bare aliases are rewritten.
-    local remote_host="${BASH_REMATCH[1]}"
-    local remote_path="${BASH_REMATCH[2]}"
-    if [[ "$remote_host" != *.* ]] && host_is_github_alias "$remote_host"; then
-      local new_url="git@$ssh_alias:$remote_path"
-      if [[ "$dry_run" == "dry-run" ]]; then
-        log_info "[dry-run] Would rewrite stale ssh:// alias remote in $repo_path (access not probed in dry-run)"
-        log_info "  Old: $origin_url"
-        log_info "  New: $new_url"
-      elif set_origin_url_checked "$new_url" "$ssh_alias"; then
-        log_info "Rewrote stale ssh:// alias remote in $repo_path"
-        log_info "  Old: $origin_url"
-        log_info "  New: $new_url"
-        GAS_REWRITE_RESULT="rewritten"
-      else
-        log_warn "Account '$ssh_alias' has no access to $new_url — remote in $repo_path left unchanged"
-        cd "$current_dir" || return 0
-        return 0
-      fi
-    else
-      if [[ "$remote_host" != *.* ]]; then
-        log_info "Leaving non-GitHub host '$remote_host' unchanged in $repo_path"
-      fi
+      ;;
+    *)
+      # Some other URL format — skip
       GAS_REWRITE_RESULT="skipped"
-      cd "$current_dir" || return 0
-      return 0
-    fi
-  else
-    # Some other URL format — skip
-    GAS_REWRITE_RESULT="skipped"
-    cd "$current_dir" || return 0
-    return 0
-  fi
+      ;;
+  esac
 
   cd "$current_dir" || return 0
   return 0
