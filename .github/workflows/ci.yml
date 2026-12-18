@@ -156,6 +156,41 @@ jobs:
         # Same pytest pin as the pytest hook in .pre-commit-config.yaml.
         run: pip install pytest==9.2.0 pytest-cov==7.1.0
 
+      # kcov is not preinstalled on the runner. Try the OS package first;
+      # when the target's apt carries no kcov, fall back to a source build
+      # pinned to the recorded v44 commit — content-addressed, so a
+      # re-pointed tag cannot pass the rev-parse check. Fail closed: the
+      # step exits non-zero when kcov is still missing at the end.
+      - name: Install kcov
+        env:
+          KCOV_REF: v44
+          KCOV_COMMIT: d58aaa2e4d1e7448a138fb86504f21001d9294f6
+        run: |
+          if ! command -v kcov >/dev/null 2>&1; then
+            sudo apt-get update
+            if ! sudo apt-get install -y kcov; then
+              echo "apt has no kcov on this target; falling back to the pinned source build"
+            fi
+          fi
+          if ! command -v kcov >/dev/null 2>&1; then
+            sudo apt-get install -y build-essential cmake binutils-dev libssl-dev \
+              libcurl4-openssl-dev libelf-dev libdw-dev libiberty-dev zlib1g-dev
+            git clone --branch "$KCOV_REF" --depth 1 https://github.com/SimonKagstrom/kcov "$RUNNER_TEMP/kcov"
+            actual="$(git -C "$RUNNER_TEMP/kcov" rev-parse HEAD)"
+            if [ "$actual" != "$KCOV_COMMIT" ]; then
+              echo "kcov $KCOV_REF resolved to $actual, expected $KCOV_COMMIT" >&2
+              exit 1
+            fi
+            cmake -S "$RUNNER_TEMP/kcov" -B "$RUNNER_TEMP/kcov/build"
+            cmake --build "$RUNNER_TEMP/kcov/build" --parallel "$(nproc)"
+            sudo cmake --install "$RUNNER_TEMP/kcov/build"
+          fi
+          if ! command -v kcov >/dev/null 2>&1; then
+            echo "kcov is still missing after apt and the pinned source build" >&2
+            exit 1
+          fi
+          kcov --version
+
       - name: Python coverage (M3 baseline in COVERAGE.md)
         run: |
           python -m pytest --cov=git_auto_switch --cov-report=term-missing --cov-report=xml tests/
