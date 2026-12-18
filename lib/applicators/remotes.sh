@@ -136,14 +136,39 @@ find_git_repos() {
   fi
 
   local repos
+  local find_rc=0
+  local find_stderr
+  find_stderr=$(mktemp "${TMPDIR:-/tmp}/gas-find-stderr.XXXXXX") || return 0
+
   # Find .git directories, limit depth for performance. -prune keeps the walk
   # from descending into a matched .git (objects/refs/hooks), and ${git_dir%/*}
   # drops the per-repo dirname fork (F-PERF-002, issue #119).
-  repos=$(find "$expanded_dir" -maxdepth 5 -type d -name ".git" -prune 2>/dev/null | while read -r git_dir; do
+  #
+  # F-BUG-007 (issue #103): an unreadable subdirectory makes find exit 1 after
+  # printing "Permission denied" to stderr. Capture that stderr in a temp file
+  # instead of destroying it with 2>/dev/null, and guard the assignment with
+  # || find_rc=$? so no errexit context (set -e, inherit_errexit, POSIX mode)
+  # aborts the caller mid-run. A degraded walk still lists the readable
+  # repositories and reports the diagnostic, and is never written to the scan
+  # cache, so a partial list cannot poison later runs.
+  repos=$(find "$expanded_dir" -maxdepth 5 -type d -name ".git" -prune 2>"$find_stderr" | while read -r git_dir; do
     printf '%s\n' "${git_dir%/*}"
-  done)
+  done) || find_rc=$?
 
-  if [[ -n "$cache_file" ]]; then
+  # find reports every unreadable directory on stderr, so a walk that wrote
+  # anything there degraded — whether or not the caller's shell propagates
+  # find's exit code through the pipe (pipefail). Never cache a degraded list.
+  local degraded=0
+  if (( find_rc != 0 )) || [[ -s "$find_stderr" ]]; then
+    degraded=1
+    log_warn "find_git_repos: scan of '$expanded_dir' was incomplete; repositories under unreadable directories were skipped and the result was not cached"
+  fi
+  if [[ -s "$find_stderr" ]]; then
+    cat "$find_stderr" >&2
+  fi
+  rm -f "$find_stderr"
+
+  if [[ -n "$cache_file" ]] && (( degraded == 0 )); then
     repo_scan_cache_write "$cache_file" "$expanded_dir" "$repos"
   fi
 
