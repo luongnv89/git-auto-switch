@@ -115,7 +115,10 @@ find_call_count() {
 }
 
 # Instrument jq(1) via a PATH stub that logs every invocation and marks the
-# shared account projection before delegating to the real binary.
+# shared account projection before delegating to the real binary. The log path
+# is baked into the stub at creation time (unescaped in the heredoc, the same
+# pattern as setup_find_stub), so the stub logs even when the caller never
+# exports JQ_CALLS_LOG or passes it through env (issue #150).
 setup_jq_stub() {
   STUB_BIN="$TEST_TEMP_DIR/stubbin"
   JQ_CALLS_LOG="$TEST_TEMP_DIR/jq-calls.log"
@@ -135,7 +138,7 @@ setup_jq_stub() {
     esac
   done
   printf '\n'
-} >> "\$JQ_CALLS_LOG"
+} >> "$JQ_CALLS_LOG"
 exec "$real_jq" "\$@"
 EOF
   chmod +x "$STUB_BIN/jq"

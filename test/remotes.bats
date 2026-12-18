@@ -1018,9 +1018,9 @@ fatal: Could not read from remote repository." \
   create_test_state
   save_state
   setup_jq_stub
-  # The jq stub reads JQ_CALLS_LOG from its environment (same convention as
-  # current.bats/list.bats, which pass it through `env`); export it so the
-  # directly-called functions' stub invocations are logged too.
+  # The jq stub logs to the path baked into it at creation time (issue #150),
+  # so directly-called functions are logged without this export; it stays only
+  # for parity with the current.bats/list.bats env convention.
   export JQ_CALLS_LOG
 
   # Stale-alias remotes force a host_is_github_alias lookup per repo; the

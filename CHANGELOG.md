@@ -87,6 +87,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#149)
 
 ### Fixed
+- The bats jq-call stub in `test/test_helper.bash` now bakes its log path in
+  at creation time instead of expanding `JQ_CALLS_LOG` from its own
+  environment, so a test that calls a sourced function directly (PATH prefix
+  only, no env pass-through) records every jq invocation in
+  `jq_call_count()` / `jq_projection_count()` instead of silently counting
+  zero and passing vacuously (#150)
 - `host_is_github_alias` no longer treats an unmapped dotless host as a stale
   gas alias: an internal remote like `git@git:org/repo` (resolved via internal
   DNS/search domains) is left unchanged by `gas apply` and the workspace remote
