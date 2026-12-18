@@ -209,10 +209,16 @@ setup_test_repo() {
 
 @test "apply <id> switches an already-aliased remote to a different alias" {
   init_state
-  add_account "personal" "Personal" "gh-personal" "$HOME/.ssh/id_personal" \
-    '["'"$HOME"'/workspace/personal"]' "John Doe" "john@personal.com"
-  add_account "work" "Work" "gh-work" "$HOME/.ssh/id_work" \
-    '["'"$HOME"'/workspace/work"]' "John Work" "john@work.com"
+  add_account "$(account_json \
+    --arg id "personal" --arg name "Personal" --arg ssh_alias "gh-personal" \
+    --arg ssh_key_path "$HOME/.ssh/id_personal" \
+    --argjson workspaces '["'"$HOME"'/workspace/personal"]' \
+    --arg git_name "John Doe" --arg git_email "john@personal.com")"
+  add_account "$(account_json \
+    --arg id "work" --arg name "Work" --arg ssh_alias "gh-work" \
+    --arg ssh_key_path "$HOME/.ssh/id_work" \
+    --argjson workspaces '["'"$HOME"'/workspace/work"]' \
+    --arg git_name "John Work" --arg git_email "john@work.com")"
   save_state
   setup_apply_command
 
@@ -386,10 +392,16 @@ EOF
 
 @test "apply <id> normalizes an ssh:// aliased remote to the target alias" {
   init_state
-  add_account "personal" "Personal" "gh-personal" "$HOME/.ssh/id_personal" \
-    '["'"$HOME"'/workspace/personal"]' "John Doe" "john@personal.com"
-  add_account "work" "Work" "gh-work" "$HOME/.ssh/id_work" \
-    '["'"$HOME"'/workspace/work"]' "John Work" "john@work.com"
+  add_account "$(account_json \
+    --arg id "personal" --arg name "Personal" --arg ssh_alias "gh-personal" \
+    --arg ssh_key_path "$HOME/.ssh/id_personal" \
+    --argjson workspaces '["'"$HOME"'/workspace/personal"]' \
+    --arg git_name "John Doe" --arg git_email "john@personal.com")"
+  add_account "$(account_json \
+    --arg id "work" --arg name "Work" --arg ssh_alias "gh-work" \
+    --arg ssh_key_path "$HOME/.ssh/id_work" \
+    --argjson workspaces '["'"$HOME"'/workspace/work"]' \
+    --arg git_name "John Work" --arg git_email "john@work.com")"
   save_state
   setup_apply_command
 

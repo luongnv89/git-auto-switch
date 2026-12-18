@@ -63,18 +63,42 @@ validate_account_field() {
   esac
 }
 
-# Add account to state
-# workspaces_json should be a JSON array string like '["~/work", "~/projects"]'
+# Add account to state from a single account JSON object (issue #109).
+# Fields are decoded BY NAME through the same lossless projection the read
+# path uses (parse_account_fields), so a caller can never silently misroute a
+# value by argument order; workspaces is extracted as JSON so its array type
+# and every entry reach the validator unchanged. Allowed input fields: id,
+# name, ssh_alias, ssh_key_path, workspaces, git_name, git_email — created_at
+# is generated here and never accepted from a caller.
 add_account() {
-  local id="$1"
-  local name="$2"
-  local ssh_alias="$3"
-  local ssh_key_path="$4"
-  local workspaces_json="$5"
-  local git_name="$6"
-  local git_email="$7"
+  local account_json="$1"
 
   require_jq
+
+  # Boundary check: one JSON object carrying only the writable fields.
+  # Anything else dies here with a clear message instead of surfacing as a
+  # raw jq error deeper in the decode or a silently dropped field.
+  echo "$account_json" | jq -e '
+    type == "object"
+    and ((keys - ["id", "name", "ssh_alias", "ssh_key_path", "workspaces", "git_name", "git_email"]) | length == 0)
+  ' >/dev/null 2>&1 \
+    || die "add_account expects one account object with only these fields: id, name, ssh_alias, ssh_key_path, workspaces, git_name, git_email"
+
+  # Decode the scalar fields by name — one jq projection, the same
+  # encode/decode the read path pins (F-PERF-004) — into locals. Like every
+  # read-path call, parse_account_fields populates the ACCT_* globals.
+  parse_account_fields "$account_json"
+  local id="$ACCT_ID"
+  local name="$ACCT_NAME"
+  local ssh_alias="$ACCT_SSH_ALIAS"
+  local ssh_key_path="$ACCT_SSH_KEY_PATH"
+  local git_name="$ACCT_GIT_NAME"
+  local git_email="$ACCT_GIT_EMAIL"
+
+  # workspaces stays JSON end to end: extracted from the object as-is, so a
+  # non-array value still reaches (and fails) the validator below.
+  local workspaces_json
+  workspaces_json=$(echo "$account_json" | jq -c '.workspaces')
 
   # Validate inputs (every emit-bound field routes through its validator)
   validate_new_account_inputs "$id" "$ssh_alias" "$git_email"
@@ -402,6 +426,19 @@ publish_account_info() {
   ACCOUNT_WORKSPACES_JSON=$(build_workspaces_json)
   ACCOUNT_GIT_NAME="$PROMPT_GIT_NAME"
   ACCOUNT_GIT_EMAIL="$PROMPT_GIT_EMAIL"
+
+  # Build the single account object once (issue #109): every add_account
+  # caller passes this one JSON object instead of seven positional
+  # parameters, so a value can never be misrouted by argument order.
+  ACCOUNT_JSON=$(jq -nc \
+    --arg id "$ACCOUNT_ID" \
+    --arg name "$ACCOUNT_NAME" \
+    --arg ssh_alias "$ACCOUNT_SSH_ALIAS" \
+    --arg ssh_key_path "$ACCOUNT_SSH_KEY_PATH" \
+    --argjson workspaces "$ACCOUNT_WORKSPACES_JSON" \
+    --arg git_name "$ACCOUNT_GIT_NAME" \
+    --arg git_email "$ACCOUNT_GIT_EMAIL" \
+    '{id: $id, name: $name, ssh_alias: $ssh_alias, ssh_key_path: $ssh_key_path, workspaces: $workspaces, git_name: $git_name, git_email: $git_email}')
 }
 
 # Fix menu: edit the account name

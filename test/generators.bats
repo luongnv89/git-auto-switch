@@ -37,8 +37,11 @@ load test_helper
 
 @test "generate_git_config_file quotes a spaced ssh key path" {
   init_state
-  add_account "personal" "Personal" "gh-personal" "$HOME/.ssh/my keys/id_rsa" \
-    '["'"$HOME"'/workspace/personal"]' "John Doe" "john@personal.com"
+  add_account "$(account_json \
+    --arg id "personal" --arg name "Personal" --arg ssh_alias "gh-personal" \
+    --arg ssh_key_path "$HOME/.ssh/my keys/id_rsa" \
+    --argjson workspaces '["'"$HOME"'/workspace/personal"]' \
+    --arg git_name "John Doe" --arg git_email "john@personal.com")"
 
   local account
   account=$(get_account "personal")
@@ -62,8 +65,11 @@ load test_helper
 
 @test "generate_git_config_file expands ~ in the ssh key path" {
   init_state
-  add_account "personal" "Personal" "gh-personal" "~/.ssh/id_rsa" \
-    '["'"$HOME"'/workspace/personal"]' "John Doe" "john@personal.com"
+  add_account "$(account_json \
+    --arg id "personal" --arg name "Personal" --arg ssh_alias "gh-personal" \
+    --arg ssh_key_path "~/.ssh/id_rsa" \
+    --argjson workspaces '["'"$HOME"'/workspace/personal"]' \
+    --arg git_name "John Doe" --arg git_email "john@personal.com")"
 
   local account
   account=$(get_account "personal")

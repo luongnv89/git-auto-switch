@@ -78,8 +78,11 @@ setup_current_command() {
 
 @test "current keeps full-CLI jq to one account projection per account (F-PERF-004)" {
   create_test_state
-  add_account "work" "Work" "gh-work" "$HOME/.ssh/id_work" \
-    '["'"$HOME"'/workspace/work"]' "John Work" "john@work.com"
+  add_account "$(account_json \
+    --arg id "work" --arg name "Work" --arg ssh_alias "gh-work" \
+    --arg ssh_key_path "$HOME/.ssh/id_work" \
+    --argjson workspaces '["'"$HOME"'/workspace/work"]' \
+    --arg git_name "John Work" --arg git_email "john@work.com")"
   save_state
   mkdir -p "$HOME/workspace/personal/project1"
   cd "$HOME/workspace/personal/project1"

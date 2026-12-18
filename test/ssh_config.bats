@@ -4,10 +4,16 @@ load test_helper
 
 @test "generate_ssh_config preserves newlines between entries" {
   init_state
-  add_account "a1" "Account 1" "gh-a1" "$HOME/.ssh/id_a1" \
-    '["'"$HOME"'/workspace/a"]' "User A" "a@example.com"
-  add_account "a2" "Account 2" "gh-a2" "$HOME/.ssh/id_a2" \
-    '["'"$HOME"'/workspace/b"]' "User B" "b@example.com"
+  add_account "$(account_json \
+    --arg id "a1" --arg name "Account 1" --arg ssh_alias "gh-a1" \
+    --arg ssh_key_path "$HOME/.ssh/id_a1" \
+    --argjson workspaces '["'"$HOME"'/workspace/a"]' \
+    --arg git_name "User A" --arg git_email "a@example.com")"
+  add_account "$(account_json \
+    --arg id "a2" --arg name "Account 2" --arg ssh_alias "gh-a2" \
+    --arg ssh_key_path "$HOME/.ssh/id_a2" \
+    --argjson workspaces '["'"$HOME"'/workspace/b"]' \
+    --arg git_name "User B" --arg git_email "b@example.com")"
 
   local ssh_config
   ssh_config=$(generate_ssh_config)
@@ -234,8 +240,11 @@ EOF
 
 @test "generate_ssh_config_entry quotes a spaced IdentityFile path as one token" {
   init_state
-  add_account "personal" "Personal" "gh-personal" "$HOME/.ssh/my keys/id_rsa" \
-    '["'"$HOME"'/workspace/personal"]' "John Doe" "john@personal.com"
+  add_account "$(account_json \
+    --arg id "personal" --arg name "Personal" --arg ssh_alias "gh-personal" \
+    --arg ssh_key_path "$HOME/.ssh/my keys/id_rsa" \
+    --argjson workspaces '["'"$HOME"'/workspace/personal"]' \
+    --arg git_name "John Doe" --arg git_email "john@personal.com")"
   local account
   account=$(get_account "personal")
 
