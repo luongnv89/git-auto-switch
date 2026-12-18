@@ -76,8 +76,9 @@ remove_managed_git_includes() {
       GAS_REMOVED_GIT_WORKSPACES+="$unknown_ws"
     fi
 
-    # Create backup first
-    cp "$GIT_CONFIG" "$GIT_CONFIG.bak"
+    # Pre-remove backup via create_backup (issue #105): owner-only 0600 under
+    # BACKUP_DIR and rotated by prune_backups, not a raw world-readable .bak.
+    create_backup "$GIT_CONFIG" "gitconfig"
 
     # Remove the managed block
     if [[ "$(uname)" == "Darwin" ]]; then

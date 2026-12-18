@@ -316,8 +316,9 @@ remove_managed_ssh_config() {
       GAS_REMOVED_SSH_ALIASES+="$unknown_aliases"
     fi
 
-    # Create backup first
-    cp "$SSH_CONFIG" "$SSH_CONFIG.bak"
+    # Pre-remove backup via create_backup (issue #105): owner-only 0600 under
+    # BACKUP_DIR and rotated by prune_backups, not a raw world-readable .bak.
+    create_backup "$SSH_CONFIG" "ssh_config"
 
     # Remove the managed block (sed compatible with both macOS and Linux)
     if [[ "$(uname)" == "Darwin" ]]; then
