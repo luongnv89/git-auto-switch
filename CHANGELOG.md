@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `lib/core/constants.sh` and set once in `cmd_apply`; the applicators read
   them instead of `"true"`/`"false"`/`"dry-run"` string parameters threaded
   through positional arguments, with no behavior change (#110)
+- The two god modules are split into single-responsibility siblings with no
+  behavior change: `lib/state/account.sh` keeps account CRUD and per-field
+  validation while the interactive prompt flow and the fix menu move to
+  `lib/state/account_prompt.sh` and `lib/state/account_fix_menu.sh`, and
+  `lib/bootstrap.sh` keeps the shared constants, the `ensure_dependencies`
+  orchestration and the entry point while sourcing `lib/bootstrap_output.sh`,
+  `lib/bootstrap_detect.sh` and `lib/bootstrap_install.sh` (#111)
 - `add_account` takes a single account JSON object instead of seven
   positional parameters: the prompt boundary builds one `ACCOUNT_JSON`
   object, all three call sites pass it, and fields are decoded by name

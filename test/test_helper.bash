@@ -32,6 +32,8 @@ setup() {
   # Source state modules
   source "$PROJECT_ROOT/lib/state/state.sh"
   source "$PROJECT_ROOT/lib/state/account.sh"
+  source "$PROJECT_ROOT/lib/state/account_prompt.sh"
+  source "$PROJECT_ROOT/lib/state/account_fix_menu.sh"
 
   # Source generators
   source "$PROJECT_ROOT/lib/generators/ssh_config.sh"
