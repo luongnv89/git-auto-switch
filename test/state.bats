@@ -195,6 +195,26 @@ load test_helper
   [ "$(jq_projection_count)" -eq 2 ]
 }
 
+@test "jq stub logs direct sourced-function calls without JQ_CALLS_LOG in env (issue #150)" {
+  create_test_state
+  setup_jq_stub
+  export PATH="$STUB_BIN:$PATH"
+
+  # PATH prefix only: the helper sets JQ_CALLS_LOG but nothing exports it or
+  # passes it through env, so the stub must log every call from the path baked
+  # into it at creation time (issue #150).
+  read_account_fields 0
+  [ "$(jq_call_count)" -eq 1 ]
+  [ "$(jq_projection_count)" -eq 1 ]
+
+  # A second call on changed state is a fresh projection and logs again.
+  STATE_JSON=$(echo "$STATE_JSON" | jq '.accounts[0].name = "Changed"')
+  read_account_fields 0
+  [ "$ACCT_NAME" = "Changed" ]
+  [ "$(jq_call_count)" -eq 3 ]
+  [ "$(jq_projection_count)" -eq 2 ]
+}
+
 @test "read_account_fields rejects a non-numeric cache index (F-PERF-004)" {
   create_test_state
   setup_jq_stub
