@@ -25,6 +25,8 @@ source "$SCRIPT_DIR/lib/core/utils.sh"
 # Load state modules
 source "$SCRIPT_DIR/lib/state/state.sh"
 source "$SCRIPT_DIR/lib/state/account.sh"
+source "$SCRIPT_DIR/lib/state/account_prompt.sh"
+source "$SCRIPT_DIR/lib/state/account_fix_menu.sh"
 
 # Load generators
 source "$SCRIPT_DIR/lib/generators/ssh_config.sh"

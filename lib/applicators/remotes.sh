@@ -549,14 +549,15 @@ probe_remote_access() {
 # --- Bounded parallel probe drain (issue #116) -------------------------------
 
 # Emit one "probe_url<TAB>alias" request per repo in the newline-separated
-# list $1 that the serial rewrite path would probe for alias $2. This is an
-# over-approximation by design: a request the serial path never consumes
-# only costs one cached verdict, while a missing request falls back to a
-# serial probe (correct, just slow). Keep the URL patterns in sync with
-# rewrite_repo_remotes — the drain tests assert the two agree.
+# list $1 that the serial rewrite path would probe for alias $2. The URL-shape
+# classification is classify_remote_url's — the same helper the serial path
+# runs (issue #115, F-CLEAN-001) — so the two can never drift: a request is
+# emitted exactly when the classification is "rewrite", with the probe URL in
+# the resolvable git@github.com:<path> form set_origin_url_checked probes. A
+# missing request still falls back to a serial probe (correct, just slow).
 gas_probe_requests_for_repos() {
   local repos="$1" ssh_alias="$2"
-  local repo origin_url host path
+  local repo origin_url
   while IFS= read -r repo; do
     [[ -n "$repo" ]] || continue
     repo_is_excluded "$repo" && continue
@@ -564,37 +565,9 @@ gas_probe_requests_for_repos() {
     [[ -n "$origin_url" ]] || continue
     # Already on the target alias — the serial path rewrites nothing.
     [[ "$origin_url" == "git@$ssh_alias:"* || "$origin_url" == "ssh://git@$ssh_alias/"* ]] && continue
-    case "$origin_url" in
-      git@github.com:*)
-        printf 'git@github.com:%s\t%s\n' "${origin_url#git@github.com:}" "$ssh_alias"
-        ;;
-      https://github.com/*)
-        printf 'git@github.com:%s\t%s\n' "${origin_url#https://github.com/}" "$ssh_alias"
-        ;;
-      ssh://git@github.com/*)
-        printf 'git@github.com:%s\t%s\n' "${origin_url#ssh://git@github.com/}" "$ssh_alias"
-        ;;
-      git@*)
-        # scp-style non-github.com host: probed only when a dotless host is a
-        # GitHub alias (issue #71) — the same rule as the serial path.
-        if [[ "$origin_url" =~ ^git@([a-zA-Z0-9._-]+):(.*)$ ]]; then
-          host="${BASH_REMATCH[1]}"
-          path="${BASH_REMATCH[2]}"
-          if [[ "$host" != *.* && "$host" != "github.com" ]] && host_is_github_alias "$host"; then
-            printf 'git@github.com:%s\t%s\n' "$path" "$ssh_alias"
-          fi
-        fi
-        ;;
-      ssh://git@*)
-        if [[ "$origin_url" =~ ^ssh://git@([a-zA-Z0-9._-]+)/(.*)$ ]]; then
-          host="${BASH_REMATCH[1]}"
-          path="${BASH_REMATCH[2]}"
-          if [[ "$host" != *.* && "$host" != "github.com" ]] && host_is_github_alias "$host"; then
-            printf 'git@github.com:%s\t%s\n' "$path" "$ssh_alias"
-          fi
-        fi
-        ;;
-    esac
+    classify_remote_url "$origin_url" "$ssh_alias"
+    [[ "$GAS_CLASSIFY_KIND" == "rewrite" ]] || continue
+    printf 'git@github.com:%s\t%s\n' "${GAS_CLASSIFY_NEW_URL#git@*:}" "$ssh_alias"
   done <<< "$repos"
   return 0
 }

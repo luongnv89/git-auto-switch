@@ -3,9 +3,10 @@
  * git-auto-switch CLI launcher for npm
  *
  * Thin wrapper: all OS detection, package-manager detection, dependency
- * install flows, and banners live in lib/bootstrap.sh — the single
- * implementation shared with the pip launcher and install-curl.sh
- * (F-CLEAN-002). This file only locates the bash CLI and delegates.
+ * install flows, and banners live in the lib/bootstrap*.sh module family,
+ * sourced by lib/bootstrap.sh — shared with the pip launcher and
+ * install-curl.sh (F-CLEAN-002). This file only locates the bash CLI and
+ * delegates.
  */
 
 const { spawnSync } = require('child_process');

@@ -22,9 +22,11 @@
 #      the install aborts.
 #
 # Dependency bootstrap: runtime deps (git, jq) are ensured by the extracted
-# tree's lib/bootstrap.sh — the single implementation shared with the npm and
-# pip launchers (F-CLEAN-002). This script keeps only the installer-tool
-# preflight (curl, tar) that must pass before anything can be downloaded.
+# tree's lib/bootstrap.sh — the entry point of the bootstrap module family
+# (lib/bootstrap_output.sh, lib/bootstrap_detect.sh, lib/bootstrap_install.sh)
+# shared with the npm and pip launchers (F-CLEAN-002). This script keeps only
+# the installer-tool preflight (curl, tar) that must pass before anything can
+# be downloaded.
 #
 # Options (via environment variables):
 #   INSTALL_DIR    - Installation directory (default: ~/.local/bin)
@@ -119,9 +121,10 @@ print_info() {
 #
 # These are the installer's own requirements: they fetch and extract the
 # release tarball. The app's runtime dependencies (git, jq) are a different
-# set and are ensured post-extraction by lib/bootstrap.sh — the single
-# implementation of OS detection, package-manager detection, and dependency
-# install flows shared with the npm and pip launchers (F-CLEAN-002).
+# set and are ensured post-extraction by lib/bootstrap.sh and the modules it
+# sources — the implementation of OS detection, package-manager detection,
+# and dependency install flows shared with the npm and pip launchers
+# (F-CLEAN-002).
 
 preflight_installer_tools() {
     local missing=()

@@ -112,12 +112,6 @@ remove_managed_git_includes() {
   fi
 }
 
-# Create per-account gitconfig file
-create_git_config_file() {
-  parse_account_fields "$1"
-  _create_git_config_file_from_fields
-}
-
 # Create from ACCT_* globals so the apply loop does not re-parse account JSON.
 _create_git_config_file_from_fields() {
   local id="$ACCT_ID"
