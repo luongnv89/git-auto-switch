@@ -191,7 +191,42 @@ ensure_ssh_key() {
     ssh-keygen -t ed25519 -f "$expanded_path" -C "$git_email" -N ""
     log_warn "Generated unencrypted SSH key: $expanded_path (explicit opt-out recorded)"
   else
-    ssh-keygen -t ed25519 -f "$expanded_path" -C "$git_email" -N "$passphrase"
+    # Issue #104 (F-BUG-008): never pass the passphrase via -N — it sits in
+    # ssh-keygen's argv, world-readable through ps(1) and /proc/<pid>/cmdline
+    # for the lifetime of the process. Feed it through OpenSSH's SSH_ASKPASS
+    # mechanism instead: a 0700 helper that holds no secret itself (it reads
+    # the passphrase from the environment) is named by SSH_ASKPASS, and
+    # ssh-keygen runs without -N. SSH_ASKPASS_REQUIRE=force makes ssh-keygen
+    # use the helper even on a TTY (OpenSSH >= 8.4); DISPLAY is the fallback
+    # askpass trigger for older clients. The exports are scoped to a subshell
+    # so they never leak into later ssh(1) calls, and the helper — which
+    # contains no secret — is removed immediately after.
+    local askpass_helper keygen_rc
+    askpass_helper=$(mktemp "${TMPDIR:-/tmp}/gas-askpass.XXXXXX") || {
+      log_error "Could not create a temporary askpass helper. Aborting."
+      return 1
+    }
+    cat > "$askpass_helper" <<'ASKPASS_EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$GAS_ASKPASS_PASSPHRASE"
+ASKPASS_EOF
+    chmod 700 "$askpass_helper"
+    # Guard the subshell with || so the entry scripts' `set -e` cannot abort
+    # before keygen_rc is captured and the helper is removed (the issue #103
+    # errexit class); the exports stay scoped to the subshell either way.
+    keygen_rc=0
+    (
+      export GAS_ASKPASS_PASSPHRASE="$passphrase"
+      export SSH_ASKPASS="$askpass_helper"
+      export SSH_ASKPASS_REQUIRE=force
+      export DISPLAY="${DISPLAY:-:0}"
+      ssh-keygen -t ed25519 -f "$expanded_path" -C "$git_email" </dev/null
+    ) || keygen_rc=$?
+    rm -f "$askpass_helper"
+    if [[ "$keygen_rc" -ne 0 ]]; then
+      log_error "ssh-keygen failed (exit $keygen_rc) for account '$acct_id'. Aborting."
+      return 1
+    fi
     log_success "SSH key generated (encrypted): $expanded_path"
   fi
   echo
