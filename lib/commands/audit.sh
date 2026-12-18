@@ -46,37 +46,7 @@ cmd_audit() {
     local workspaces_count=${#ACCT_WORKSPACES[@]}
 
     for ((j=0; j<workspaces_count; j++)); do
-      local workspace="${ACCT_WORKSPACES[$j]}"
-
-      local expanded_workspace
-      expanded_workspace=$(expand_path "$workspace")
-
-      log_info "  Workspace: $workspace"
-
-      if [[ ! -d "$expanded_workspace" ]]; then
-        log_warn "  Workspace directory does not exist"
-        continue
-      fi
-
-      # Find repositories
-      local repos
-      repos=$(find_git_repos "$workspace")
-
-      if [[ -z "$repos" ]]; then
-        log_info "  No repositories found"
-        continue
-      fi
-
-      # Issue #116: in fix mode, pre-compute this workspace's access-probe
-      # verdicts in bounded parallel batches so the per-repo fixes below
-      # never block on serial ls-remote round trips.
-      if [[ "${GAS_AUDIT_FIX:-false}" == true ]]; then
-        gas_prime_probe_verdicts "$repos" "$ssh_alias"
-      fi
-
-      while IFS= read -r repo; do
-        _audit_repo "$repo" "$ssh_alias" "$git_email" "${GAS_AUDIT_ALL_ALIASES:-}"
-      done <<< "$repos"
+      _audit_workspace "${ACCT_WORKSPACES[$j]}" "$ssh_alias" "$git_email"
     done
   done
 
@@ -95,6 +65,45 @@ _audit_collect_aliases() {
     read_account_fields "$a"
     GAS_AUDIT_ALL_ALIASES+="$ACCT_SSH_ALIAS"$'\n'
   done
+}
+
+# _audit_workspace <workspace> <ssh_alias> <git_email> — audit every repository
+# inside one workspace (issue #113): the per-workspace body of cmd_audit's
+# loop, moved so the command stays at nesting ≤ 3 (loop `continue` becomes
+# `return 0`, the same transformation issue #112 applied to _audit_repo).
+_audit_workspace() {
+  local workspace="$1" ssh_alias="$2" git_email="$3"
+
+  local expanded_workspace
+  expanded_workspace=$(expand_path "$workspace")
+
+  log_info "  Workspace: $workspace"
+
+  if [[ ! -d "$expanded_workspace" ]]; then
+    log_warn "  Workspace directory does not exist"
+    return 0
+  fi
+
+  # Find repositories
+  local repos
+  repos=$(find_git_repos "$workspace")
+
+  if [[ -z "$repos" ]]; then
+    log_info "  No repositories found"
+    return 0
+  fi
+
+  # Issue #116: in fix mode, pre-compute this workspace's access-probe
+  # verdicts in bounded parallel batches so the per-repo fixes below
+  # never block on serial ls-remote round trips.
+  if [[ "${GAS_AUDIT_FIX:-false}" == true ]]; then
+    gas_prime_probe_verdicts "$repos" "$ssh_alias"
+  fi
+
+  local repo
+  while IFS= read -r repo; do
+    _audit_repo "$repo" "$ssh_alias" "$git_email" "${GAS_AUDIT_ALL_ALIASES:-}"
+  done <<< "$repos"
 }
 
 # _audit_repo <repo> <ssh_alias> <git_email> <all_aliases> — one repository's
@@ -130,7 +139,6 @@ _audit_repo() {
   origin_url=$(git remote get-url origin 2>/dev/null || echo "")
 
   local email_ok=true
-  local remote_ok=true
 
   # Validate email
   if [[ -z "$repo_email" ]]; then
@@ -140,22 +148,9 @@ _audit_repo() {
   fi
 
   # Validate remote (should use SSH alias)
-  if [[ -n "$origin_url" ]]; then
-    if [[ "$origin_url" != *"$ssh_alias"* ]]; then
-      if [[ "$origin_url" == *"github.com"* ]]; then
-        remote_ok=false
-      else
-        # Issue #71: detect remotes using an unknown/renamed alias
-        local unknown_alias
-        unknown_alias=$(unknown_alias_in_remote "$origin_url" "$all_aliases")
-        if [[ -n "$unknown_alias" ]]; then
-          remote_ok=false
-          # Stash for reporting
-          origin_url="$origin_url [unknown alias: $unknown_alias]"
-        fi
-      fi
-    fi
-  fi
+  _audit_check_remote "$origin_url" "$ssh_alias" "$all_aliases"
+  local remote_ok="$GAS_AUDIT_REMOTE_OK"
+  origin_url="$GAS_AUDIT_ORIGIN_URL"
 
   # Report and optionally fix issues
   if [[ "$email_ok" == false || "$remote_ok" == false ]]; then
@@ -164,30 +159,11 @@ _audit_repo() {
     log_warn "Issues in: $repo"
 
     if [[ "$email_ok" == false ]]; then
-      echo "  Email:"
-      echo "    Expected: $git_email"
-      echo "    Actual:   ${repo_email:-<not set>}"
-      if [[ "${GAS_AUDIT_FIX:-false}" == true ]]; then
-        # Remove local user.email to let includeIf take over
-        git config --unset user.email 2>/dev/null || true
-        log_success "  Fixed: Removed local user.email (will use global includeIf)"
-      fi
+      _audit_report_email "$repo_email" "$git_email"
     fi
 
     if [[ "$remote_ok" == false ]]; then
-      echo "  Remote:"
-      echo "    Expected alias: $ssh_alias"
-      echo "    Actual URL:     $origin_url"
-      if [[ "${GAS_AUDIT_FIX:-false}" == true ]]; then
-        # Rewrite remote to use SSH alias (leaves non-GitHub hosts and
-        # repos the account cannot access unchanged — issue #71/#74)
-        rewrite_repo_remotes "$repo" "$ssh_alias"
-        if [[ "${GAS_REWRITE_RESULT:-}" == "rewritten" ]]; then
-          log_success "  Fixed: Rewrote remote to use $ssh_alias"
-        else
-          log_warn "  Not fixed: remote left unchanged (${GAS_REWRITE_RESULT:-unchanged})"
-        fi
-      fi
+      _audit_report_remote "$repo" "$ssh_alias" "$origin_url"
     fi
   fi
 
@@ -195,5 +171,75 @@ _audit_repo() {
     log_warn "Failed to return to directory: $current_dir after auditing $repo"
     ((GAS_AUDIT_FAILED++)) || true
     return 0
+  fi
+}
+
+# _audit_check_remote <origin_url> <ssh_alias> <all_aliases> — validate one
+# repo's origin URL against the account's SSH alias (issue #113: moved out of
+# _audit_repo's nested branches, early-return guards). Bash returns one status,
+# so the two results ride the named globals the same way GAS_REWRITE_RESULT
+# does: GAS_AUDIT_REMOTE_OK (true/false) and GAS_AUDIT_ORIGIN_URL (the URL,
+# carrying the "[unknown alias: X]" stash when issue #71 detected one).
+_audit_check_remote() {
+  local origin_url="$1" ssh_alias="$2" all_aliases="$3"
+  GAS_AUDIT_REMOTE_OK=true
+  GAS_AUDIT_ORIGIN_URL="$origin_url"
+
+  if [[ -z "$origin_url" ]]; then
+    return 0
+  fi
+  if [[ "$origin_url" == *"$ssh_alias"* ]]; then
+    return 0
+  fi
+  if [[ "$origin_url" == *"github.com"* ]]; then
+    GAS_AUDIT_REMOTE_OK=false
+    return 0
+  fi
+
+  # Issue #71: detect remotes using an unknown/renamed alias
+  local unknown_alias
+  unknown_alias=$(unknown_alias_in_remote "$origin_url" "$all_aliases")
+  if [[ -n "$unknown_alias" ]]; then
+    GAS_AUDIT_REMOTE_OK=false
+    # Stash for reporting
+    GAS_AUDIT_ORIGIN_URL="$origin_url [unknown alias: $unknown_alias]"
+  fi
+}
+
+# _audit_report_email <repo_email> <git_email> — print one repo's email
+# mismatch report and, in fix mode, remove the local user.email so the global
+# includeIf takes over (issue #113: moved out of _audit_repo verbatim; runs in
+# the repo directory _audit_repo cd'd into).
+_audit_report_email() {
+  local repo_email="$1" git_email="$2"
+  echo "  Email:"
+  echo "    Expected: $git_email"
+  echo "    Actual:   ${repo_email:-<not set>}"
+  if [[ "${GAS_AUDIT_FIX:-false}" == true ]]; then
+    # Remove local user.email to let includeIf take over
+    git config --unset user.email 2>/dev/null || true
+    log_success "  Fixed: Removed local user.email (will use global includeIf)"
+  fi
+}
+
+# _audit_report_remote <repo> <ssh_alias> <origin_url> — print one repo's
+# remote mismatch report and, in fix mode, rewrite the remote to the SSH alias
+# (issue #113: moved out of _audit_repo verbatim, early-return guard for the
+# report-only path).
+_audit_report_remote() {
+  local repo="$1" ssh_alias="$2" origin_url="$3"
+  echo "  Remote:"
+  echo "    Expected alias: $ssh_alias"
+  echo "    Actual URL:     $origin_url"
+  if [[ "${GAS_AUDIT_FIX:-false}" != true ]]; then
+    return 0
+  fi
+  # Rewrite remote to use SSH alias (leaves non-GitHub hosts and
+  # repos the account cannot access unchanged — issue #71/#74)
+  rewrite_repo_remotes "$repo" "$ssh_alias"
+  if [[ "${GAS_REWRITE_RESULT:-}" == "rewritten" ]]; then
+    log_success "  Fixed: Rewrote remote to use $ssh_alias"
+  else
+    log_warn "  Not fixed: remote left unchanged (${GAS_REWRITE_RESULT:-unchanged})"
   fi
 }
