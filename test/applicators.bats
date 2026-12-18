@@ -244,3 +244,95 @@ EOF
   echo "$ws" | grep -q "workspace/personal"
   echo "$ws" | grep -q "workspace/old"
 }
+
+# --- Issue #105: the remove-path pre-edit backup must route through
+# --- create_backup (owner-only 0600 under BACKUP_DIR, rotated by
+# --- prune_backups), not a raw `cp "$CFG" "$CFG.bak"` that stayed
+# --- world-readable next to the config and was never cleaned.
+
+@test "remove_managed_git_includes routes its pre-remove backup through create_backup (issue #105)" {
+  cat > "$GIT_CONFIG" <<EOF
+[user]
+  name = Existing User
+
+$MARKER_START
+[includeIf "gitdir:$HOME/workspace/old/"]
+  path = $HOME/.gitconfig-old
+$MARKER_END
+EOF
+  chmod 644 "$GIT_CONFIG"
+
+  remove_managed_git_includes "true"
+
+  # No raw .bak copy beside the config
+  [ ! -e "$GIT_CONFIG.bak" ]
+
+  # The pre-remove copy lives under BACKUP_DIR, owner-only, and holds the
+  # pre-remove content (managed block still present in the copy)
+  local backup_file
+  backup_file=$(find "$BACKUP_DIR" -name gitconfig -type f | head -1)
+  [ -n "$backup_file" ]
+  [ "$(file_mode "$backup_file")" = "600" ]
+  grep -q "$MARKER_START" "$backup_file"
+
+  # The managed block was still removed from the live config
+  ! grep -q "$MARKER_START" "$GIT_CONFIG"
+  grep -q "Existing User" "$GIT_CONFIG"
+}
+
+@test "remove_managed_ssh_config routes its pre-remove backup through create_backup (issue #105)" {
+  cat > "$SSH_CONFIG" <<EOF
+Host existing-host
+  HostName example.com
+
+$MARKER_START
+Host gh-old
+  HostName github.com
+$MARKER_END
+EOF
+  chmod 644 "$SSH_CONFIG"
+
+  remove_managed_ssh_config "true"
+
+  # No raw .bak copy beside the config
+  [ ! -e "$SSH_CONFIG.bak" ]
+
+  # The pre-remove copy lives under BACKUP_DIR, owner-only, with the
+  # pre-remove content
+  local backup_file
+  backup_file=$(find "$BACKUP_DIR" -name ssh_config -type f | head -1)
+  [ -n "$backup_file" ]
+  [ "$(file_mode "$backup_file")" = "600" ]
+  grep -q "$MARKER_START" "$backup_file"
+
+  # The managed block was still removed from the live config
+  ! grep -q "$MARKER_START" "$SSH_CONFIG"
+  grep -q "existing-host" "$SSH_CONFIG"
+}
+
+@test "remove-path backups rotate out under GAS_BACKUP_KEEP (issue #105)" {
+  # Seed old timestamped backup dirs (the prune_backups name format)
+  local i d
+  for i in 1 2 3 4 5; do
+    printf -v d '2020010%d_000000' "$i"
+    mkdir -p "$BACKUP_DIR/$d"
+    echo "old" > "$BACKUP_DIR/$d/gitconfig"
+  done
+  cat > "$GIT_CONFIG" <<EOF
+$MARKER_START
+[includeIf "gitdir:$HOME/workspace/old/"]
+  path = $HOME/.gitconfig-old
+$MARKER_END
+EOF
+
+  GAS_BACKUP_KEEP=2 remove_managed_git_includes "true"
+
+  # The cap holds: the fresh pre-remove backup plus at most one old dir
+  [ "$(ls -1 "$BACKUP_DIR" | grep -cE '^[0-9]{8}_[0-9]{6}$')" -le 2 ]
+  # The newest backup (this run's) survives and is owner-only
+  local newest
+  newest=$(ls -1 "$BACKUP_DIR" | sort -r | head -1)
+  [ -f "$BACKUP_DIR/$newest/gitconfig" ]
+  [ "$(file_mode "$BACKUP_DIR/$newest/gitconfig")" = "600" ]
+  [ ! -d "$BACKUP_DIR/20200101_000000" ]
+}
