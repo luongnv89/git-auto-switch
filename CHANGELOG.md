@@ -43,6 +43,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (282/282 at baseline) that drifts stale with every test-adding PR; the
   count is omitted so the contributor documentation cannot go stale again
   (#145)
+- The pre-edit safety backup taken when `gas apply` removes a stale managed
+  block no longer leaves a world-readable `~/.gitconfig.bak` /
+  `~/.ssh/config.bak` next to the config: both remove paths now back up
+  through `create_backup`, so the copy is owner-only `0600` under
+  `~/.git-auto-switch/backup/<timestamp>/` and rotates out with the
+  `GAS_BACKUP_KEEP` cap (#105)
+- The managed-block rewrite in `gas apply` is now atomic and symlink-safe:
+  both apply paths generate the replacement first, compose the full new file
+  (existing content minus the old managed block, plus the new block) in a
+  temp file in the same directory as the resolved target, `chmod 600`, and
+  rename once, so an interrupted apply leaves the previous managed block
+  intact and a symlinked `~/.ssh/config` / `~/.gitconfig` is written through
+  instead of being replaced by a plain file (#106)
 
 ## [0.3.0] - 2026-09-16
 

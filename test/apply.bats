@@ -245,6 +245,7 @@ setup_ssh_keygen_mock() {
       prev="$a"
     done
     echo "N=[$n]" >> "$SSH_KEYGEN_ARGS_FILE"
+    echo "SSH_ASKPASS=[${SSH_ASKPASS:-__UNSET__}]" >> "$SSH_KEYGEN_ARGS_FILE"
     if [[ -n "$f" ]]; then
       mkdir -p "$(dirname "$f")"
       echo "PRIVATE" > "$f"
@@ -254,6 +255,30 @@ setup_ssh_keygen_mock() {
     return 0
   }
   export -f ssh-keygen
+}
+
+# Spy on ssh-keygen via a PATH stub that logs its exact argv — the same bytes
+# ps(1) and /proc/<pid>/cmdline would show — before delegating to the real
+# binary. Mirrors the repo's instrument-then-delegate pattern (setup_find_stub,
+# setup_jq_stub in test_helper.bash). Used by the issue #104 fixture test to
+# prove the passphrase never enters ssh-keygen's argv. Exports REAL_SSH_KEYGEN
+# so the test can bypass the stub for its own verification calls.
+setup_ssh_keygen_spy() {
+  unset -f ssh-keygen 2>/dev/null || true
+  STUB_BIN="$TEST_TEMP_DIR/stubbin"
+  SSH_KEYGEN_ARGV_LOG="$TEST_TEMP_DIR/ssh-keygen-argv.log"
+  rm -f "$SSH_KEYGEN_ARGV_LOG"
+  mkdir -p "$STUB_BIN"
+  local real_ssh_keygen
+  real_ssh_keygen="$(command -v ssh-keygen)"
+  REAL_SSH_KEYGEN="$real_ssh_keygen"
+  cat > "$STUB_BIN/ssh-keygen" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$@" >> "$SSH_KEYGEN_ARGV_LOG"
+exec "$real_ssh_keygen" "\$@"
+EOF
+  chmod +x "$STUB_BIN/ssh-keygen"
+  export PATH="$STUB_BIN:$PATH"
 }
 
 @test "ensure_ssh_key generates encrypted key when GAS_SSH_PASSPHRASE is set" {
@@ -267,8 +292,50 @@ setup_ssh_keygen_mock() {
 
   run ensure_ssh_key "$account"
   [ "$status" -eq 0 ]
-  grep -q "N=\[s3cr3t-pass\]" "$SSH_KEYGEN_ARGS_FILE"
   [[ "$output" == *"encrypted"* ]]
+  # Issue #104: the passphrase must not reach ssh-keygen through -N (argv).
+  # A bare `! grep` is exempt from bats' failure detection (bash exempts `!`
+  # from the ERR trap), so route the negative assertion through `run` + `[ ]`.
+  # (`run` clobbers $output/$status, so the output check above comes first.)
+  run grep -qF "s3cr3t-pass" "$SSH_KEYGEN_ARGS_FILE"
+  [ "$status" -ne 0 ]
+  # ...it is delivered through the SSH_ASKPASS helper instead (a real path,
+  # not __UNSET__).
+  grep -q "SSH_ASKPASS=\[/" "$SSH_KEYGEN_ARGS_FILE"
+}
+
+@test "ensure_ssh_key feeds the passphrase via SSH_ASKPASS, never argv (issue #104)" {
+  create_test_state
+  export GAS_SSH_PASSPHRASE="FixtureSecret123"
+  unset GAS_NO_PASSPHRASE || true
+  setup_ssh_keygen_spy
+
+  local account
+  account=$(get_account "personal")
+
+  run ensure_ssh_key "$account"
+  [ "$status" -eq 0 ]
+
+  # A real key was generated at the account's configured path.
+  local key_path="$HOME/.ssh/id_personal"
+  [ -f "$key_path" ]
+
+  # The passphrase never appeared in ssh-keygen's argv (what ps(1) and
+  # /proc/<pid>/cmdline expose): the spy logged every argument the real
+  # binary received, and neither the secret nor a -N flag is among them.
+  # Negative assertions go through `run` + a `[ ]` status check — a bare
+  # `! cmd` is exempt from bats' failure detection (bash exempts `!` from the
+  # ERR trap), so it would never fail the test.
+  [ -f "$SSH_KEYGEN_ARGV_LOG" ]
+  run grep -qF "FixtureSecret123" "$SSH_KEYGEN_ARGV_LOG"
+  [ "$status" -ne 0 ]
+  run grep -qx -- "-N" "$SSH_KEYGEN_ARGV_LOG"
+  [ "$status" -ne 0 ]
+
+  # The real key is nonetheless encrypted with that passphrase — the
+  # SSH_ASKPASS helper delivered it without it ever entering argv.
+  run "$REAL_SSH_KEYGEN" -y -P "FixtureSecret123" -f "$key_path"
+  [ "$status" -eq 0 ]
 }
 
 @test "ensure_ssh_key generates unencrypted key only with explicit --no-passphrase" {
@@ -656,4 +723,105 @@ SSHEOF
   [ "$status" -eq 0 ]
   [[ "$output" != *"unbound variable"* ]]
   [[ "$output" == *"AFTER=[gh-stale"* ]]
+}
+
+@test "cmd_apply backs up configs owner-only via create_backup, no .bak beside them (issue #105)" {
+  create_test_state
+  save_state
+  setup_apply_command
+  export GAS_NO_PASSPHRASE=true
+
+  # Pre-existing managed blocks so both remove paths take their pre-remove backup
+  mkdir -p "$HOME/.ssh"
+  cat > "$SSH_CONFIG" <<SSHEOF
+$MARKER_START
+Host gh-stale
+  HostName github.com
+$MARKER_END
+SSHEOF
+  cat > "$GIT_CONFIG" <<GITEOF
+$MARKER_START
+[includeIf "gitdir:$HOME/workspace/stale/"]
+  path = $HOME/.gitconfig-stale
+$MARKER_END
+GITEOF
+  chmod 644 "$SSH_CONFIG" "$GIT_CONFIG"
+
+  run cmd_apply --yes
+  [ "$status" -eq 0 ]
+
+  # No raw .bak copies beside the configs
+  [ ! -e "$SSH_CONFIG.bak" ]
+  [ ! -e "$GIT_CONFIG.bak" ]
+
+  # Every backup file under BACKUP_DIR is owner-only 0600 (AC1 stat check)
+  local f count=0 bad=0
+  while IFS= read -r f; do
+    [ "$(file_mode "$f")" = "600" ] || bad=1
+    count=$((count + 1))
+  done < <(find "$BACKUP_DIR" -type f)
+  [ "$bad" -eq 0 ]
+  [ "$count" -ge 2 ]
+
+  # Both config copies exist under BACKUP_DIR
+  [ -n "$(find "$BACKUP_DIR" -name gitconfig -type f | head -1)" ]
+  [ -n "$(find "$BACKUP_DIR" -name ssh_config -type f | head -1)" ]
+}
+
+@test "apply paths keep the previous managed blocks when the rename fails (issue #106)" {
+  create_test_state
+  save_state
+
+  # Pre-existing managed blocks with unmanaged content in both configs
+  mkdir -p "$HOME/.ssh"
+  cat > "$SSH_CONFIG" <<SSHEOF
+Host existing-host
+  HostName example.com
+
+$MARKER_START
+Host gh-stale
+  HostName github.com
+$MARKER_END
+SSHEOF
+  cat > "$GIT_CONFIG" <<GITEOF
+[user]
+  name = Existing User
+
+$MARKER_START
+[includeIf "gitdir:$HOME/workspace/stale/"]
+  path = $HOME/.gitconfig-stale
+$MARKER_END
+GITEOF
+  cp "$SSH_CONFIG" "$TEST_TEMP_DIR/ssh.before"
+  cp "$GIT_CONFIG" "$TEST_TEMP_DIR/git.before"
+
+  # A mv stub that fails: the atomic rename never happens
+  mkdir -p "$TEST_TEMP_DIR/failbin"
+  cat > "$TEST_TEMP_DIR/failbin/mv" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+  chmod +x "$TEST_TEMP_DIR/failbin/mv"
+
+  # Real entry-point semantics: set -e aborts on the first failed rewrite
+  run bash -c '
+    set -e
+    export PATH="'"$TEST_TEMP_DIR"'/failbin:$PATH"
+    source "'"$PROJECT_ROOT"'/lib/core/constants.sh"
+    source "'"$PROJECT_ROOT"'/lib/core/logger.sh"
+    source "'"$PROJECT_ROOT"'/lib/core/utils.sh"
+    source "'"$PROJECT_ROOT"'/lib/state/state.sh"
+    source "'"$PROJECT_ROOT"'/lib/state/account.sh"
+    source "'"$PROJECT_ROOT"'/lib/generators/ssh_config.sh"
+    source "'"$PROJECT_ROOT"'/lib/generators/git_config.sh"
+    source "'"$PROJECT_ROOT"'/lib/applicators/ssh.sh"
+    source "'"$PROJECT_ROOT"'/lib/applicators/git.sh"
+    load_state
+    apply_ssh_config "true"
+    apply_git_config "true"
+  '
+  [ "$status" -ne 0 ]
+  # Both configs are byte-identical: the previous managed blocks survive
+  cmp -s "$TEST_TEMP_DIR/ssh.before" "$SSH_CONFIG"
+  cmp -s "$TEST_TEMP_DIR/git.before" "$GIT_CONFIG"
 }
