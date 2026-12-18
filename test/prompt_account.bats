@@ -137,12 +137,63 @@ load test_helper
   [ "${PROMPT_WORKSPACES[1]}" = "~/added" ]
 }
 
-@test "fix_menu_edit_name rejects an invalid replacement" {
+@test "fix_menu_edit_field rejects an invalid replacement" {
   init_state
   PROMPT_NAME="old"
 
-  fix_menu_edit_name <<< "bad name!" >/dev/null 2>&1
+  fix_menu_edit_field "Account name" "$PROMPT_NAME" PROMPT_NAME validate_account_name \
+    "Invalid name. Use alphanumeric characters, dashes, or underscores." <<< "bad name!" >/dev/null 2>&1
   [ "$PROMPT_NAME" = "old" ]
+}
+
+@test "fix menu keeps exactly one editor definition and five routing arms (AC1)" {
+  run grep -cE '^fix_menu_edit_[a-z_]+\(\) \{' "$PROJECT_ROOT/lib/state/account_fix_menu.sh"
+  [ "$status" -eq 0 ]
+  [ "$output" -eq 1 ]
+
+  run grep -c 'fix_menu_edit_field "' "$PROJECT_ROOT/lib/state/account_fix_menu.sh"
+  [ "$status" -eq 0 ]
+  [ "$output" -eq 5 ]
+}
+
+@test "fix_account_menu choice 1 edits the account name through the helper" {
+  init_state
+  PROMPT_NAME="old"
+
+  fix_account_menu <<< $'1\nnewname' >/dev/null 2>&1
+  [ "$PROMPT_NAME" = "newname" ]
+}
+
+@test "fix_account_menu choice 3 edits the SSH alias through the helper" {
+  init_state
+  PROMPT_SSH_ALIAS="gh-old"
+
+  fix_account_menu <<< $'3\ngh-new' >/dev/null 2>&1
+  [ "$PROMPT_SSH_ALIAS" = "gh-new" ]
+}
+
+@test "fix_account_menu choice 4 edits the SSH key path through the helper" {
+  init_state
+  PROMPT_SSH_KEY_PATH="~/oldkey"
+
+  fix_account_menu <<< $'4\n~/newkey' >/dev/null 2>&1
+  [ "$PROMPT_SSH_KEY_PATH" = "~/newkey" ]
+}
+
+@test "fix_account_menu choice 5 edits the Git user.name through the helper" {
+  init_state
+  PROMPT_GIT_NAME="Old Name"
+
+  fix_account_menu <<< $'5\nNew Name' >/dev/null 2>&1
+  [ "$PROMPT_GIT_NAME" = "New Name" ]
+}
+
+@test "fix_account_menu choice 6 edits the Git user.email through the helper" {
+  init_state
+  PROMPT_GIT_EMAIL="old@example.com"
+
+  fix_account_menu <<< $'6\nnew@example.com' >/dev/null 2>&1
+  [ "$PROMPT_GIT_EMAIL" = "new@example.com" ]
 }
 
 @test "fix_account_menu returns 1 on abort" {
