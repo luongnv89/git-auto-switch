@@ -1,70 +1,31 @@
 #!/usr/bin/env bash
-# Fix-menu editors for the interactive account prompt: the per-field edit
-# helpers, the workspaces submenu and fix_account_menu, which prompt_account_info
-# (lib/state/account_prompt.sh) calls when candidate checks find issues.
-# Edits the shared PROMPT_* globals in place.
+# Fix-menu editors for the interactive account prompt: the parameterized
+# per-field edit helper, the workspaces submenu and fix_account_menu, which
+# prompt_account_info (lib/state/account_prompt.sh) calls when candidate
+# checks find issues. Edits the shared PROMPT_* globals in place.
 
-# Fix menu: edit the account name
-fix_menu_edit_name() {
+# Fix menu: edit one scalar field through the shared read-validate-assign
+# skeleton (F-DEAD-002, #114) — one definition instead of five copy-pasted
+# editors. Arguments: prompt label, current value, target PROMPT_* global
+# name, validator function, warning message. The current value arrives as
+# an argument (never read back through indirect expansion) so the helper
+# stays safe under `set -u`; the write goes through printf -v '%s', the
+# bash-3.2-safe indirect assignment (no declare -n namerefs; %s, not %b,
+# for empty values — see _decode_account_field in lib/state/state.sh).
+fix_menu_edit_field() {
+  local label="$1"
+  local cur_val="$2"
+  local target_var="$3"
+  local validator="$4"
+  local warn_msg="$5"
   local new_val
-  read -rp "Account name [$PROMPT_NAME]: " new_val
-  if [[ -n "$new_val" ]]; then
-    if validate_account_name "$new_val"; then
-      PROMPT_NAME="$new_val"
-    else
-      log_warn "Invalid name. Use alphanumeric characters, dashes, or underscores."
-    fi
-  fi
-}
 
-# Fix menu: edit the SSH alias
-fix_menu_edit_alias() {
-  local new_val
-  read -rp "SSH alias [$PROMPT_SSH_ALIAS]: " new_val
+  read -rp "$label [$cur_val]: " new_val
   if [[ -n "$new_val" ]]; then
-    if validate_ssh_alias "$new_val"; then
-      PROMPT_SSH_ALIAS="$new_val"
+    if "$validator" "$new_val"; then
+      printf -v "$target_var" '%s' "$new_val"
     else
-      log_warn "Invalid SSH alias. Use alphanumeric characters, dashes, or underscores."
-    fi
-  fi
-}
-
-# Fix menu: edit the SSH key path
-fix_menu_edit_key() {
-  local new_val
-  read -rp "SSH key path [$PROMPT_SSH_KEY_PATH]: " new_val
-  if [[ -n "$new_val" ]]; then
-    if validate_key_path "$new_val"; then
-      PROMPT_SSH_KEY_PATH="$new_val"
-    else
-      log_warn "Invalid key path (no control characters or shell metacharacters; spaces allowed)."
-    fi
-  fi
-}
-
-# Fix menu: edit the Git user.name
-fix_menu_edit_git_name() {
-  local new_val
-  read -rp "Git user.name [$PROMPT_GIT_NAME]: " new_val
-  if [[ -n "$new_val" ]]; then
-    if validate_gitconfig_value "$new_val"; then
-      PROMPT_GIT_NAME="$new_val"
-    else
-      log_warn "Invalid name (no control characters, quotes, backslashes or comment starters)."
-    fi
-  fi
-}
-
-# Fix menu: edit the Git user.email
-fix_menu_edit_git_email() {
-  local new_val
-  read -rp "Git user.email [$PROMPT_GIT_EMAIL]: " new_val
-  if [[ -n "$new_val" ]]; then
-    if validate_email "$new_val"; then
-      PROMPT_GIT_EMAIL="$new_val"
-    else
-      log_warn "Invalid email format."
+      log_warn "$warn_msg"
     fi
   fi
 }
@@ -159,22 +120,27 @@ fix_account_menu() {
 
   case "$choice" in
     1)
-      fix_menu_edit_name
+      fix_menu_edit_field "Account name" "$PROMPT_NAME" PROMPT_NAME validate_account_name \
+        "Invalid name. Use alphanumeric characters, dashes, or underscores."
       ;;
     2)
       fix_menu_workspaces
       ;;
     3)
-      fix_menu_edit_alias
+      fix_menu_edit_field "SSH alias" "$PROMPT_SSH_ALIAS" PROMPT_SSH_ALIAS validate_ssh_alias \
+        "Invalid SSH alias. Use alphanumeric characters, dashes, or underscores."
       ;;
     4)
-      fix_menu_edit_key
+      fix_menu_edit_field "SSH key path" "$PROMPT_SSH_KEY_PATH" PROMPT_SSH_KEY_PATH validate_key_path \
+        "Invalid key path (no control characters or shell metacharacters; spaces allowed)."
       ;;
     5)
-      fix_menu_edit_git_name
+      fix_menu_edit_field "Git user.name" "$PROMPT_GIT_NAME" PROMPT_GIT_NAME validate_gitconfig_value \
+        "Invalid name (no control characters, quotes, backslashes or comment starters)."
       ;;
     6)
-      fix_menu_edit_git_email
+      fix_menu_edit_field "Git user.email" "$PROMPT_GIT_EMAIL" PROMPT_GIT_EMAIL validate_email \
+        "Invalid email format."
       ;;
     t|T)
       # Re-run validation by continuing the loop
