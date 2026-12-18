@@ -500,24 +500,45 @@ EOF
   [ "$GAS_REWRITE_RESULT" = "skipped" ]
 }
 
-@test "rewrite_repo_remotes rewrites a fully removed (unmapped) dotless alias — the reported #71 bug (AC71-2)" {
+@test "rewrite_repo_remotes leaves a fully removed (unmapped) dotless alias unchanged (issue #107)" {
   create_test_state
   save_state
 
-  # gh-old is gone from config.json AND has no ~/.ssh/config entry: a dotless
-  # host nothing maps cannot resolve, so it is a stale gas alias and must be
-  # rewritten to the workspace alias, printing Old/New.
+  # gh-old is gone from config.json AND has no ~/.ssh/config entry. Issue #107
+  # reclassifies the #71 AC71-2 stale-alias heuristic as a bug (F-BUG-011): an
+  # unmapped dotless host may be an internal host resolved via internal
+  # DNS/search domains, so it is left unchanged.
   setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "git@gh-old:owner/repo.git"
 
-  rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal" > "$TEST_TEMP_DIR/rewrite.log" 2>&1
+  rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal"
 
   cd "$HOME/workspace/personal/repo1"
   local new_url
   new_url=$(git remote get-url origin)
-  [ "$new_url" = "git@gh-personal:owner/repo.git" ]
-  [ "$GAS_REWRITE_RESULT" = "rewritten" ]
-  grep -q "Old: git@gh-old:owner/repo.git" "$TEST_TEMP_DIR/rewrite.log"
-  grep -q "New: git@gh-personal:owner/repo.git" "$TEST_TEMP_DIR/rewrite.log"
+  [ "$new_url" = "git@gh-old:owner/repo.git" ]
+  [ "$GAS_REWRITE_RESULT" = "skipped" ]
+}
+
+@test "rewrite_repo_remotes leaves an internal git@git: host untouched while rewriting a github.com-mapped alias (issue #107 AC1)" {
+  create_test_state
+  save_state
+
+  # Internal host: dotless, not a configured gas alias, no ~/.ssh/config
+  # entry — resolved via internal DNS/search domains, never rewritten.
+  setup_git_repo_with_remote "$HOME/workspace/personal/internal" "git@git:org/repo.git"
+  # GitHub alias: ~/.ssh/config maps gh-old to github.com — still rewritten.
+  cat > "$SSH_CONFIG" <<'EOF'
+Host gh-old
+  HostName github.com
+  User git
+EOF
+  setup_git_repo_with_remote "$HOME/workspace/personal/aliased" "git@gh-old:owner/repo.git"
+
+  rewrite_repo_remotes "$HOME/workspace/personal/internal" "gh-personal"
+  rewrite_repo_remotes "$HOME/workspace/personal/aliased" "gh-personal"
+
+  [ "$(git -C "$HOME/workspace/personal/internal" remote get-url origin)" = "git@git:org/repo.git" ]
+  [ "$(git -C "$HOME/workspace/personal/aliased" remote get-url origin)" = "git@gh-personal:owner/repo.git" ]
 }
 
 @test "rewrite_repo_remotes rewrites a configured gas alias host (issue #71)" {

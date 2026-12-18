@@ -616,6 +616,41 @@ SSHEOF
   [ "$(git -C "$HOME/some/repo" remote get-url origin)" = "git@gitlab:org/repo.git" ]
 }
 
+@test "apply <id> leaves an internal git@git: remote untouched while rewriting a github.com alias remote (issue #107 AC1)" {
+  create_test_state
+  save_state
+  setup_apply_command
+
+  # gh-personal is pre-declared so apply does not regenerate ~/.ssh/config;
+  # gh-old maps to github.com and stays rewritable.
+  mkdir -p "$HOME/.ssh"
+  cat > "$SSH_CONFIG" <<'SSHEOF'
+Host gh-personal
+  HostName github.com
+  User git
+
+Host gh-old
+  HostName github.com
+  User git
+SSHEOF
+
+  # Internal host: dotless, not a configured alias, no Host entry of its own —
+  # resolved via internal DNS/search domains, never rewritten (issue #107).
+  setup_test_repo "$HOME/some/internal" "git@git:org/repo.git"
+  # GitHub alias remote: ~/.ssh/config maps gh-old to github.com.
+  setup_test_repo "$HOME/some/aliased" "git@gh-old:owner/repo.git"
+
+  cd "$HOME/some/internal"
+  run apply_to_current_repo "personal"
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$HOME/some/internal" remote get-url origin)" = "git@git:org/repo.git" ]
+
+  cd "$HOME/some/aliased"
+  run apply_to_current_repo "personal"
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$HOME/some/aliased" remote get-url origin)" = "git@gh-personal:owner/repo.git" ]
+}
+
 @test "cmd_apply --yes keeps a pre-existing different global hooksPath without prompting (issue #73)" {
   create_test_state
   save_state
