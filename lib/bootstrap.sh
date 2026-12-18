@@ -58,7 +58,6 @@ REQUIRED_DEPS=("git" "jq")
 
 HOMEBREW_INSTALL_URL="https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
 
-
 # Sibling modules, sourced here so every invocation — the npm and pip
 # launchers, install-curl.sh's extracted tree, tests under GAS_SOURCE_ONLY —
 # gets the whole family from this one path. Every one of those runs with the
