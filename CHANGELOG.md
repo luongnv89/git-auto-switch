@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - CONTRIBUTING.md "run specific test file" example pointed at a nonexistent
   `test/cleanup.bats`; it now uses the existing `test/apply.bats` (#128)
+- AGENTS.md and AGENT_ENVIRONMENT.md stated a stale bats baseline count
+  (282/282 at baseline) that drifts stale with every test-adding PR; the
+  count is omitted so the contributor documentation cannot go stale again
+  (#145)
 
 ## [0.3.0] - 2026-09-16
 
