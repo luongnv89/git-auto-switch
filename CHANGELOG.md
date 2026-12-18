@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `gas apply` flags are now named globals (`GAS_NO_PROMPT`,
+  `GAS_NO_PASSPHRASE`, `GAS_DRY_RUN`) declared with set -u safe defaults in
+  `lib/core/constants.sh` and set once in `cmd_apply`; the applicators read
+  them instead of `"true"`/`"false"`/`"dry-run"` string parameters threaded
+  through positional arguments, with no behavior change (#110)
 - `add_account` takes a single account JSON object instead of seven
   positional parameters: the prompt boundary builds one `ACCOUNT_JSON`
   object, all three call sites pass it, and fields are decoded by name
