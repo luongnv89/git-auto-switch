@@ -931,6 +931,72 @@ fatal: Could not read from remote repository." \
   [ "$(ls_remote_call_count)" -eq 2 ]
 }
 
+@test "probe verdict cache entry older than the TTL triggers a fresh access probe (issue #152)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  seed_known_hosts
+  setup_git_ls_remote_stub
+
+  # Prime the persistent cache with one stubbed probe.
+  GAS_REMOTE_ACCESS_CHECK=true PATH="$GIT_STUB_BIN:$PATH" \
+    probe_remote_access "git@github.com:user/repo.git" "gh-personal"
+  [ "$(ls_remote_call_count)" -eq 1 ]
+
+  # Age the cached verdict past the TTL by rewriting its header epoch (the
+  # same technique as the repo-scan TTL test above).
+  local cache_dir="$HOME/.git-auto-switch/cache/probe-verdicts"
+  local entry
+  entry=$(ls "$cache_dir" | head -n 1)
+  {
+    echo "# gas-probe-verdict v1 1000000000"
+    tail -n +2 "$cache_dir/$entry"
+  } > "$cache_dir/$entry.aged"
+  mv "$cache_dir/$entry.aged" "$cache_dir/$entry"
+
+  # Simulate a fresh process: the per-run memo is gone, so the persistent
+  # cache is consulted — and must reject the expired entry, forcing a fresh
+  # ls-remote probe.
+  GAS_PROBE_MEMO=""
+  GAS_REMOTE_ACCESS_CHECK=true PATH="$GIT_STUB_BIN:$PATH" \
+    probe_remote_access "git@github.com:user/repo.git" "gh-personal"
+
+  [ "$(ls_remote_call_count)" -eq 2 ]
+}
+
+@test "gas_prime_probe_verdicts evicts expired probe-verdict files on the next prime (issue #152)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  seed_known_hosts
+  setup_git_ls_remote_stub
+
+  # Forge expired and fresh verdict entries directly in the cache directory.
+  local cache_dir="$HOME/.git-auto-switch/cache/probe-verdicts"
+  mkdir -p "$cache_dir"
+  local now i
+  now=$(date +%s)
+  for i in 1 2 3; do
+    printf '# gas-probe-verdict v1 %s\n0\ngit@github.com:user/expired%s.git\n%s\n' \
+      "$((now - 100000))" "$i" "$HOME/.ssh/id_personal" > "$cache_dir/probe-expired-$i"
+  done
+  for i in 1 2; do
+    printf '# gas-probe-verdict v1 %s\n0\ngit@github.com:user/fresh%s.git\n%s\n' \
+      "$now" "$i" "$HOME/.ssh/id_personal" > "$cache_dir/probe-fresh-$i"
+  done
+
+  # The next prime prunes before it drains; a repo already on the target
+  # alias emits no probe request, so the drain stays offline and empty.
+  setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "git@gh-personal:user/repo1.git"
+  cd "$HOME"
+
+  GAS_REMOTE_ACCESS_CHECK=true PATH="$GIT_STUB_BIN:$PATH" \
+    gas_prime_probe_verdicts "$HOME/workspace/personal/repo1" "gh-personal"
+
+  [ "$(ls "$cache_dir" | grep -c '^probe-expired-')" -eq 0 ]
+  [ "$(ls "$cache_dir" | grep -c '^probe-fresh-')" -eq 2 ]
+}
+
 @test "rewrite_workspace_remotes drains probes in bounded parallel batches (issue #116)" {
   create_test_state
   save_state

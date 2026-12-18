@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Bats regression tests pin the probe-verdict cache's TTL behavior for the
+  first time: a verdict entry older than `GAS_PROBE_CACHE_TTL` triggers a
+  fresh access probe, and the next prime (`gas_prime_probe_verdicts`) evicts
+  expired `probe-*` files from the cache directory while fresh ones are
+  kept (#152)
+
 ### Changed
 - The five copy-pasted fix-menu editors are collapsed into one parameterized
   helper with no behavior change: `fix_menu_edit_field` takes the prompt
