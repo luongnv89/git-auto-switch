@@ -27,6 +27,13 @@ checkout without `kcov` stays green).
   17 tests in `tests/test_cli.py`, all passing).
 - bats suite: **226/226 passing** (`bats test/`).
 
+## Refresh (2026-12-18)
+
+- bats suite: **361/361 passing** (`bats --count test/` = 361;
+  `bash scripts/run-bats.sh` green).
+- Python (`pre-commit run pytest --all-files`): **21 test functions**
+  passing (17 in `tests/test_cli.py` + 4 in `tests/test_base_hook_gate.py`).
+
 ## Reproduce
 
 ```
@@ -37,5 +44,15 @@ bats test/ 2>&1 | tail -3
 ## Tools
 
 - Python: `pip install pytest pytest-cov` (both already used by CI).
-- Bash (optional locally, installed in CI): `sudo apt-get install kcov`
-  (Debian/Ubuntu) or `brew install kcov` (macOS).
+- Bash (optional locally, installed in CI): the coverage job's "Install
+  kcov" step (`.github/workflows/ci.yml`) tries `sudo apt-get install -y
+  kcov` first; on the current target (ubuntu-latest, Ubuntu 26.04) that
+  installs kcov 43+dfsg-2 — proved by workflow_dispatch run 50246080154
+  (2026-12-18). When the target's apt has no kcov, the same step falls
+  back to a source build pinned to the kcov v44 commit
+  `d58aaa2e4d1e7448a138fb86504f21001d9294f6` (`git rev-parse HEAD`
+  checked) with dev packages build-essential, cmake, binutils-dev,
+  libssl-dev, libcurl4-openssl-dev, libelf-dev, libdw-dev, libiberty-dev
+  and zlib1g-dev. Ubuntu 24.04 (noble) carries no kcov package, so a
+  local Linux install needs that source build; on macOS
+  `brew install kcov` (also printed by the Makefile's coverage target).
