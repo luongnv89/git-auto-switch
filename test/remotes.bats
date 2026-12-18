@@ -1017,3 +1017,17 @@ EOF
   PATH="$TEST_TEMP_DIR/awkbin:$PATH" ssh_config_hostname_for_set "gh-other"
   [ "$(wc -l < "$TEST_TEMP_DIR/awk-calls.log" | tr -d ' ')" -eq 2 ]
 }
+
+# --- Issue #108 / F-CLEAN-001: rewrite_repo_remotes structure ---------------
+
+@test "rewrite_repo_remotes keeps the extracted classifier + single apply helper structure (issue #108)" {
+  # AC1: at most 60 lines (awk line count), one classifier, one apply helper,
+  # and the repeated dry-run/probe/log block exists exactly once.
+  local src="$PROJECT_ROOT/lib/applicators/remotes.sh"
+  local lines
+  lines=$(awk '/^rewrite_repo_remotes\(\)/{s=NR} s&&/^}/{print NR-s+1; exit}' "$src")
+  [ "$lines" -le 60 ]
+  [ "$(grep -c '^classify_remote_url() {' "$src")" -eq 1 ]
+  [ "$(grep -c '^apply_remote_rewrite() {' "$src")" -eq 1 ]
+  [ "$(grep -c 'access not probed in dry-run' "$src")" -eq 1 ]
+}
