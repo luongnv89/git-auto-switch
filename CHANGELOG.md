@@ -45,6 +45,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scan-cache files older than `GAS_SCAN_CACHE_TTL` are evicted on the next
   scan, and `~/.git-auto-switch/backup/` keeps only the newest
   `GAS_BACKUP_KEEP` (default 10) timestamped directories (#119, #125)
+- the uncalled `create_git_config_file` JSON-argument wrapper is deleted from
+  `lib/applicators/git.sh`: the `apply_git_config` loop moved to
+  `read_account_fields` + `_create_git_config_file_from_fields` in #148,
+  leaving the wrapper with zero callers repo-wide, with no behavior change
+  (#149)
 
 ### Fixed
 - `host_is_github_alias` no longer treats an unmapped dotless host as a stale
