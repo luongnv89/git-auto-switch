@@ -43,10 +43,11 @@ apply_pre_commit_hook() {
 # Issue #73 criterion 4: an existing global core.hooksPath is NEVER replaced
 # without the user agreeing. Interactive runs prompt [y/N] and keep the
 # existing value on anything but "y"; non-interactive runs (also --yes /
-# --no-prompt, passed as $1) warn and leave it untouched. The value is only
-# written when it is absent or already equal.
+# --no-prompt, read from the GAS_NO_PROMPT global — issue #110) warn and
+# leave it untouched. The value is only written when it is absent or already
+# equal.
 configure_global_hooks() {
-  local no_prompt="${1:-false}"
+  local no_prompt="${GAS_NO_PROMPT:-false}"
   local existing
   existing=$(git config --global core.hooksPath 2>/dev/null || echo "")
 

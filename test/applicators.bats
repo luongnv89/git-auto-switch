@@ -220,7 +220,7 @@ $MARKER_END
 EOF
 
   # Non-interactive: should warn but proceed
-  run remove_managed_ssh_config "true"
+  GAS_NO_PROMPT=true run remove_managed_ssh_config
   [ "$status" -eq 0 ]
   [[ "$output" == *"gh-stale"* ]]
   [[ "$output" == *"not in config.json"* ]]
@@ -262,7 +262,7 @@ $MARKER_END
 EOF
   chmod 644 "$GIT_CONFIG"
 
-  remove_managed_git_includes "true"
+  GAS_NO_PROMPT=true remove_managed_git_includes
 
   # No raw .bak copy beside the config
   [ ! -e "$GIT_CONFIG.bak" ]
@@ -292,7 +292,7 @@ $MARKER_END
 EOF
   chmod 644 "$SSH_CONFIG"
 
-  remove_managed_ssh_config "true"
+  GAS_NO_PROMPT=true remove_managed_ssh_config
 
   # No raw .bak copy beside the config
   [ ! -e "$SSH_CONFIG.bak" ]
@@ -325,7 +325,7 @@ $MARKER_START
 $MARKER_END
 EOF
 
-  GAS_BACKUP_KEEP=2 remove_managed_git_includes "true"
+  GAS_BACKUP_KEEP=2 GAS_NO_PROMPT=true remove_managed_git_includes
 
   # The cap holds: the fresh pre-remove backup plus at most one old dir
   [ "$(ls -1 "$BACKUP_DIR" | grep -cE '^[0-9]{8}_[0-9]{6}$')" -le 2 ]
@@ -370,7 +370,7 @@ $MARKER_END
 EOF
   ln -s "$HOME/dotfiles/ssh_config" "$SSH_CONFIG"
 
-  remove_managed_ssh_config "true"
+  GAS_NO_PROMPT=true remove_managed_ssh_config
 
   # The link itself survives; the write landed on the resolved target
   [ -L "$SSH_CONFIG" ]
@@ -393,7 +393,7 @@ $MARKER_END
 EOF
   ln -s "$HOME/dotfiles/gitconfig" "$GIT_CONFIG"
 
-  remove_managed_git_includes "true"
+  GAS_NO_PROMPT=true remove_managed_git_includes
 
   [ -L "$GIT_CONFIG" ]
   [ "$(readlink "$GIT_CONFIG")" = "$HOME/dotfiles/gitconfig" ]
@@ -418,7 +418,7 @@ EOF
   ln -s "$HOME/dotfiles/ssh_config" "$HOME/dotfiles/ssh_link"
   ln -s "$HOME/dotfiles/ssh_link" "$SSH_CONFIG"
 
-  apply_ssh_config "true"
+  GAS_NO_PROMPT=true apply_ssh_config
 
   [ -L "$SSH_CONFIG" ]
   [ -L "$HOME/dotfiles/ssh_link" ]
@@ -444,7 +444,7 @@ $MARKER_END
 EOF
   ln -s "$HOME/dotfiles/gitconfig" "$GIT_CONFIG"
 
-  apply_git_config "true"
+  GAS_NO_PROMPT=true apply_git_config
 
   [ -L "$GIT_CONFIG" ]
   grep -q "$MARKER_START" "$HOME/dotfiles/gitconfig"
@@ -465,7 +465,7 @@ EOF
   # Relative target, resolved against the link's own directory ($HOME/.ssh)
   ln -s ../dotfiles/ssh_config "$SSH_CONFIG"
 
-  remove_managed_ssh_config "true"
+  GAS_NO_PROMPT=true remove_managed_ssh_config
 
   [ -L "$SSH_CONFIG" ]
   [ "$(readlink "$SSH_CONFIG")" = "../dotfiles/ssh_config" ]
@@ -503,7 +503,7 @@ EOF
     source "'"$PROJECT_ROOT"'/lib/state/state.sh"
     source "'"$PROJECT_ROOT"'/lib/state/account.sh"
     source "'"$PROJECT_ROOT"'/lib/applicators/ssh.sh"
-    remove_managed_ssh_config "true"
+    GAS_NO_PROMPT=true remove_managed_ssh_config
   '
   [ "$status" -ne 0 ]
   # Byte-identical: the previous managed block and all unmanaged content survive
@@ -531,10 +531,64 @@ EOF
   chmod +x "$TEST_TEMP_DIR/failbin/mv"
   export PATH="$TEST_TEMP_DIR/failbin:$PATH"
 
-  run remove_managed_ssh_config "true"
+  GAS_NO_PROMPT=true run remove_managed_ssh_config
 
   [ "$status" -ne 0 ]
   cmp -s "$TEST_TEMP_DIR/ssh.before" "$SSH_CONFIG"
   # No temp-file litter left behind in the config's directory
   [ -z "$(ls -A "$HOME/.ssh" | grep '^\.gas-managed\.')" ]
+}
+
+# --- Issue #110 (F-CLEAN-003): named flag globals replace stringly params ---
+
+@test "no function takes a stringly flag parameter anymore (issue #110, AC1)" {
+  # AC1 grep guard: no positional parameter may default to a flag vocabulary
+  # value, no "dry-run" string comparison may remain, and no flag may be read
+  # straight from a positional arg.
+  local hits
+  hits=$(grep -rnE '\$\{[0-9]+:-"?(true|false|dry-run)"?\}' "$PROJECT_ROOT/lib/" || true)
+  [ -z "$hits" ]
+  hits=$(grep -rnE '(==|!=) "dry-run"' "$PROJECT_ROOT/lib/" || true)
+  [ -z "$hits" ]
+  hits=$(grep -rnE 'local (dry_run|no_prompt|no_passphrase|opt)="\$[0-9]+"' "$PROJECT_ROOT/lib/" || true)
+  [ -z "$hits" ]
+}
+
+@test "flag globals are declared in constants.sh and set once in cmd_apply (issue #110, AC1)" {
+  local constants="$PROJECT_ROOT/lib/core/constants.sh"
+  local apply="$PROJECT_ROOT/lib/commands/apply.sh"
+
+  # Declared with set -u safe :- defaults (Bash 3.2 floor).
+  grep -q 'GAS_NO_PROMPT="${GAS_NO_PROMPT:-false}"' "$constants"
+  grep -q 'GAS_NO_PASSPHRASE="${GAS_NO_PASSPHRASE:-false}"' "$constants"
+  grep -q 'GAS_DRY_RUN="${GAS_DRY_RUN:-false}"' "$constants"
+
+  # Set once in cmd_apply from the CLI flags.
+  grep -q 'GAS_NO_PASSPHRASE="true"' "$apply"
+  grep -q 'GAS_NO_PROMPT="true"' "$apply"
+  grep -q 'GAS_DRY_RUN="true"' "$apply"
+}
+
+@test "applicators read the flag globals set -u safe when the globals are unset (issue #110)" {
+  # The entry script runs set -euo pipefail; the :- read-site guards must keep
+  # every flag-reading function safe when the globals are unset entirely.
+  run bash -c '
+    set -u
+    source "'"$PROJECT_ROOT"'/lib/core/constants.sh"
+    source "'"$PROJECT_ROOT"'/lib/core/logger.sh"
+    source "'"$PROJECT_ROOT"'/lib/core/utils.sh"
+    source "'"$PROJECT_ROOT"'/lib/state/state.sh"
+    source "'"$PROJECT_ROOT"'/lib/state/account.sh"
+    source "'"$PROJECT_ROOT"'/lib/applicators/ssh.sh"
+    source "'"$PROJECT_ROOT"'/lib/applicators/git.sh"
+    source "'"$PROJECT_ROOT"'/lib/applicators/hooks.sh"
+    source "'"$PROJECT_ROOT"'/lib/applicators/remotes.sh"
+    unset GAS_NO_PROMPT GAS_NO_PASSPHRASE GAS_DRY_RUN
+    gas_ssh_managed_block_precheck
+    gas_git_managed_block_precheck
+    echo "PRECHECKS_OK"
+  '
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PRECHECKS_OK"* ]]
+  [[ "$output" != *"unbound variable"* ]]
 }

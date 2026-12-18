@@ -835,7 +835,9 @@ classify_remote_url() {
 # Apply one classified rewrite: the dry-run / probe / log sequence every
 # rewrite shape shares, exists once here (F-CLEAN-001).
 # Reads the classifier's GAS_CLASSIFY_* globals.
-# $1 repo_path, $2 ssh_alias, $3 dry_run, $4 origin_url.
+# $1 repo_path, $2 ssh_alias, $3 origin_url.
+# Dry-run comes from the GAS_DRY_RUN named global (issue #110, F-CLEAN-003),
+# set once in cmd_apply — no more "dry-run" string param.
 # Sets GAS_REWRITE_RESULT exactly as the per-branch code did: a dry-run reports
 # GAS_CLASSIFY_DRY_RESULT when non-empty (else stays "unchanged"), a successful
 # probe reports "rewritten", a refused probe leaves whatever
@@ -843,11 +845,11 @@ classify_remote_url() {
 apply_remote_rewrite() {
   local repo_path="$1"
   local ssh_alias="$2"
-  local dry_run="$3"
-  local origin_url="$4"
+  local origin_url="$3"
   local new_url="$GAS_CLASSIFY_NEW_URL"
+  local dry_run="${GAS_DRY_RUN:-false}"
 
-  if [[ "$dry_run" == "dry-run" ]]; then
+  if [[ "$dry_run" == "true" ]]; then
     log_info "[dry-run] $GAS_CLASSIFY_DRY_VERB in $repo_path (access not probed in dry-run)"
     log_info "  Old: $origin_url"
     log_info "  New: $new_url"
@@ -870,11 +872,11 @@ apply_remote_rewrite() {
 # Rewrite remotes for a single repository
 # Sets GAS_REWRITE_RESULT to one of: "rewritten", "skipped", "broken", "unchanged"
 # Returns 0 on success (including skips), 1 on error (e.g. cannot cd).
-# $3 (optional): "dry-run" — preview only, do not change anything (issue #74)
+# Dry-run behavior comes from the GAS_DRY_RUN global (issue #110), read by
+# apply_remote_rewrite directly.
 rewrite_repo_remotes() {
   local repo_path="$1"
   local ssh_alias="$2"
-  local dry_run="${3:-false}"
 
   GAS_REWRITE_RESULT="unchanged"
 
@@ -910,7 +912,7 @@ rewrite_repo_remotes() {
 
   case "$GAS_CLASSIFY_KIND" in
     rewrite)
-      apply_remote_rewrite "$repo_path" "$ssh_alias" "$dry_run" "$origin_url"
+      apply_remote_rewrite "$repo_path" "$ssh_alias" "$origin_url"
       ;;
     skip_host)
       # Real hostname (has a dot) or a non-GitHub dotless host — never change
@@ -972,13 +974,13 @@ unknown_alias_in_remote() {
 }
 
 # Rewrite all remotes in a workspace
-# $3 (optional): "dry-run" — preview only (issue #74)
+# Dry-run comes from the GAS_DRY_RUN global (issue #110): "true" previews only.
 rewrite_workspace_remotes() {
   local workspace="$1"
   local ssh_alias="$2"
-  local dry_run="${3:-false}"
+  local dry_run="${GAS_DRY_RUN:-false}"
 
-  if [[ "$dry_run" == "dry-run" ]]; then
+  if [[ "$dry_run" == "true" ]]; then
     log_info "[dry-run] Previewing remote changes in workspace: $workspace"
   else
     log_info "Rewriting remotes in workspace: $workspace"
@@ -995,13 +997,13 @@ rewrite_workspace_remotes() {
   # Issue #116: pre-compute the access-probe verdicts in bounded parallel
   # batches so the serial loop below never blocks on N sequential ls-remote
   # round trips. Dry-run never probes (issue #74), so it skips the prime.
-  if [[ "$dry_run" != "dry-run" ]]; then
+  if [[ "$dry_run" != "true" ]]; then
     gas_prime_probe_verdicts "$repos" "$ssh_alias"
   fi
 
   local count=0 rewritten=0 skipped=0 broken=0
   while IFS= read -r repo; do
-    rewrite_repo_remotes "$repo" "$ssh_alias" "$dry_run" || true
+    rewrite_repo_remotes "$repo" "$ssh_alias" || true
     ((count++)) || true
     case "${GAS_REWRITE_RESULT:-unchanged}" in
       rewritten) ((rewritten++)) || true ;;
@@ -1012,7 +1014,7 @@ rewrite_workspace_remotes() {
 
   # Issue #71: report rewritten / skipped / left-broken, not just "processed"
   # Issue #74: in dry-run mode, say "would rewrite" instead of "rewritten"
-  if [[ "$dry_run" == "dry-run" ]]; then
+  if [[ "$dry_run" == "true" ]]; then
     log_info "[dry-run] Would process $count repositories in $workspace (would rewrite: $rewritten, skipped: $skipped, broken: $broken)"
   else
     log_success "Processed $count repositories in $workspace (rewritten: $rewritten, skipped: $skipped, broken: $broken)"
@@ -1020,10 +1022,10 @@ rewrite_workspace_remotes() {
 }
 
 # Rewrite remotes for all accounts
-# $1 (optional): "dry-run" — preview only (issue #74)
+# Dry-run behavior comes from the GAS_DRY_RUN global (issue #110), read by
+# rewrite_workspace_remotes directly.
 rewrite_all_remotes() {
   require_jq
-  local dry_run="${1:-false}"
 
   local account_count
   account_count=$(get_account_count)
@@ -1035,7 +1037,7 @@ rewrite_all_remotes() {
 
     for ((j=0; j<workspaces_count; j++)); do
       local workspace="${ACCT_WORKSPACES[$j]}"
-      rewrite_workspace_remotes "$workspace" "$ssh_alias" "$dry_run"
+      rewrite_workspace_remotes "$workspace" "$ssh_alias"
     done
   done
 }
