@@ -14,6 +14,12 @@ setup() {
   # explicitly with a stubbed git/ssh (see remotes.bats).
   export GAS_REMOTE_ACCESS_CHECK=false
 
+  # Flag globals (issue #110): reset per test so an explicit set in one test
+  # never leaks into the next — constants.sh defaults apply only when unset.
+  GAS_NO_PROMPT=false
+  GAS_NO_PASSPHRASE=false
+  GAS_DRY_RUN=false
+
   # Source the project
   PROJECT_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
   export PROJECT_ROOT

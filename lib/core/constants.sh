@@ -19,3 +19,13 @@ readonly SSH_CONFIG="$HOME/.ssh/config"
 
 # Git config path
 readonly GIT_CONFIG="$HOME/.gitconfig"
+
+# Apply-flag globals (issue #110, F-CLEAN-003): named flags set once in
+# cmd_apply and read by the applicators, replacing the "true"/"false"/
+# "dry-run" string params formerly threaded through positional arguments.
+# Not readonly — cmd_apply sets them per run. The :- form is the repo's
+# set -u guard (safe on Bash 3.2) and preserves a value preset in the
+# environment, e.g. the GAS_NO_PASSPHRASE=true test hook.
+GAS_NO_PROMPT="${GAS_NO_PROMPT:-false}"
+GAS_NO_PASSPHRASE="${GAS_NO_PASSPHRASE:-false}"
+GAS_DRY_RUN="${GAS_DRY_RUN:-false}"

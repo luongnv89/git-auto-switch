@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The probe-drain pre-computation no longer re-classifies origin URLs with
+  its own five-branch case: `gas_probe_requests_for_repos` routes every URL
+  shape through `classify_remote_url` — the same helper the serial rewrite
+  path uses — and emits a probe request exactly when the classification is a
+  rewrite, so URL-shape knowledge lives in one place with no behavior
+  change (#115)
+- `gas apply` flags are now named globals (`GAS_NO_PROMPT`,
+  `GAS_NO_PASSPHRASE`, `GAS_DRY_RUN`) declared with set -u safe defaults in
+  `lib/core/constants.sh` and set once in `cmd_apply`; the applicators read
+  them instead of `"true"`/`"false"`/`"dry-run"` string parameters threaded
+  through positional arguments, with no behavior change (#110)
 - The two god modules are split into single-responsibility siblings with no
   behavior change: `lib/state/account.sh` keeps account CRUD and per-field
   validation while the interactive prompt flow and the fix menu move to
@@ -47,6 +58,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scan-cache files older than `GAS_SCAN_CACHE_TTL` are evicted on the next
   scan, and `~/.git-auto-switch/backup/` keeps only the newest
   `GAS_BACKUP_KEEP` (default 10) timestamped directories (#119, #125)
+- the uncalled `create_git_config_file` JSON-argument wrapper is deleted from
+  `lib/applicators/git.sh`: the `apply_git_config` loop moved to
+  `read_account_fields` + `_create_git_config_file_from_fields` in #148,
+  leaving the wrapper with zero callers repo-wide, with no behavior change
+  (#149)
 
 ### Fixed
 - `host_is_github_alias` no longer treats an unmapped dotless host as a stale

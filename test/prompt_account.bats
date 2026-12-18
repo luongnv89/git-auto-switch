@@ -228,8 +228,8 @@ EOF
   local account
   account=$(get_account_by_index 0)
 
-  # Key does not exist, no_prompt=true, stdin is not a TTY in bats
-  run ensure_ssh_key "$account" false true
+  # Key does not exist - the GAS_NO_PROMPT global is set (issue #110 named global), stdin is not a TTY in bats
+  GAS_NO_PROMPT=true run ensure_ssh_key "$account"
   [ "$status" -ne 0 ]
   [[ "$output" == *"not found"* || "$output" == *"non-interactive"* ]]
 }
@@ -249,7 +249,7 @@ EOF
   local account
   account=$(get_account_by_index 0)
 
-  run ensure_ssh_key "$account" false true
+  GAS_NO_PROMPT=true run ensure_ssh_key "$account"
   [ "$status" -ne 0 ]
   # Either the doubled-home warning or the not-found error should fire
   [[ "$output" == *"looks wrong"* || "$output" == *"not found"* ]]

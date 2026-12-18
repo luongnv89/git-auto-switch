@@ -549,14 +549,15 @@ probe_remote_access() {
 # --- Bounded parallel probe drain (issue #116) -------------------------------
 
 # Emit one "probe_url<TAB>alias" request per repo in the newline-separated
-# list $1 that the serial rewrite path would probe for alias $2. This is an
-# over-approximation by design: a request the serial path never consumes
-# only costs one cached verdict, while a missing request falls back to a
-# serial probe (correct, just slow). Keep the URL patterns in sync with
-# rewrite_repo_remotes — the drain tests assert the two agree.
+# list $1 that the serial rewrite path would probe for alias $2. The URL-shape
+# classification is classify_remote_url's — the same helper the serial path
+# runs (issue #115, F-CLEAN-001) — so the two can never drift: a request is
+# emitted exactly when the classification is "rewrite", with the probe URL in
+# the resolvable git@github.com:<path> form set_origin_url_checked probes. A
+# missing request still falls back to a serial probe (correct, just slow).
 gas_probe_requests_for_repos() {
   local repos="$1" ssh_alias="$2"
-  local repo origin_url host path
+  local repo origin_url
   while IFS= read -r repo; do
     [[ -n "$repo" ]] || continue
     repo_is_excluded "$repo" && continue
@@ -564,37 +565,9 @@ gas_probe_requests_for_repos() {
     [[ -n "$origin_url" ]] || continue
     # Already on the target alias — the serial path rewrites nothing.
     [[ "$origin_url" == "git@$ssh_alias:"* || "$origin_url" == "ssh://git@$ssh_alias/"* ]] && continue
-    case "$origin_url" in
-      git@github.com:*)
-        printf 'git@github.com:%s\t%s\n' "${origin_url#git@github.com:}" "$ssh_alias"
-        ;;
-      https://github.com/*)
-        printf 'git@github.com:%s\t%s\n' "${origin_url#https://github.com/}" "$ssh_alias"
-        ;;
-      ssh://git@github.com/*)
-        printf 'git@github.com:%s\t%s\n' "${origin_url#ssh://git@github.com/}" "$ssh_alias"
-        ;;
-      git@*)
-        # scp-style non-github.com host: probed only when a dotless host is a
-        # GitHub alias (issue #71) — the same rule as the serial path.
-        if [[ "$origin_url" =~ ^git@([a-zA-Z0-9._-]+):(.*)$ ]]; then
-          host="${BASH_REMATCH[1]}"
-          path="${BASH_REMATCH[2]}"
-          if [[ "$host" != *.* && "$host" != "github.com" ]] && host_is_github_alias "$host"; then
-            printf 'git@github.com:%s\t%s\n' "$path" "$ssh_alias"
-          fi
-        fi
-        ;;
-      ssh://git@*)
-        if [[ "$origin_url" =~ ^ssh://git@([a-zA-Z0-9._-]+)/(.*)$ ]]; then
-          host="${BASH_REMATCH[1]}"
-          path="${BASH_REMATCH[2]}"
-          if [[ "$host" != *.* && "$host" != "github.com" ]] && host_is_github_alias "$host"; then
-            printf 'git@github.com:%s\t%s\n' "$path" "$ssh_alias"
-          fi
-        fi
-        ;;
-    esac
+    classify_remote_url "$origin_url" "$ssh_alias"
+    [[ "$GAS_CLASSIFY_KIND" == "rewrite" ]] || continue
+    printf 'git@github.com:%s\t%s\n' "${GAS_CLASSIFY_NEW_URL#git@*:}" "$ssh_alias"
   done <<< "$repos"
   return 0
 }
@@ -835,7 +808,9 @@ classify_remote_url() {
 # Apply one classified rewrite: the dry-run / probe / log sequence every
 # rewrite shape shares, exists once here (F-CLEAN-001).
 # Reads the classifier's GAS_CLASSIFY_* globals.
-# $1 repo_path, $2 ssh_alias, $3 dry_run, $4 origin_url.
+# $1 repo_path, $2 ssh_alias, $3 origin_url.
+# Dry-run comes from the GAS_DRY_RUN named global (issue #110, F-CLEAN-003),
+# set once in cmd_apply — no more "dry-run" string param.
 # Sets GAS_REWRITE_RESULT exactly as the per-branch code did: a dry-run reports
 # GAS_CLASSIFY_DRY_RESULT when non-empty (else stays "unchanged"), a successful
 # probe reports "rewritten", a refused probe leaves whatever
@@ -843,11 +818,11 @@ classify_remote_url() {
 apply_remote_rewrite() {
   local repo_path="$1"
   local ssh_alias="$2"
-  local dry_run="$3"
-  local origin_url="$4"
+  local origin_url="$3"
   local new_url="$GAS_CLASSIFY_NEW_URL"
+  local dry_run="${GAS_DRY_RUN:-false}"
 
-  if [[ "$dry_run" == "dry-run" ]]; then
+  if [[ "$dry_run" == "true" ]]; then
     log_info "[dry-run] $GAS_CLASSIFY_DRY_VERB in $repo_path (access not probed in dry-run)"
     log_info "  Old: $origin_url"
     log_info "  New: $new_url"
@@ -870,11 +845,11 @@ apply_remote_rewrite() {
 # Rewrite remotes for a single repository
 # Sets GAS_REWRITE_RESULT to one of: "rewritten", "skipped", "broken", "unchanged"
 # Returns 0 on success (including skips), 1 on error (e.g. cannot cd).
-# $3 (optional): "dry-run" — preview only, do not change anything (issue #74)
+# Dry-run behavior comes from the GAS_DRY_RUN global (issue #110), read by
+# apply_remote_rewrite directly.
 rewrite_repo_remotes() {
   local repo_path="$1"
   local ssh_alias="$2"
-  local dry_run="${3:-false}"
 
   GAS_REWRITE_RESULT="unchanged"
 
@@ -910,7 +885,7 @@ rewrite_repo_remotes() {
 
   case "$GAS_CLASSIFY_KIND" in
     rewrite)
-      apply_remote_rewrite "$repo_path" "$ssh_alias" "$dry_run" "$origin_url"
+      apply_remote_rewrite "$repo_path" "$ssh_alias" "$origin_url"
       ;;
     skip_host)
       # Real hostname (has a dot) or a non-GitHub dotless host — never change
@@ -972,13 +947,13 @@ unknown_alias_in_remote() {
 }
 
 # Rewrite all remotes in a workspace
-# $3 (optional): "dry-run" — preview only (issue #74)
+# Dry-run comes from the GAS_DRY_RUN global (issue #110): "true" previews only.
 rewrite_workspace_remotes() {
   local workspace="$1"
   local ssh_alias="$2"
-  local dry_run="${3:-false}"
+  local dry_run="${GAS_DRY_RUN:-false}"
 
-  if [[ "$dry_run" == "dry-run" ]]; then
+  if [[ "$dry_run" == "true" ]]; then
     log_info "[dry-run] Previewing remote changes in workspace: $workspace"
   else
     log_info "Rewriting remotes in workspace: $workspace"
@@ -995,13 +970,13 @@ rewrite_workspace_remotes() {
   # Issue #116: pre-compute the access-probe verdicts in bounded parallel
   # batches so the serial loop below never blocks on N sequential ls-remote
   # round trips. Dry-run never probes (issue #74), so it skips the prime.
-  if [[ "$dry_run" != "dry-run" ]]; then
+  if [[ "$dry_run" != "true" ]]; then
     gas_prime_probe_verdicts "$repos" "$ssh_alias"
   fi
 
   local count=0 rewritten=0 skipped=0 broken=0
   while IFS= read -r repo; do
-    rewrite_repo_remotes "$repo" "$ssh_alias" "$dry_run" || true
+    rewrite_repo_remotes "$repo" "$ssh_alias" || true
     ((count++)) || true
     case "${GAS_REWRITE_RESULT:-unchanged}" in
       rewritten) ((rewritten++)) || true ;;
@@ -1012,7 +987,7 @@ rewrite_workspace_remotes() {
 
   # Issue #71: report rewritten / skipped / left-broken, not just "processed"
   # Issue #74: in dry-run mode, say "would rewrite" instead of "rewritten"
-  if [[ "$dry_run" == "dry-run" ]]; then
+  if [[ "$dry_run" == "true" ]]; then
     log_info "[dry-run] Would process $count repositories in $workspace (would rewrite: $rewritten, skipped: $skipped, broken: $broken)"
   else
     log_success "Processed $count repositories in $workspace (rewritten: $rewritten, skipped: $skipped, broken: $broken)"
@@ -1020,10 +995,10 @@ rewrite_workspace_remotes() {
 }
 
 # Rewrite remotes for all accounts
-# $1 (optional): "dry-run" — preview only (issue #74)
+# Dry-run behavior comes from the GAS_DRY_RUN global (issue #110), read by
+# rewrite_workspace_remotes directly.
 rewrite_all_remotes() {
   require_jq
-  local dry_run="${1:-false}"
 
   local account_count
   account_count=$(get_account_count)
@@ -1035,7 +1010,7 @@ rewrite_all_remotes() {
 
     for ((j=0; j<workspaces_count; j++)); do
       local workspace="${ACCT_WORKSPACES[$j]}"
-      rewrite_workspace_remotes "$workspace" "$ssh_alias" "$dry_run"
+      rewrite_workspace_remotes "$workspace" "$ssh_alias"
     done
   done
 }

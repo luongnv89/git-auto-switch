@@ -97,17 +97,16 @@ ensure_github_known_hosts() {
 }
 
 # Ensure SSH key exists, generate if missing
-# Usage: ensure_ssh_key <account_json> [--no-passphrase|true|false] [no_prompt]
-# Honors GAS_NO_PASSPHRASE=true and GAS_SSH_PASSPHRASE (non-interactive/test hook).
+# Usage: ensure_ssh_key <account_json>
+# Reads the named flag globals declared in lib/core/constants.sh (issue #110,
+# F-CLEAN-003) instead of positional string params: GAS_NO_PASSPHRASE (also an
+# environment/test hook) and GAS_NO_PROMPT, both set once in cmd_apply.
+# Honors GAS_SSH_PASSPHRASE (non-interactive/test hook).
 # Default posture: prompt for a passphrase; an empty passphrase is rejected
 # unless the caller explicitly opts out with --no-passphrase (logged).
-# Third arg (optional): when "true", never wait on any prompt — used by
-# `apply --yes`/`--no-prompt`. Every prompt is also skipped automatically
-# whenever stdin is not a TTY.
+# Every prompt is also skipped automatically whenever stdin is not a TTY.
 ensure_ssh_key() {
   local account_json="$1"
-  local opt="${2:-false}"
-  local no_prompt="${3:-false}"
 
   local ssh_key_path git_email name acct_id
   ssh_key_path=$(echo "$account_json" | jq -r '.ssh_key_path')
@@ -134,10 +133,8 @@ ensure_ssh_key() {
     log_error "  Saved path: $ssh_key_path"
   fi
 
-  local no_passphrase="false"
-  if [[ "$opt" == "--no-passphrase" || "$opt" == "true" || "${GAS_NO_PASSPHRASE:-false}" == "true" ]]; then
-    no_passphrase="true"
-  fi
+  local no_passphrase="${GAS_NO_PASSPHRASE:-false}"
+  local no_prompt="${GAS_NO_PROMPT:-false}"
 
   local passphrase=""
   if [[ "$no_passphrase" == "true" ]]; then
@@ -267,8 +264,9 @@ extract_managed_ssh_aliases() {
 # config.json, asks before removing them in interactive mode, and records
 # them in GAS_REMOVED_SSH_ALIASES for the apply summary. Returns 0 when the
 # rewrite may proceed, 1 when the user chose to keep the existing block.
+# Reads GAS_NO_PROMPT (issue #110) instead of a "true"/"false" string param.
 gas_ssh_managed_block_precheck() {
-  local no_prompt="${1:-false}"
+  local no_prompt="${GAS_NO_PROMPT:-false}"
 
   # Issue #70: the removed-alias collector must exist even on the
   # 'gas apply <id|alias>' path, where cmd_apply returns before its own init.
@@ -322,11 +320,10 @@ gas_ssh_managed_block_precheck() {
 }
 
 # Remove managed SSH config block.
-# $1 (optional): "true" = non-interactive (no_prompt), skip confirmation.
+# Non-interactive behavior comes from GAS_NO_PROMPT (issue #110), read by the
+# precheck directly.
 remove_managed_ssh_config() {
-  local no_prompt="${1:-false}"
-
-  if ! gas_ssh_managed_block_precheck "$no_prompt"; then
+  if ! gas_ssh_managed_block_precheck; then
     log_info "Keeping existing managed SSH block (aliases preserved)."
     return 0
   fi
@@ -353,10 +350,10 @@ remove_managed_ssh_config() {
 }
 
 # Apply SSH config for all accounts
-# $1 (optional): "true" = non-interactive (no_prompt), passed to the precheck
+# Non-interactive behavior comes from GAS_NO_PROMPT (issue #110), read by the
+# precheck directly.
 apply_ssh_config() {
   require_jq
-  local no_prompt="${1:-false}"
 
   # Ensure .ssh directory exists with the permissions sshd/ssh expect
   mkdir -p "$HOME/.ssh"
@@ -375,7 +372,7 @@ apply_ssh_config() {
   ssh_block=$(generate_ssh_config) || return 1
 
   # Issue #70: warns about unknown aliases; a decline keeps the old block.
-  if ! gas_ssh_managed_block_precheck "$no_prompt"; then
+  if ! gas_ssh_managed_block_precheck; then
     log_info "Keeping existing managed SSH block (aliases preserved)."
     return 0
   fi
