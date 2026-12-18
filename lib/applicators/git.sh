@@ -148,9 +148,12 @@ apply_git_config() {
   done
 
   # Issue #106: generate the replacement BEFORE any mutation of GIT_CONFIG,
-  # so a generator failure leaves the existing file untouched.
+  # so a generator failure leaves the existing file untouched. The || guard
+  # matters outside the entry script's set -e (bats): a failed substitution
+  # must not continue with an empty block, which would remove the old block
+  # and install nothing.
   local include_block
-  include_block=$(generate_git_include_block)
+  include_block=$(generate_git_include_block) || return 1
 
   # Ensure .gitconfig exists
   touch "$GIT_CONFIG"

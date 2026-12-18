@@ -368,9 +368,11 @@ apply_ssh_config() {
   backup_ssh_config
 
   # Issue #106: generate the replacement BEFORE any mutation, so a generator
-  # failure leaves the existing file untouched.
+  # failure leaves the existing file untouched. The || guard matters outside
+  # the entry script's set -e (bats): a failed substitution must not continue
+  # with an empty block, which would remove the old block and install nothing.
   local ssh_block
-  ssh_block=$(generate_ssh_config)
+  ssh_block=$(generate_ssh_config) || return 1
 
   # Issue #70: warns about unknown aliases; a decline keeps the old block.
   if ! gas_ssh_managed_block_precheck "$no_prompt"; then
