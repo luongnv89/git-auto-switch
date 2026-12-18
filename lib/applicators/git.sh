@@ -23,11 +23,12 @@ extract_managed_git_workspaces() {
     | sed -n 's/.*gitdir:\([^"]*\).*/\1/p'
 }
 
-# Remove managed includeIf blocks from ~/.gitconfig.
-# Issue #70: lists workspaces in the existing block that are not in config.json
-# and asks for confirmation in interactive mode.
-# $1 (optional): "true" = non-interactive (no_prompt).
-remove_managed_git_includes() {
+# Issue #70/#106: the shared precheck behind every Git managed-block rewrite.
+# Warns about workspaces in the existing includeIf block that are not in
+# config.json, asks before removing them in interactive mode, and records
+# them in GAS_REMOVED_GIT_WORKSPACES for the apply summary. Returns 0 when
+# the rewrite may proceed, 1 when the user chose to keep the existing block.
+gas_git_managed_block_precheck() {
   local no_prompt="${1:-false}"
 
   # Issue #70: the removed-workspace collector must exist even on the
@@ -40,51 +41,71 @@ remove_managed_git_includes() {
     return 0
   fi
 
-  if grep -q "$MARKER_START" "$GIT_CONFIG"; then
-    # Issue #70: detect workspaces in the existing block not in current state
-    local existing_ws current_ws unknown_ws=""
-    existing_ws=$(extract_managed_git_workspaces "$GIT_CONFIG")
-    if [[ -n "$existing_ws" && -n "${STATE_JSON:-}" ]]; then
-      current_ws=$(echo "$STATE_JSON" | jq -r '.accounts[].workspaces[]' 2>/dev/null | while IFS= read -r w; do expand_path "$w"; done || true)
-      while IFS= read -r ws_path; do
-        [[ -z "$ws_path" ]] && continue
-        # Strip trailing slash for comparison
-        ws_path="${ws_path%/}"
-        if ! echo "$current_ws" | grep -qxF "$ws_path"; then
-          unknown_ws+="$ws_path"$'\n'
-        fi
-      done <<< "$existing_ws"
-    fi
+  if ! grep -q "$MARKER_START" "$GIT_CONFIG"; then
+    return 0
+  fi
 
-    if [[ -n "$unknown_ws" ]]; then
-      log_warn "The existing managed Git includeIf block contains workspaces not in config.json:"
-      echo "$unknown_ws" | while IFS= read -r w; do
-        if [[ -n "$w" ]]; then echo "  - $w"; fi
-      done
-      if [[ "$no_prompt" != "true" && -t 0 ]]; then
-        local confirm=""
-        read -rp "Remove these workspaces from the managed Git includeIf block? [y/N] " confirm
-        if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
-          log_info "Keeping existing managed Git includeIf block (workspaces preserved)."
-          return 0
-        fi
-      else
-        log_warn "Non-interactive mode: removing unknown workspaces without confirmation."
+  # Issue #70: detect workspaces in the existing block not in current state
+  local existing_ws current_ws unknown_ws=""
+  existing_ws=$(extract_managed_git_workspaces "$GIT_CONFIG")
+  if [[ -n "$existing_ws" && -n "${STATE_JSON:-}" ]]; then
+    current_ws=$(echo "$STATE_JSON" | jq -r '.accounts[].workspaces[]' 2>/dev/null | while IFS= read -r w; do expand_path "$w"; done || true)
+    while IFS= read -r ws_path; do
+      [[ -z "$ws_path" ]] && continue
+      # Strip trailing slash for comparison
+      ws_path="${ws_path%/}"
+      if ! echo "$current_ws" | grep -qxF "$ws_path"; then
+        unknown_ws+="$ws_path"$'\n'
       fi
-      # Issue #70 criterion 4: record what was removed so the final apply
-      # summary can list every removed workspace.
-      GAS_REMOVED_GIT_WORKSPACES+="$unknown_ws"
-    fi
+    done <<< "$existing_ws"
+  fi
 
+  if [[ -n "$unknown_ws" ]]; then
+    log_warn "The existing managed Git includeIf block contains workspaces not in config.json:"
+    echo "$unknown_ws" | while IFS= read -r w; do
+      if [[ -n "$w" ]]; then echo "  - $w"; fi
+    done
+    if [[ "$no_prompt" != "true" && -t 0 ]]; then
+      local confirm=""
+      read -rp "Remove these workspaces from the managed Git includeIf block? [y/N] " confirm
+      if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
+        return 1
+      fi
+    else
+      log_warn "Non-interactive mode: removing unknown workspaces without confirmation."
+    fi
+    # Issue #70 criterion 4: record what was removed so the final apply
+    # summary can list every removed workspace.
+    GAS_REMOVED_GIT_WORKSPACES+="$unknown_ws"
+  fi
+  return 0
+}
+
+# Remove managed includeIf blocks from ~/.gitconfig.
+# $1 (optional): "true" = non-interactive (no_prompt).
+remove_managed_git_includes() {
+  local no_prompt="${1:-false}"
+
+  if ! gas_git_managed_block_precheck "$no_prompt"; then
+    log_info "Keeping existing managed Git includeIf block (workspaces preserved)."
+    return 0
+  fi
+
+  if [[ ! -f "$GIT_CONFIG" ]]; then
+    return 0
+  fi
+
+  if grep -q "$MARKER_START" "$GIT_CONFIG"; then
     # Pre-remove backup via create_backup (issue #105): owner-only 0600 under
     # BACKUP_DIR and rotated by prune_backups, not a raw world-readable .bak.
     create_backup "$GIT_CONFIG" "gitconfig"
 
-    # Remove the managed block
-    if [[ "$(uname)" == "Darwin" ]]; then
-      sed -i '' "/$MARKER_START/,/$MARKER_END/d" "$GIT_CONFIG"
-    else
-      sed -i "/$MARKER_START/,/$MARKER_END/d" "$GIT_CONFIG"
+    # Issue #106 (F-BUG-010): one atomic compose -> same-dir temp -> chmod 600
+    # -> rename over the resolved target; a failure leaves the previous block
+    # intact and writes through symlinks instead of replacing them.
+    if ! atomic_write_managed_block "$GIT_CONFIG" ""; then
+      log_error "Could not rewrite $GIT_CONFIG; the previous content is intact."
+      return 1
     fi
 
     log_info "Removed existing managed Git includeIf blocks"
@@ -109,16 +130,13 @@ _create_git_config_file_from_fields() {
 }
 
 # Apply Git configuration for all accounts
-# $1 (optional): "true" = non-interactive (no_prompt), passed to remove_managed_git_includes
+# $1 (optional): "true" = non-interactive (no_prompt), passed to the precheck
 apply_git_config() {
   require_jq
   local no_prompt="${1:-false}"
 
   # Backup existing configs
   backup_git_config
-
-  # Remove old managed includeIf blocks (issue #70: warns about unknown workspaces)
-  remove_managed_git_includes "$no_prompt"
 
   # Create per-account config files
   local account_count
@@ -129,14 +147,33 @@ apply_git_config() {
     _create_git_config_file_from_fields
   done
 
-  # Generate and append includeIf blocks
+  # Issue #106: generate the replacement BEFORE any mutation of GIT_CONFIG,
+  # so a generator failure leaves the existing file untouched. The || guard
+  # matters outside the entry script's set -e (bats): a failed substitution
+  # must not continue with an empty block, which would remove the old block
+  # and install nothing.
   local include_block
-  include_block=$(generate_git_include_block)
+  include_block=$(generate_git_include_block) || return 1
 
   # Ensure .gitconfig exists
   touch "$GIT_CONFIG"
 
-  echo "$include_block" >> "$GIT_CONFIG"
+  # Issue #70: warns about unknown workspaces; a decline keeps the old block.
+  if ! gas_git_managed_block_precheck "$no_prompt"; then
+    log_info "Keeping existing managed Git includeIf block (workspaces preserved)."
+    return 0
+  fi
+
+  if grep -q "$MARKER_START" "$GIT_CONFIG"; then
+    create_backup "$GIT_CONFIG" "gitconfig"
+  fi
+
+  # Issue #106: one atomic rewrite — old block out, new block in, a single
+  # rename — instead of an in-place sed removal followed by a separate append.
+  if ! atomic_write_managed_block "$GIT_CONFIG" "$include_block"; then
+    log_error "Could not rewrite $GIT_CONFIG; the previous content is intact."
+    return 1
+  fi
 
   log_success "Git config updated with includeIf blocks"
 }

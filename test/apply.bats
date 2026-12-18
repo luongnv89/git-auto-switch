@@ -767,3 +767,61 @@ GITEOF
   [ -n "$(find "$BACKUP_DIR" -name gitconfig -type f | head -1)" ]
   [ -n "$(find "$BACKUP_DIR" -name ssh_config -type f | head -1)" ]
 }
+
+@test "apply paths keep the previous managed blocks when the rename fails (issue #106)" {
+  create_test_state
+  save_state
+
+  # Pre-existing managed blocks with unmanaged content in both configs
+  mkdir -p "$HOME/.ssh"
+  cat > "$SSH_CONFIG" <<SSHEOF
+Host existing-host
+  HostName example.com
+
+$MARKER_START
+Host gh-stale
+  HostName github.com
+$MARKER_END
+SSHEOF
+  cat > "$GIT_CONFIG" <<GITEOF
+[user]
+  name = Existing User
+
+$MARKER_START
+[includeIf "gitdir:$HOME/workspace/stale/"]
+  path = $HOME/.gitconfig-stale
+$MARKER_END
+GITEOF
+  cp "$SSH_CONFIG" "$TEST_TEMP_DIR/ssh.before"
+  cp "$GIT_CONFIG" "$TEST_TEMP_DIR/git.before"
+
+  # A mv stub that fails: the atomic rename never happens
+  mkdir -p "$TEST_TEMP_DIR/failbin"
+  cat > "$TEST_TEMP_DIR/failbin/mv" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+  chmod +x "$TEST_TEMP_DIR/failbin/mv"
+
+  # Real entry-point semantics: set -e aborts on the first failed rewrite
+  run bash -c '
+    set -e
+    export PATH="'"$TEST_TEMP_DIR"'/failbin:$PATH"
+    source "'"$PROJECT_ROOT"'/lib/core/constants.sh"
+    source "'"$PROJECT_ROOT"'/lib/core/logger.sh"
+    source "'"$PROJECT_ROOT"'/lib/core/utils.sh"
+    source "'"$PROJECT_ROOT"'/lib/state/state.sh"
+    source "'"$PROJECT_ROOT"'/lib/state/account.sh"
+    source "'"$PROJECT_ROOT"'/lib/generators/ssh_config.sh"
+    source "'"$PROJECT_ROOT"'/lib/generators/git_config.sh"
+    source "'"$PROJECT_ROOT"'/lib/applicators/ssh.sh"
+    source "'"$PROJECT_ROOT"'/lib/applicators/git.sh"
+    load_state
+    apply_ssh_config "true"
+    apply_git_config "true"
+  '
+  [ "$status" -ne 0 ]
+  # Both configs are byte-identical: the previous managed blocks survive
+  cmp -s "$TEST_TEMP_DIR/ssh.before" "$SSH_CONFIG"
+  cmp -s "$TEST_TEMP_DIR/git.before" "$GIT_CONFIG"
+}

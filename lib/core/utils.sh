@@ -200,3 +200,80 @@ create_backup() {
   # Cap backup growth (F-PERF-005, issue #125).
   prune_backups
 }
+
+# Resolve a file path through its symlink chain to the final target, so a
+# write "through" a symlinked dotfile lands on the target and never replaces
+# the link itself. Bash 3.2/macOS portable: no readlink -f. A path that is
+# not a symlink (or does not exist) is returned unchanged; relative link
+# targets resolve against the link's own directory; a symlink loop fails
+# rather than writing through a cycle. Issue #106 (F-BUG-010).
+resolve_file_target() {
+  local path="$1" link dir
+  local hops=0
+  while [[ -L "$path" ]]; do
+    hops=$((hops + 1))
+    if (( hops > 40 )); then
+      return 1
+    fi
+    link=$(readlink "$path") || return 1
+    case "$link" in
+      /*) path="$link" ;;
+      *) dir=$(dirname "$path"); path="$dir/$link" ;;
+    esac
+  done
+  printf '%s\n' "$path"
+}
+
+# Atomically replace the managed block in <file> with <new_block> (an empty
+# <new_block> removes the block without installing a replacement). The full
+# new content — the existing content minus the managed block, then the new
+# block — is composed in a unique temp file in the SAME directory as the
+# resolved target, chmod 600, and renamed once over the target, so a reader
+# always sees either the complete old file or the complete new one and an
+# interrupted rewrite leaves the previous managed block intact. Symlinked
+# dotfiles are written through: the link itself is never replaced. Any
+# failure before the rename removes the temp file, leaves the original
+# untouched, and returns non-zero. Issue #106 (F-BUG-010).
+atomic_write_managed_block() {
+  local file="$1" new_block="$2"
+  local target tmp dir
+
+  target=$(resolve_file_target "$file") || {
+    log_error "Could not resolve $file (symlink loop?) — leaving it untouched."
+    return 1
+  }
+  dir=$(dirname "$target")
+
+  tmp=$(mktemp "$dir/.gas-managed.XXXXXX") || {
+    log_error "Could not create a temp file in $dir — leaving $file untouched."
+    return 1
+  }
+
+  # Compose: the existing content without the managed block, then the new one.
+  if [[ -f "$target" ]]; then
+    if ! sed "/$MARKER_START/,/$MARKER_END/d" "$target" > "$tmp"; then
+      rm -f "$tmp"
+      log_error "Could not read $target — leaving $file untouched."
+      return 1
+    fi
+  fi
+  if [[ -n "$new_block" ]]; then
+    if ! printf '%s\n' "$new_block" >> "$tmp"; then
+      rm -f "$tmp"
+      log_error "Could not compose the new managed block — leaving $file untouched."
+      return 1
+    fi
+  fi
+  if ! chmod 600 "$tmp"; then
+    rm -f "$tmp"
+    log_error "Could not set permissions on the temp file — leaving $file untouched."
+    return 1
+  fi
+  # The single atomic step: a same-directory rename over the resolved target.
+  if ! mv -f "$tmp" "$target"; then
+    rm -f "$tmp"
+    log_error "Could not rename the temp file over $target — leaving $file untouched."
+    return 1
+  fi
+  return 0
+}

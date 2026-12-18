@@ -336,3 +336,205 @@ EOF
   [ "$(file_mode "$BACKUP_DIR/$newest/gitconfig")" = "600" ]
   [ ! -d "$BACKUP_DIR/20200101_000000" ]
 }
+
+# --- Issue #106 (F-BUG-010): the managed-block rewrite must be atomic and
+# --- symlink-safe. These fixtures are the red-capable reproduction: they fail
+# --- on the old `sed -i` + append code (the symlink is replaced by a plain
+# --- file, a kill in the write window loses the block) and pass once the
+# --- rewrite composes the full file into a same-directory temp, chmod 600,
+# --- and renames once over the resolved target.
+# --- Absence assertions use `run grep -q` + a status check, not `! grep`:
+# --- under bats' errexit a `!`-inverted command never aborts the test
+# --- (POSIX exempts it), so only a plain command or the body's last status
+# --- can fail it.
+
+@test "no sed -i remains on the managed-block rewrite paths (issue #106)" {
+  run grep -n 'sed -i' "$PROJECT_ROOT/lib/applicators/ssh.sh"
+  [ "$status" -ne 0 ]
+  run grep -n 'sed -i' "$PROJECT_ROOT/lib/applicators/git.sh"
+  [ "$status" -ne 0 ]
+  run grep -n 'sed -i' "$PROJECT_ROOT/lib/core/utils.sh"
+  [ "$status" -ne 0 ]
+}
+
+@test "remove_managed_ssh_config writes through a symlinked SSH config (issue #106)" {
+  mkdir -p "$HOME/dotfiles"
+  cat > "$HOME/dotfiles/ssh_config" <<EOF
+Host existing-host
+  HostName example.com
+
+$MARKER_START
+Host gh-old
+  HostName github.com
+$MARKER_END
+EOF
+  ln -s "$HOME/dotfiles/ssh_config" "$SSH_CONFIG"
+
+  remove_managed_ssh_config "true"
+
+  # The link itself survives; the write landed on the resolved target
+  [ -L "$SSH_CONFIG" ]
+  [ "$(readlink "$SSH_CONFIG")" = "$HOME/dotfiles/ssh_config" ]
+  run grep -q "$MARKER_START" "$HOME/dotfiles/ssh_config"
+  [ "$status" -ne 0 ]
+  grep -q "existing-host" "$HOME/dotfiles/ssh_config"
+}
+
+@test "remove_managed_git_includes writes through a symlinked gitconfig (issue #106)" {
+  mkdir -p "$HOME/dotfiles"
+  cat > "$HOME/dotfiles/gitconfig" <<EOF
+[user]
+  name = Existing User
+
+$MARKER_START
+[includeIf "gitdir:$HOME/workspace/old/"]
+  path = $HOME/.gitconfig-old
+$MARKER_END
+EOF
+  ln -s "$HOME/dotfiles/gitconfig" "$GIT_CONFIG"
+
+  remove_managed_git_includes "true"
+
+  [ -L "$GIT_CONFIG" ]
+  [ "$(readlink "$GIT_CONFIG")" = "$HOME/dotfiles/gitconfig" ]
+  run grep -q "$MARKER_START" "$HOME/dotfiles/gitconfig"
+  [ "$status" -ne 0 ]
+  grep -q "Existing User" "$HOME/dotfiles/gitconfig"
+}
+
+@test "apply_ssh_config installs the new block through a symlink chain (issue #106)" {
+  create_test_state
+  mkdir -p "$HOME/dotfiles"
+  cat > "$HOME/dotfiles/ssh_config" <<EOF
+Host existing-host
+  HostName example.com
+
+$MARKER_START
+Host gh-old
+  HostName github.com
+$MARKER_END
+EOF
+  # Chain: ~/.ssh/config -> dotfiles/ssh_link -> dotfiles/ssh_config
+  ln -s "$HOME/dotfiles/ssh_config" "$HOME/dotfiles/ssh_link"
+  ln -s "$HOME/dotfiles/ssh_link" "$SSH_CONFIG"
+
+  apply_ssh_config "true"
+
+  [ -L "$SSH_CONFIG" ]
+  [ -L "$HOME/dotfiles/ssh_link" ]
+  grep -q "$MARKER_START" "$HOME/dotfiles/ssh_config"
+  grep -q "Host gh-personal" "$HOME/dotfiles/ssh_config"
+  run grep -q "gh-old" "$HOME/dotfiles/ssh_config"
+  [ "$status" -ne 0 ]
+  grep -q "existing-host" "$HOME/dotfiles/ssh_config"
+  [ "$(file_mode "$HOME/dotfiles/ssh_config")" = "600" ]
+}
+
+@test "apply_git_config installs the new include block through a symlinked gitconfig (issue #106)" {
+  create_test_state
+  mkdir -p "$HOME/dotfiles"
+  cat > "$HOME/dotfiles/gitconfig" <<EOF
+[user]
+  name = Existing User
+
+$MARKER_START
+[includeIf "gitdir:$HOME/workspace/old/"]
+  path = $HOME/.gitconfig-old
+$MARKER_END
+EOF
+  ln -s "$HOME/dotfiles/gitconfig" "$GIT_CONFIG"
+
+  apply_git_config "true"
+
+  [ -L "$GIT_CONFIG" ]
+  grep -q "$MARKER_START" "$HOME/dotfiles/gitconfig"
+  grep -q "gitdir:$HOME/workspace/personal/" "$HOME/dotfiles/gitconfig"
+  run grep -q "workspace/old" "$HOME/dotfiles/gitconfig"
+  [ "$status" -ne 0 ]
+  grep -q "Existing User" "$HOME/dotfiles/gitconfig"
+}
+
+@test "managed-block rewrite resolves a relative symlink target (issue #106)" {
+  mkdir -p "$HOME/dotfiles"
+  cat > "$HOME/dotfiles/ssh_config" <<EOF
+$MARKER_START
+Host gh-old
+  HostName github.com
+$MARKER_END
+EOF
+  # Relative target, resolved against the link's own directory ($HOME/.ssh)
+  ln -s ../dotfiles/ssh_config "$SSH_CONFIG"
+
+  remove_managed_ssh_config "true"
+
+  [ -L "$SSH_CONFIG" ]
+  [ "$(readlink "$SSH_CONFIG")" = "../dotfiles/ssh_config" ]
+  run grep -q "$MARKER_START" "$HOME/dotfiles/ssh_config"
+  [ "$status" -ne 0 ]
+}
+
+@test "kill mid-rewrite leaves the previous managed block intact (issue #106)" {
+  cat > "$SSH_CONFIG" <<EOF
+Host existing-host
+  HostName example.com
+
+$MARKER_START
+Host gh-old
+  HostName github.com
+$MARKER_END
+EOF
+  cp "$SSH_CONFIG" "$TEST_TEMP_DIR/ssh.before"
+
+  # A mv stub that SIGKILLs its parent mid-rename simulates a crash inside
+  # the write window: the rename never happens.
+  mkdir -p "$TEST_TEMP_DIR/killbin"
+  cat > "$TEST_TEMP_DIR/killbin/mv" <<'EOF'
+#!/usr/bin/env bash
+kill -9 "$PPID" 2>/dev/null
+exit 1
+EOF
+  chmod +x "$TEST_TEMP_DIR/killbin/mv"
+
+  run bash -c '
+    export PATH="'"$TEST_TEMP_DIR"'/killbin:$PATH"
+    source "'"$PROJECT_ROOT"'/lib/core/constants.sh"
+    source "'"$PROJECT_ROOT"'/lib/core/logger.sh"
+    source "'"$PROJECT_ROOT"'/lib/core/utils.sh"
+    source "'"$PROJECT_ROOT"'/lib/state/state.sh"
+    source "'"$PROJECT_ROOT"'/lib/state/account.sh"
+    source "'"$PROJECT_ROOT"'/lib/applicators/ssh.sh"
+    remove_managed_ssh_config "true"
+  '
+  [ "$status" -ne 0 ]
+  # Byte-identical: the previous managed block and all unmanaged content survive
+  cmp -s "$TEST_TEMP_DIR/ssh.before" "$SSH_CONFIG"
+}
+
+@test "failed rewrite cleans up its temp file and keeps the previous block (issue #106)" {
+  cat > "$SSH_CONFIG" <<EOF
+Host existing-host
+  HostName example.com
+
+$MARKER_START
+Host gh-old
+  HostName github.com
+$MARKER_END
+EOF
+  cp "$SSH_CONFIG" "$TEST_TEMP_DIR/ssh.before"
+
+  # A mv stub that fails simulates the rename erroring out
+  mkdir -p "$TEST_TEMP_DIR/failbin"
+  cat > "$TEST_TEMP_DIR/failbin/mv" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+  chmod +x "$TEST_TEMP_DIR/failbin/mv"
+  export PATH="$TEST_TEMP_DIR/failbin:$PATH"
+
+  run remove_managed_ssh_config "true"
+
+  [ "$status" -ne 0 ]
+  cmp -s "$TEST_TEMP_DIR/ssh.before" "$SSH_CONFIG"
+  # No temp-file litter left behind in the config's directory
+  [ -z "$(ls -A "$HOME/.ssh" | grep '^\.gas-managed\.')" ]
+}
