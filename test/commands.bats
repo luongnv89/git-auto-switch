@@ -32,8 +32,11 @@ test_find_account_for_directory() {
 
 @test "current finds correct account with multiple accounts" {
   create_test_state
-  add_account "work" "Work" "gh-work" "$HOME/.ssh/id_work" \
-    '["'"$HOME"'/workspace/work"]' "John Work" "john@work.com"
+  add_account "$(account_json \
+    --arg id "work" --arg name "Work" --arg ssh_alias "gh-work" \
+    --arg ssh_key_path "$HOME/.ssh/id_work" \
+    --argjson workspaces '["'"$HOME"'/workspace/work"]' \
+    --arg git_name "John Work" --arg git_email "john@work.com")"
 
   mkdir -p "$HOME/workspace/personal/myproject"
   mkdir -p "$HOME/workspace/work/company"
@@ -51,8 +54,11 @@ test_find_account_for_directory() {
 
 @test "current finds account with multiple workspaces" {
   init_state
-  add_account "dev" "Developer" "gh-dev" "$HOME/.ssh/id_dev" \
-    '["'"$HOME"'/workspace/main", "'"$HOME"'/projects"]' "Dev User" "dev@example.com"
+  add_account "$(account_json \
+    --arg id "dev" --arg name "Developer" --arg ssh_alias "gh-dev" \
+    --arg ssh_key_path "$HOME/.ssh/id_dev" \
+    --argjson workspaces '["'"$HOME"'/workspace/main", "'"$HOME"'/projects"]' \
+    --arg git_name "Dev User" --arg git_email "dev@example.com")"
 
   mkdir -p "$HOME/workspace/main/repo1"
   mkdir -p "$HOME/projects/repo2"

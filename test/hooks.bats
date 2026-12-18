@@ -230,8 +230,11 @@ setup_repo_with_own_hook() {
   local link="$TEST_TEMP_DIR/link"
   ln -s "$HOME" "$link"
   init_state
-  add_account "personal" "Personal" "gh-personal" "$HOME/.ssh/id_personal" \
-    '["'"$link"'/workspace/personal"]' "John Doe" "john@personal.com"
+  add_account "$(account_json \
+    --arg id "personal" --arg name "Personal" --arg ssh_alias "gh-personal" \
+    --arg ssh_key_path "$HOME/.ssh/id_personal" \
+    --argjson workspaces '["'"$link"'/workspace/personal"]' \
+    --arg git_name "John Doe" --arg git_email "john@personal.com")"
   save_state
   apply_pre_commit_hook
 
@@ -253,8 +256,11 @@ setup_repo_with_own_hook() {
   local link="$TEST_TEMP_DIR/link"
   ln -s "$HOME" "$link"
   init_state
-  add_account "personal" "Personal" "gh-personal" "$HOME/.ssh/id_personal" \
-    '["'"$link"'/workspace/personal"]' "John Doe" "john@personal.com"
+  add_account "$(account_json \
+    --arg id "personal" --arg name "Personal" --arg ssh_alias "gh-personal" \
+    --arg ssh_key_path "$HOME/.ssh/id_personal" \
+    --argjson workspaces '["'"$link"'/workspace/personal"]' \
+    --arg git_name "John Doe" --arg git_email "john@personal.com")"
   save_state
   apply_pre_commit_hook
 

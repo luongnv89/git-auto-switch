@@ -22,8 +22,7 @@ cmd_add() {
     fi
 
     # Add account to state
-    add_account "$ACCOUNT_ID" "$ACCOUNT_NAME" "$ACCOUNT_SSH_ALIAS" \
-      "$ACCOUNT_SSH_KEY_PATH" "$ACCOUNT_WORKSPACES_JSON" "$ACCOUNT_GIT_NAME" "$ACCOUNT_GIT_EMAIL"
+    add_account "$ACCOUNT_JSON"
 
     # Save state
     save_state

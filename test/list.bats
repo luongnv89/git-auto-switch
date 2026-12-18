@@ -41,8 +41,11 @@ setup_list_command() {
 
 @test "list keeps full-CLI jq to one account projection per account (F-PERF-004)" {
   create_test_state
-  add_account "work" "Work" "gh-work" "$HOME/.ssh/id_work" \
-    '["'"$HOME"'/workspace/work"]' "John Work" "john@work.com"
+  add_account "$(account_json \
+    --arg id "work" --arg name "Work" --arg ssh_alias "gh-work" \
+    --arg ssh_key_path "$HOME/.ssh/id_work" \
+    --argjson workspaces '["'"$HOME"'/workspace/work"]' \
+    --arg git_name "John Work" --arg git_email "john@work.com")"
   save_state
   setup_jq_stub
   : > "$JQ_CALLS_LOG"
@@ -60,8 +63,11 @@ setup_list_command() {
 
 @test "list prints every configured account" {
   create_test_state
-  add_account "work" "Work" "gh-work" "$HOME/.ssh/id_work" \
-    '["'"$HOME"'/workspace/work"]' "John Work" "john@work.com"
+  add_account "$(account_json \
+    --arg id "work" --arg name "Work" --arg ssh_alias "gh-work" \
+    --arg ssh_key_path "$HOME/.ssh/id_work" \
+    --argjson workspaces '["'"$HOME"'/workspace/work"]' \
+    --arg git_name "John Work" --arg git_email "john@work.com")"
   save_state
   setup_list_command
 

@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `add_account` takes a single account JSON object instead of seven
+  positional parameters: the prompt boundary builds one `ACCOUNT_JSON`
+  object, all three call sites pass it, and fields are decoded by name
+  through the same projection the read path uses, so a misordered argument
+  can no longer silently write the wrong field (#109)
 - `rewrite_repo_remotes` no longer repeats its dry-run/probe/log skeleton
   five times: the URL-shape classification lives in `classify_remote_url`
   and the shared sequence in `apply_remote_rewrite`, shrinking the function

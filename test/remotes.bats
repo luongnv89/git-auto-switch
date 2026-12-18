@@ -108,8 +108,11 @@ setup_git_repo_with_remote() {
 
 @test "rewrite_all_remotes processes multiple workspaces" {
   init_state
-  add_account "dev" "Developer" "gh-dev" "$HOME/.ssh/id_dev" \
-    '["'"$HOME"'/workspace/a", "'"$HOME"'/workspace/b"]' "Dev User" "dev@example.com"
+  add_account "$(account_json \
+    --arg id "dev" --arg name "Developer" --arg ssh_alias "gh-dev" \
+    --arg ssh_key_path "$HOME/.ssh/id_dev" \
+    --argjson workspaces '["'"$HOME"'/workspace/a", "'"$HOME"'/workspace/b"]' \
+    --arg git_name "Dev User" --arg git_email "dev@example.com")"
   save_state
 
   setup_git_repo_with_remote "$HOME/workspace/a/repo1" "git@github.com:user/repo1.git"
@@ -548,10 +551,16 @@ EOF
   # gh-personal is a configured alias in config.json — a remote already on
   # another configured alias (none here) ... use a second configured alias.
   init_state
-  add_account "personal" "Personal" "gh-personal" "$HOME/.ssh/id_personal" \
-    '["'"$HOME"'/workspace/personal"]' "John Doe" "john@personal.com"
-  add_account "work" "Work" "gh-work" "$HOME/.ssh/id_work" \
-    '["'"$HOME"'/workspace/work"]' "John Work" "john@work.com"
+  add_account "$(account_json \
+    --arg id "personal" --arg name "Personal" --arg ssh_alias "gh-personal" \
+    --arg ssh_key_path "$HOME/.ssh/id_personal" \
+    --argjson workspaces '["'"$HOME"'/workspace/personal"]' \
+    --arg git_name "John Doe" --arg git_email "john@personal.com")"
+  add_account "$(account_json \
+    --arg id "work" --arg name "Work" --arg ssh_alias "gh-work" \
+    --arg ssh_key_path "$HOME/.ssh/id_work" \
+    --argjson workspaces '["'"$HOME"'/workspace/work"]' \
+    --arg git_name "John Work" --arg git_email "john@work.com")"
   save_state
 
   setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "git@gh-work:owner/repo.git"
@@ -792,8 +801,11 @@ fatal: Could not read from remote repository." \
 
 @test "probe_remote_access passes a spaced key path as a single quoted shell word" {
   init_state
-  add_account "personal" "Personal" "gh-personal" "$HOME/.ssh/my keys/id_rsa" \
-    '["'"$HOME"'/workspace/personal"]' "John Doe" "john@personal.com"
+  add_account "$(account_json \
+    --arg id "personal" --arg name "Personal" --arg ssh_alias "gh-personal" \
+    --arg ssh_key_path "$HOME/.ssh/my keys/id_rsa" \
+    --argjson workspaces '["'"$HOME"'/workspace/personal"]' \
+    --arg git_name "John Doe" --arg git_email "john@personal.com")"
   save_state
   mkdir -p "$HOME/.ssh/my keys"
   touch "$HOME/.ssh/my keys/id_rsa"

@@ -54,11 +54,31 @@ file_mode() {
   stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"
 }
 
+# Name-bound account-object builder for add_account fixtures (issue #109):
+# every value is bound to its field name at the call site, so a fixture can
+# never silently misorder positional parameters, and a field left unbound is
+# a jq compile error that fails the fixture loudly instead of writing a wrong
+# field. Usage: account_json --arg id "work" --arg name "Work" ...
+account_json() {
+  jq -nc "$@" '{
+    id: $id,
+    name: $name,
+    ssh_alias: $ssh_alias,
+    ssh_key_path: $ssh_key_path,
+    workspaces: $workspaces,
+    git_name: $git_name,
+    git_email: $git_email
+  }'
+}
+
 # Helper to create a test state
 create_test_state() {
   init_state
-  add_account "personal" "Personal" "gh-personal" "$HOME/.ssh/id_personal" \
-    '["'"$HOME"'/workspace/personal"]' "John Doe" "john@personal.com"
+  add_account "$(account_json \
+    --arg id "personal" --arg name "Personal" --arg ssh_alias "gh-personal" \
+    --arg ssh_key_path "$HOME/.ssh/id_personal" \
+    --argjson workspaces '["'"$HOME"'/workspace/personal"]' \
+    --arg git_name "John Doe" --arg git_email "john@personal.com")"
 }
 
 # Instrument find(1) via a PATH stub that logs every invocation before

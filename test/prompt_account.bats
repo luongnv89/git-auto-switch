@@ -173,6 +173,15 @@ EOF
   [ "$ACCOUNT_WORKSPACES_JSON" = "[\"$HOME/workspace/e2eacct\",\"~/extra\"]" ]
   [ "$ACCOUNT_GIT_NAME" = "E2E User" ]
   [ "$ACCOUNT_GIT_EMAIL" = "e2e@example.com" ]
+
+  # The single account object every add_account caller now passes (issue #109)
+  [ "$(echo "$ACCOUNT_JSON" | jq -r '.id')" = "e2eacct" ]
+  [ "$(echo "$ACCOUNT_JSON" | jq -r '.name')" = "e2eacct" ]
+  [ "$(echo "$ACCOUNT_JSON" | jq -r '.ssh_alias')" = "gh-e2eacct" ]
+  [ "$(echo "$ACCOUNT_JSON" | jq -r '.ssh_key_path')" = "$HOME/workspace/e2eacct/.ssh/id_ed25519" ]
+  [ "$(echo "$ACCOUNT_JSON" | jq -c '.workspaces')" = "$ACCOUNT_WORKSPACES_JSON" ]
+  [ "$(echo "$ACCOUNT_JSON" | jq -r '.git_name')" = "E2E User" ]
+  [ "$(echo "$ACCOUNT_JSON" | jq -r '.git_email')" = "e2e@example.com" ]
 }
 
 @test "prompt_account_info fix-menu path repairs a duplicate name" {
@@ -230,8 +239,11 @@ EOF
   # $HOME in tests is $TEST_TEMP_DIR/home, so ~/home/... expands to
   # $TEST_TEMP_DIR/home/home/... which contains "$HOME" beyond the prefix.
   init_state
-  add_account "badacct" "Bad Account" "gh-bad" "~/home/.ssh/id_rsa" \
-    "[\"$HOME/workspace/bad\"]" "Bad User" "bad@example.com"
+  add_account "$(account_json \
+    --arg id "badacct" --arg name "Bad Account" --arg ssh_alias "gh-bad" \
+    --arg ssh_key_path "~/home/.ssh/id_rsa" \
+    --argjson workspaces "[\"$HOME/workspace/bad\"]" \
+    --arg git_name "Bad User" --arg git_email "bad@example.com")"
   save_state
 
   local account
@@ -248,8 +260,11 @@ EOF
 
 @test "validate_ssh_connection fails on the selected key despite a working Host github.com entry (issue #69 AC4)" {
   init_state
-  add_account "work" "Work" "gh-work" "$HOME/.ssh/id_work" \
-    '["'"$HOME"'/workspace/work"]' "Wally Work" "wally@work.example"
+  add_account "$(account_json \
+    --arg id "work" --arg name "Work" --arg ssh_alias "gh-work" \
+    --arg ssh_key_path "$HOME/.ssh/id_work" \
+    --argjson workspaces '["'"$HOME"'/workspace/work"]' \
+    --arg git_name "Wally Work" --arg git_email "wally@work.example")"
   save_state
   touch "$HOME/.ssh/id_work"
 
@@ -302,8 +317,11 @@ STUBEOF
 
 @test "validate_ssh_connection succeeds and names the GitHub login when the selected key works (issue #69)" {
   init_state
-  add_account "work" "Work" "gh-work" "$HOME/.ssh/id_work" \
-    '["'"$HOME"'/workspace/work"]' "Wally Work" "wally@work.example"
+  add_account "$(account_json \
+    --arg id "work" --arg name "Work" --arg ssh_alias "gh-work" \
+    --arg ssh_key_path "$HOME/.ssh/id_work" \
+    --argjson workspaces '["'"$HOME"'/workspace/work"]' \
+    --arg git_name "Wally Work" --arg git_email "wally@work.example")"
   save_state
   touch "$HOME/.ssh/id_work"
 
