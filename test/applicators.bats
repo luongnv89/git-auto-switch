@@ -554,8 +554,9 @@ EOF
   [ -z "$hits" ]
 }
 
-@test "flag globals are declared in constants.sh and set once in cmd_apply (issue #110, AC1)" {
+@test "flag globals are declared in constants.sh and set once via parse_flags (issue #110, AC1)" {
   local constants="$PROJECT_ROOT/lib/core/constants.sh"
+  local common="$PROJECT_ROOT/lib/commands/common.sh"
   local apply="$PROJECT_ROOT/lib/commands/apply.sh"
 
   # Declared with set -u safe :- defaults (Bash 3.2 floor).
@@ -563,10 +564,14 @@ EOF
   grep -q 'GAS_NO_PASSPHRASE="${GAS_NO_PASSPHRASE:-false}"' "$constants"
   grep -q 'GAS_DRY_RUN="${GAS_DRY_RUN:-false}"' "$constants"
 
-  # Set once in cmd_apply from the CLI flags.
-  grep -q 'GAS_NO_PASSPHRASE="true"' "$apply"
-  grep -q 'GAS_NO_PROMPT="true"' "$apply"
-  grep -q 'GAS_DRY_RUN="true"' "$apply"
+  # Set once from the CLI flags in the shared parse_flags helper. Issue #112
+  # moved the flag loop out of cmd_apply into lib/commands/common.sh, so the
+  # file target follows the code; the assertions are identical in strength,
+  # and cmd_apply is now pinned to route through the helper.
+  grep -q 'GAS_NO_PASSPHRASE="true"' "$common"
+  grep -q 'GAS_NO_PROMPT="true"' "$common"
+  grep -q 'GAS_DRY_RUN="true"' "$common"
+  grep -q 'parse_flags apply' "$apply"
 }
 
 @test "applicators read the flag globals set -u safe when the globals are unset (issue #110)" {

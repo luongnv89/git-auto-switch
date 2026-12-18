@@ -1,54 +1,23 @@
 #!/usr/bin/env bash
 # Apply configuration from state to system
 
+# Shared command helpers (parse_flags / run_steps / print_summary, issue #112).
+# Resolved from this file's own location (two levels up = repo root) so the
+# helpers load both from the gas entry point and when a bats test sources
+# this file directly.
+_GAS_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$_GAS_REPO_ROOT/lib/commands/common.sh"
+
 cmd_apply() {
   # Check if initialized
   if ! load_state; then
     die "Not initialized. Run 'git-auto-switch init' first."
   fi
 
-  # Parse flags.
-  #   --no-passphrase  explicitly opts out of encrypted-key creation for any
-  #                    keys generated during this run (logged by ensure_ssh_key)
-  #   --yes, -y        non-interactive: never pause for confirmation
-  #   --no-prompt      never prompt (same effect as --yes for apply)
-  #   --dry-run        preview remote changes without applying them (issue #74)
-  # The first non-flag argument remains the account id/alias.
-  # Issue #110 (F-CLEAN-003): the flags are the named globals declared in
-  # lib/core/constants.sh — set once here, read by the applicators, never
-  # threaded through positional string params. The :- init preserves a value
-  # preset in the environment (e.g. the GAS_NO_PASSPHRASE=true test hook).
-  GAS_NO_PASSPHRASE="${GAS_NO_PASSPHRASE:-false}"
-  GAS_NO_PROMPT="${GAS_NO_PROMPT:-false}"
-  GAS_DRY_RUN="${GAS_DRY_RUN:-false}"
-  local target=""
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --no-passphrase)
-        GAS_NO_PASSPHRASE="true"
-        ;;
-      --yes|-y|--no-prompt)
-        GAS_NO_PROMPT="true"
-        ;;
-      --dry-run)
-        GAS_DRY_RUN="true"
-        ;;
-      -h|--help)
-        show_help
-        return 0
-        ;;
-      --*)
-        die "Unknown option for 'apply': $1 (supported: --yes, --no-prompt, --no-passphrase, --dry-run)"
-        ;;
-      *)
-        if [[ -n "$target" ]]; then
-          die "Unexpected extra argument for 'apply': $1"
-        fi
-        target="$1"
-        ;;
-    esac
-    shift
-  done
+  parse_flags apply "$@"
+  if [[ "${GAS_APPLY_HELP_SHOWN:-false}" == true ]]; then
+    return 0
+  fi
 
   # Validate state before applying
   if ! validate_state; then
@@ -65,8 +34,8 @@ cmd_apply() {
   GAS_REMOVED_GIT_WORKSPACES=""
 
   # If an account ID is given, apply that account to the current repo only.
-  if [[ -n "$target" ]]; then
-    apply_to_current_repo "$target"
+  if [[ -n "${GAS_APPLY_TARGET:-}" ]]; then
+    apply_to_current_repo "$GAS_APPLY_TARGET"
     return $?
   fi
 
@@ -83,68 +52,54 @@ cmd_apply() {
   echo
 
   # Step 1: Ensure SSH keys exist
-  log_info "Step 1/5: Checking SSH keys..."
-  for ((i=0; i<account_count; i++)); do
-    local account
-    account=$(get_account_by_index "$i")
-    ensure_ssh_key "$account"
-  done
+  run_steps 5 1 "Checking SSH keys..." _apply_ensure_ssh_keys "$account_count"
 
   # Step 1b: Verify github.com host keys before trusting them.
   log_info "Verifying github.com SSH host keys..."
   ensure_github_known_hosts
 
   # Step 2: Apply SSH config
-  log_info "Step 2/5: Updating SSH config..."
-  apply_ssh_config
+  run_steps 5 2 "Updating SSH config..." apply_ssh_config
 
   # Step 3: Apply Git config
-  log_info "Step 3/5: Updating Git config..."
-  apply_git_config
+  run_steps 5 3 "Updating Git config..." apply_git_config
 
   # Step 4: Install pre-commit hook
-  log_info "Step 4/5: Installing pre-commit hook..."
-  apply_pre_commit_hook
-  configure_global_hooks
+  run_steps 5 4 "Installing pre-commit hook..." _apply_install_hooks
 
   # Step 5: Rewrite remotes
-  log_info "Step 5/5: Rewriting repository remotes..."
-  if [[ "$GAS_DRY_RUN" == "true" ]]; then
-    log_info "Dry-run mode: no changes will be made."
-  fi
-  rewrite_all_remotes
+  run_steps 5 5 "Rewriting repository remotes..." _apply_rewrite_remotes
 
   # Update last_applied in state
   save_state
 
-  echo
-  log_success "Configuration applied successfully!"
-  echo
-  echo "Summary:"
-  echo "  - SSH config updated with $account_count host alias(es)"
-  echo "  - Git includeIf blocks configured for $account_count workspace(s)"
-  echo "  - Pre-commit hook installed at $HOOKS_DIR/pre-commit"
-  # Issue #70 criterion 4: the final summary lists every removed alias and
-  # workspace, not only the mid-run warnings.
-  if [[ -n "${GAS_REMOVED_SSH_ALIASES:-}" ]]; then
-    echo "  - Removed SSH aliases no longer in config.json:"
-    while IFS= read -r removed_alias; do
-      if [[ -n "$removed_alias" ]]; then echo "      - $removed_alias"; fi
-    done <<< "$GAS_REMOVED_SSH_ALIASES"
+  print_summary apply "$account_count"
+}
+
+# _apply_ensure_ssh_keys <account_count> — cmd_apply's Step 1 body (issue
+# #112), moved verbatim so run_steps can drive it.
+_apply_ensure_ssh_keys() {
+  local account_count="$1"
+  for ((i=0; i<account_count; i++)); do
+    local account
+    account=$(get_account_by_index "$i")
+    ensure_ssh_key "$account"
+  done
+}
+
+# _apply_install_hooks — cmd_apply's Step 4 body (issue #112), moved verbatim.
+_apply_install_hooks() {
+  apply_pre_commit_hook
+  configure_global_hooks
+}
+
+# _apply_rewrite_remotes — cmd_apply's Step 5 body (issue #112), moved
+# verbatim: the dry-run notice sits between the step line and the rewrite.
+_apply_rewrite_remotes() {
+  if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
+    log_info "Dry-run mode: no changes will be made."
   fi
-  if [[ -n "${GAS_REMOVED_GIT_WORKSPACES:-}" ]]; then
-    echo "  - Removed workspaces no longer in config.json:"
-    while IFS= read -r removed_ws; do
-      if [[ -n "$removed_ws" ]]; then echo "      - $removed_ws"; fi
-    done <<< "$GAS_REMOVED_GIT_WORKSPACES"
-  fi
-  echo
-  echo "Test SSH connections with:"
-  local ssh_alias
-  while IFS= read -r ssh_alias; do
-    echo "  ssh -T git@$ssh_alias"
-  done <<< "$(echo "$STATE_JSON" | jq -r '.accounts[].ssh_alias // empty')"
-  echo
+  rewrite_all_remotes
 }
 
 # Apply a single account's identity to the current git repository.
