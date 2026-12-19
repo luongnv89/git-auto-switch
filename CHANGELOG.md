@@ -100,6 +100,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#149)
 
 ### Fixed
+- `gas audit` no longer reports an unmapped dotless remote host as an unknown
+  alias: `unknown_alias_in_remote` now reports a host only when
+  `host_is_github_alias` — the same predicate `gas apply` and the workspace
+  remote rewrite use — accepts it, so audit flags exactly the remotes apply
+  would rewrite and leaves internal hosts like `git@git:org/repo` (issue #107)
+  unreported instead of printing `[unknown alias: git]` (#169)
 - The bats jq-call stub in `test/test_helper.bash` now bakes its log path in
   at creation time instead of expanding `JQ_CALLS_LOG` from its own
   environment, so a test that calls a sourced function directly (PATH prefix
