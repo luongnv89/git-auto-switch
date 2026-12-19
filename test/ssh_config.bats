@@ -19,7 +19,8 @@ load test_helper
   ssh_config=$(generate_ssh_config)
 
   # Check that entries are separated (not concatenated on same line)
-  ! echo "$ssh_config" | grep -q "yesHost"
+  run grep -q "yesHost" <<< "$ssh_config"
+  [ "$status" -ne 0 ]
 
   # Check each host has its own line
   local host_count
@@ -79,8 +80,10 @@ EOF
   remove_managed_ssh_config
 
   # Check managed block is removed
-  ! grep -q "$MARKER_START" "$SSH_CONFIG"
-  ! grep -q "Host gh-test" "$SSH_CONFIG"
+  run grep -q "$MARKER_START" "$SSH_CONFIG"
+  [ "$status" -ne 0 ]
+  run grep -q "Host gh-test" "$SSH_CONFIG"
+  [ "$status" -ne 0 ]
 
   # Check other content is preserved
   grep -q "Host existing" "$SSH_CONFIG"
@@ -98,7 +101,8 @@ EOF
   run ensure_github_known_hosts
   [ "$status" -eq 0 ]
   grep -q "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" "$GAS_SSH_KNOWN_HOSTS"
-  ! grep -q "accept-new" "$GAS_SSH_KNOWN_HOSTS"
+  run grep -q "accept-new" "$GAS_SSH_KNOWN_HOSTS"
+  [ "$status" -ne 0 ]
 }
 
 @test "ensure_github_known_hosts aborts on fingerprint mismatch" {
@@ -113,7 +117,8 @@ EOF
   [ "$status" -ne 0 ]
   [[ "$output" == *"mismatch"* ]]
   if [[ -f "$GAS_SSH_KNOWN_HOSTS" ]]; then
-    ! grep -q "FakeAttacker" "$GAS_SSH_KNOWN_HOSTS"
+    run grep -q "FakeAttacker" "$GAS_SSH_KNOWN_HOSTS"
+    [ "$status" -ne 0 ]
   fi
 }
 
@@ -177,7 +182,8 @@ EOF
   [ "$status" -ne 0 ]
   [[ "$output" == *"mismatch"* ]]
   [ "$(wc -l < "$KEYSCAN_CALLS" | tr -d ' ')" -eq 1 ]
-  ! grep -q "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" "$GAS_SSH_KNOWN_HOSTS"
+  run grep -q "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" "$GAS_SSH_KNOWN_HOSTS"
+  [ "$status" -ne 0 ]
 }
 
 @test "ensure_github_known_hosts single awk pass skips comment/blank/malformed lines (issue #127)" {
@@ -196,8 +202,10 @@ EOF
   [ "$status" -eq 0 ]
   # The valid keys are recorded; the noise and the attacker key are not.
   grep -q "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" "$GAS_SSH_KNOWN_HOSTS"
-  ! grep -q "FakeAttacker" "$GAS_SSH_KNOWN_HOSTS"
-  ! grep -q "garbage" "$GAS_SSH_KNOWN_HOSTS"
+  run grep -q "FakeAttacker" "$GAS_SSH_KNOWN_HOSTS"
+  [ "$status" -ne 0 ]
+  run grep -q "garbage" "$GAS_SSH_KNOWN_HOSTS"
+  [ "$status" -ne 0 ]
 }
 
 # --- Issue #97: ssh config Host/IdentityFile validated + escaped on emit -----

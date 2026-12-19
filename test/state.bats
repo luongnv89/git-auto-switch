@@ -232,7 +232,13 @@ load test_helper
   export PATH="$STUB_BIN:$PATH"
   export JQ_CALLS_LOG
 
-  ! read_account_fields 99
+  # Not `run`: bats run executes the command in a subshell, which would
+  # make the cache assertion below vacuous. `|| rc=$?` keeps the call in
+  # this shell — the same errexit-exempt context `!` gave it — and the
+  # status check fails the test mid-body when the call unexpectedly succeeds.
+  local rc=0
+  read_account_fields 99 || rc=$?
+  [ "$rc" -ne 0 ]
   [ -z "${GAS_ACCOUNT_PROJECTION_CACHE[99]+cached}" ]
 }
 
