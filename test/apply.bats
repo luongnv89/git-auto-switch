@@ -137,6 +137,43 @@ setup_test_repo() {
   [[ "$output" == *"Not in a git repository"* ]]
 }
 
+@test "apply --dry-run <id> refuses instead of rewriting remotes (issue #174)" {
+  create_test_state
+  save_state
+  setup_apply_command
+
+  setup_test_repo "$HOME/some/repo" "git@github.com:user/repo.git"
+  cd "$HOME/some/repo"
+
+  run cmd_apply --dry-run "personal"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"--dry-run cannot be combined with a target account"* ]]
+
+  # AC1: the repository's remotes and local identity are untouched.
+  local new_url local_email
+  new_url=$(git -C "$HOME/some/repo" remote get-url origin)
+  local_email=$(git -C "$HOME/some/repo" config --local --get user.email)
+  [ "$new_url" = "git@github.com:user/repo.git" ]
+  [ "$local_email" = "initial@example.com" ]
+}
+
+@test "apply_to_current_repo refuses when GAS_DRY_RUN is set (issue #174)" {
+  create_test_state
+  save_state
+  setup_apply_command
+
+  setup_test_repo "$HOME/some/repo" "git@github.com:user/repo.git"
+  cd "$HOME/some/repo"
+
+  GAS_DRY_RUN=true run apply_to_current_repo "personal"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"--dry-run cannot be combined with a target account"* ]]
+
+  local new_url
+  new_url=$(git -C "$HOME/some/repo" remote get-url origin)
+  [ "$new_url" = "git@github.com:user/repo.git" ]
+}
+
 @test "apply <id> leaves non-github remotes unchanged" {
   create_test_state
   save_state

@@ -121,6 +121,16 @@ _apply_rewrite_remotes() {
 apply_to_current_repo() {
   local key="$1"
 
+  # Issue #174: --dry-run only ever previewed the system-wide remote rewrite
+  # (issue #74). The per-repo path is an atomic "apply now" operation — it sets
+  # the local Git identity and rewrites the origin remote — so it always applied
+  # for real and the flag was silently ignored here. Refuse the combination with
+  # a clear message rather than rewrite the repository's remotes behind the
+  # flag's back.
+  if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
+    die "--dry-run cannot be combined with a target account: 'apply <id>' sets the local Git identity and rewrites the origin remote for real. Run 'git-auto-switch apply --dry-run' (no account) to preview remote changes, or drop --dry-run to apply '$key' now."
+  fi
+
   local account
   account=$(get_account_by_id_or_alias "$key")
   if [[ -z "$account" ]]; then
@@ -201,13 +211,9 @@ apply_to_current_repo() {
       git -C "$repo_root" remote set-url origin "git@github.com:${BASH_REMATCH[2]}"
     fi
   fi
-  # Issue #110: the per-repo path has always applied for real (the historical
-  # call passed no dry-run arg, so --dry-run never reached it); pin
-  # GAS_DRY_RUN=false across the call to keep that behavior exact.
-  local saved_dry_run="${GAS_DRY_RUN:-false}"
-  GAS_DRY_RUN=false
+  # Issue #174: --dry-run is refused at the top of this function, so the shared
+  # rewriter always applies for real on the per-repo path.
   rewrite_repo_remotes "$repo_root" "$ssh_alias"
-  GAS_DRY_RUN="$saved_dry_run"
 
   echo
   log_success "Applied '$id' to $repo_root"
