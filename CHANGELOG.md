@@ -127,6 +127,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (282/282 at baseline) that drifts stale with every test-adding PR; the
   count is omitted so the contributor documentation cannot go stale again
   (#145)
+- AGENTS.md and AGENT_ENVIRONMENT.md stated a stale pytest baseline count
+  (17/17 at baseline) that drifts stale with every test-adding PR and reads
+  differently per environment (the hook reports 17 passed + 1 skipped while
+  `tests/` holds 21 test functions); the count is omitted so the contributor
+  documentation cannot go stale again (#155)
 - The pre-edit safety backup taken when `gas apply` removes a stale managed
   block no longer leaves a world-readable `~/.gitconfig.bak` /
   `~/.ssh/config.bak` next to the config: both remove paths now back up
