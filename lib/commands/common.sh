@@ -181,12 +181,29 @@ print_summary() {
       ;;
     apply)
       local account_count="$1"
+      # Issue #166: a block kept on interactive decline is reported as kept,
+      # never as updated. The :- guards keep this set -u safe when the summary
+      # is rendered outside a cmd_apply run.
+      local ssh_kept="${GAS_SSH_BLOCK_KEPT:-false}"
+      local git_kept="${GAS_GIT_BLOCK_KEPT:-false}"
       echo
-      log_success "Configuration applied successfully!"
+      if [[ "$ssh_kept" == true || "$git_kept" == true ]]; then
+        log_warn "Configuration apply finished with kept managed block(s) — see the summary below"
+      else
+        log_success "Configuration applied successfully!"
+      fi
       echo
       echo "Summary:"
-      echo "  - SSH config updated with $account_count host alias(es)"
-      echo "  - Git includeIf blocks configured for $account_count workspace(s)"
+      if [[ "$ssh_kept" == true ]]; then
+        echo "  - SSH config kept: existing managed block preserved (interactive decline; nothing installed)"
+      else
+        echo "  - SSH config updated with $account_count host alias(es)"
+      fi
+      if [[ "$git_kept" == true ]]; then
+        echo "  - Git includeIf block kept: existing managed block preserved (interactive decline; nothing installed)"
+      else
+        echo "  - Git includeIf blocks configured for $account_count workspace(s)"
+      fi
       echo "  - Pre-commit hook installed at $HOOKS_DIR/pre-commit"
       # Issue #70 criterion 4: the final summary lists every removed alias and
       # workspace, not only the mid-run warnings.

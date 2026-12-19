@@ -373,6 +373,9 @@ apply_ssh_config() {
 
   # Issue #70: warns about unknown aliases; a decline keeps the old block.
   if ! gas_ssh_managed_block_precheck; then
+    # Issue #166: record the keep so the apply summary reports this block as
+    # kept, not updated; the skip itself stays a success (exit 0).
+    GAS_SSH_BLOCK_KEPT=true
     log_info "Keeping existing managed SSH block (aliases preserved)."
     return 0
   fi
