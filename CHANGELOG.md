@@ -104,6 +104,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#149)
 
 ### Fixed
+- `gas apply` now removes the legacy world-readable `~/.gitconfig.bak` /
+  `~/.ssh/config.bak` copies that pre-#159 versions left beside the configs:
+  every apply run — system-wide and per-repo — deletes them through the new
+  `cleanup_legacy_config_backups` helper, so an upgraded machine no longer
+  keeps an over-permissive config copy next to the originals (#160)
 - `gas audit` no longer reports an unmapped dotless remote host as an unknown
   alias: `unknown_alias_in_remote` now reports a host only when
   `host_is_github_alias` — the same predicate `gas apply` and the workspace

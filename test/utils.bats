@@ -172,3 +172,39 @@ load test_helper
   [ -d "$BACKUP_DIR/not-a-timestamp" ]
   [ "$(ls -1 "$BACKUP_DIR" | grep -cE '^[0-9]{8}_[0-9]{6}$')" -eq 1 ]
 }
+
+@test "cleanup_legacy_config_backups removes planted legacy .bak copies (issue #160)" {
+  echo "user.email=x@y.z" > "$GIT_CONFIG"
+  echo "Host gh-stale" > "$SSH_CONFIG"
+  # Simulate the pre-#159 raw cp: a world-readable copy beside the original.
+  cp "$GIT_CONFIG" "$GIT_CONFIG.bak"
+  cp "$SSH_CONFIG" "$SSH_CONFIG.bak"
+  chmod 644 "$GIT_CONFIG.bak" "$SSH_CONFIG.bak"
+
+  run cleanup_legacy_config_backups
+  [ "$status" -eq 0 ]
+  [ ! -e "$GIT_CONFIG.bak" ]
+  [ ! -e "$SSH_CONFIG.bak" ]
+  # The originals are untouched.
+  [ -f "$GIT_CONFIG" ]
+  [ -f "$SSH_CONFIG" ]
+  [[ "$output" == *"Removed legacy world-readable backup copy"* ]]
+}
+
+@test "cleanup_legacy_config_backups is a silent no-op when no legacy copy exists (issue #160)" {
+  run cleanup_legacy_config_backups
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "cleanup_legacy_config_backups leaves other .bak files and directories untouched (issue #160)" {
+  echo "keep" > "$HOME/notes.bak"
+  echo "keep" > "$GIT_CONFIG.bak.old"
+  mkdir -p "$SSH_CONFIG.bak"
+
+  run cleanup_legacy_config_backups
+  [ "$status" -eq 0 ]
+  [ -f "$HOME/notes.bak" ]
+  [ -f "$GIT_CONFIG.bak.old" ]
+  [ -d "$SSH_CONFIG.bak" ]
+}

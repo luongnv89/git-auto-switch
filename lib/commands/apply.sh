@@ -24,6 +24,12 @@ cmd_apply() {
     die "Invalid state. Fix errors and try again."
   fi
 
+  # Issue #160: every apply run removes the legacy world-readable .bak copies
+  # pre-#159 versions left beside the configs (a raw cp outside BACKUP_DIR,
+  # so prune_backups never rotated them). Placed before the per-repo early
+  # return below so `gas apply <id>` remediates upgraded machines too.
+  cleanup_legacy_config_backups
+
   # Issue #70 criterion 4: aliases/workspaces removed from the managed blocks
   # during this run are collected here and listed in the final summary. This
   # init must happen BEFORE the per-repo early return below, because
