@@ -59,9 +59,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them instead of `"true"`/`"false"`/`"dry-run"` string parameters threaded
   through positional arguments (#110). CLI-flag behavior is unchanged, but
   the `:-` defaults preserve a value preset in the environment, so an
-  exported `GAS_NO_PROMPT` / `GAS_NO_PASSPHRASE` / `GAS_DRY_RUN` now takes
-  effect where the string-parameter version ignored it — an environment hook
-  the refactor introduced, now documented in README.md (#177)
+  exported `GAS_NO_PROMPT` / `GAS_DRY_RUN` now takes effect where the
+  string-parameter version ignored it — environment hooks the refactor
+  introduced, now documented in README.md (#177). `GAS_NO_PASSPHRASE` was
+  already an environment hook before #110: `cmd_apply` and `ensure_ssh_key`
+  honored an env-preset value at base 87f828a (#15), and the named global
+  keeps it working
 - The two god modules are split into single-responsibility siblings with no
   behavior change: `lib/state/account.sh` keeps account CRUD and per-field
   validation while the interactive prompt flow and the fix menu move to
@@ -113,7 +116,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gains an "Environment hooks" table (each global's effect, its `false`
   default, and the CLI flag that sets it), and the #110 entry above no longer
   claims "no behavior change" — the `:-` init preserves an env-preset value,
-  which the string-parameter version ignored (#177)
+  which the string-parameter version ignored for those two hooks (#177)
 - `gas apply` no longer claims success and "updated" configs when the user
   interactively declines a managed-block confirm: the decline keeps the
   existing block, installs nothing for that component, and now records the
