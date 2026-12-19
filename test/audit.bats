@@ -133,6 +133,14 @@ setup_git_repo() {
   create_test_state
   save_state
 
+  # A stale GitHub alias: ~/.ssh/config maps gh-old to github.com, so gas
+  # apply would rewrite this remote and audit still flags it — issue #169
+  # keeps reporting exactly the hosts apply would touch.
+  cat > "$SSH_CONFIG" <<'SSHEOF'
+Host gh-old
+  HostName github.com
+SSHEOF
+
   mkdir -p "$HOME/workspace/personal/repo1"
   cd "$HOME/workspace/personal/repo1"
   git init -q
@@ -146,6 +154,29 @@ setup_git_repo() {
   GAS_SCAN_CACHE_TTL=0 run cmd_audit
   [ "$status" -eq 1 ]
   [[ "$output" == *"unknown alias"* ]]
+}
+
+@test "audit does not flag an unmapped dotless host that apply leaves unchanged (issue #169)" {
+  create_test_state
+  save_state
+
+  # Internal-host remote: no ~/.ssh/config entry for 'git' and not a
+  # configured alias, so host_is_github_alias returns 1 and gas apply leaves
+  # the remote unchanged. Audit must not report '[unknown alias: git]'
+  # (issue #169 AC1), and the audit stays clean.
+  mkdir -p "$HOME/workspace/personal/repo1"
+  cd "$HOME/workspace/personal/repo1"
+  git init -q
+  git config user.name "Test User"
+  git config user.email "john@personal.com"
+  git remote add origin "git@git:org/repo.git"
+
+  source "$PROJECT_ROOT/lib/commands/audit.sh"
+  cd "$HOME"
+
+  GAS_SCAN_CACHE_TTL=0 run cmd_audit
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"unknown alias"* ]]
 }
 
 # --- Issue #74: .gas-exclude respected by audit ---
