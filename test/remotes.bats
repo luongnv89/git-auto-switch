@@ -621,6 +621,14 @@ SSHEOF
   [ -z "$output" ]
 }
 
+@test "unknown_alias_in_remote ignores URLs with no scp-style or ssh:// host (issue #169)" {
+  # T1 both sides of the new -z "$host" guard: a URL matching neither regex
+  # has no host to report.
+  run unknown_alias_in_remote "https://gitlab.com/org/repo.git" "gh-personal"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}
+
 @test "unknown_alias_in_remote ignores known alias (issue #71)" {
   run unknown_alias_in_remote "git@gh-personal:owner/repo.git" "gh-personal"
   [ "$status" -eq 1 ]
