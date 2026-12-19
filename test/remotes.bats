@@ -584,10 +584,49 @@ EOF
   [ "$GAS_REWRITE_RESULT" = "skipped" ]
 }
 
-@test "unknown_alias_in_remote detects unknown bare alias (issue #71)" {
+@test "unknown_alias_in_remote ignores an unmapped dotless host that apply leaves unchanged (issue #169)" {
+  # No ~/.ssh/config entry and no known-alias state, so host_is_github_alias
+  # returns 1 and gas apply leaves the remote unchanged; audit must not flag
+  # it as an unknown alias either (issue #169 AC1). Replaces the issue #71
+  # expectation that reported any unconfigured dotless host — that behavior
+  # is removed by issue #169's acceptance criterion.
+  run unknown_alias_in_remote "git@gh-old:owner/repo.git" "gh-personal"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}
+
+@test "unknown_alias_in_remote ignores an unmapped dotless host in ssh:// remotes (issue #169)" {
+  run unknown_alias_in_remote "ssh://git@git/org/repo.git" "gh-personal"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}
+
+@test "unknown_alias_in_remote and host_is_github_alias agree on the same host (issue #169)" {
+  # AC1 alignment: audit reports a dotless host exactly when apply's own
+  # predicate (host_is_github_alias) accepts it and it is not configured.
+  cat > "$SSH_CONFIG" <<'SSHEOF'
+Host gh-old
+  HostName github.com
+SSHEOF
+  run host_is_github_alias "gh-old"
+  [ "$status" -eq 0 ]
   local result
   result=$(unknown_alias_in_remote "git@gh-old:owner/repo.git" "gh-personal")
   [ "$result" = "gh-old" ]
+
+  run host_is_github_alias "git"
+  [ "$status" -eq 1 ]
+  run unknown_alias_in_remote "git@git:org/repo.git" "gh-personal"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}
+
+@test "unknown_alias_in_remote ignores URLs with no scp-style or ssh:// host (issue #169)" {
+  # T1 both sides of the new -z "$host" guard: a URL matching neither regex
+  # has no host to report.
+  run unknown_alias_in_remote "https://gitlab.com/org/repo.git" "gh-personal"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
 }
 
 @test "unknown_alias_in_remote ignores known alias (issue #71)" {

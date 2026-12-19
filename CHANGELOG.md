@@ -104,6 +104,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#149)
 
 ### Fixed
+- `gas audit` no longer reports an unmapped dotless remote host as an unknown
+  alias: `unknown_alias_in_remote` now reports a host only when
+  `host_is_github_alias` — the same predicate `gas apply` and the workspace
+  remote rewrite use — accepts it, so audit flags exactly the remotes apply
+  would rewrite and leaves internal hosts like `git@git:org/repo` (issue #107)
+  unreported instead of printing `[unknown alias: git]` (#169)
 - The bats jq-call stub in `test/test_helper.bash` now bakes its log path in
   at creation time instead of expanding `JQ_CALLS_LOG` from its own
   environment, so a test that calls a sourced function directly (PATH prefix
@@ -125,6 +131,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (282/282 at baseline) that drifts stale with every test-adding PR; the
   count is omitted so the contributor documentation cannot go stale again
   (#145)
+- AGENTS.md and AGENT_ENVIRONMENT.md stated a stale pytest baseline count
+  (17/17 at baseline) that drifts stale with every test-adding PR and reads
+  differently per environment (the hook reports 17 passed + 1 skipped while
+  `tests/` holds 21 test functions); the count is omitted so the contributor
+  documentation cannot go stale again (#155)
 - The pre-edit safety backup taken when `gas apply` removes a stale managed
   block no longer leaves a world-readable `~/.gitconfig.bak` /
   `~/.ssh/config.bak` next to the config: both remove paths now back up

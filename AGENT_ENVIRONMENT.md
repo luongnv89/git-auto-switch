@@ -36,11 +36,11 @@ gitignored). Runtime state lives under `~/.git-auto-switch/`.
 - `make lint` — ShellCheck over `git-auto-switch`, `install-curl.sh`, `lib/**/*.sh`, `scripts/*.sh` (the `node --check` gate for the npm launcher runs in the pre-commit/CI hook stage)
 - `bash scripts/run-bats.sh` — full bats suite, files in parallel (~45 s)
 - `make test` — same suite serially (`bats test/`); one file: `bats test/<command>.bats`
-- `pre-commit run pytest --all-files` — Python launcher tests, 17/17 at baseline (pytest is not installed system-wide)
+- `pre-commit run pytest --all-files` — Python launcher tests (pytest is not installed system-wide)
 - `bash scripts/e2e_test.sh` — CLI end to end against a temporary `HOME`
 - `make version-check` — shipped version copies match `VERSION`; `make all` = lint + test + version-check
 - `make install` then `gas --help` — user-local install to `~/.local/bin` (ensure it is on `PATH`) and a CLI smoke test
 
-Baseline at audit: AMBER — lint, bats and pytest (17/17) green
+Baseline at audit: AMBER — lint, bats and pytest green
 locally; main CI red on the macOS leg. Restoring green is P0 of epic #87, not
 of this task.
