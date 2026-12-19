@@ -375,6 +375,73 @@ EOF
   [ ! -f "$SSH_KEYGEN_ARGS_FILE" ]
 }
 
+@test "ensure_ssh_key aborts when the askpass helper cannot be created (issue #158)" {
+  create_test_state
+  export GAS_SSH_PASSPHRASE="s3cr3t-pass"
+  unset GAS_NO_PASSPHRASE || true
+  setup_ssh_keygen_mock
+
+  local account
+  account=$(get_account "personal")
+
+  # A mktemp stub that fails, installed inside the test body: test_helper's
+  # setup() already ran mktemp -d for this test, and bats' plain `run`
+  # (merged mode) captures output via command substitution and never calls
+  # mktemp, so the stub can only hit the askpass helper creation. Mirrors
+  # the failbin precedent in the apply failure-path test below.
+  mkdir -p "$TEST_TEMP_DIR/failbin"
+  cat > "$TEST_TEMP_DIR/failbin/mktemp" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+  chmod +x "$TEST_TEMP_DIR/failbin/mktemp"
+  export PATH="$TEST_TEMP_DIR/failbin:$PATH"
+
+  run ensure_ssh_key "$account"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Could not create a temporary askpass helper. Aborting."* ]]
+  # The abort happens before keygen: the mock never ran, so no key exists.
+  [ ! -f "$SSH_KEYGEN_ARGS_FILE" ]
+  [ ! -f "$HOME/.ssh/id_personal" ]
+}
+
+@test "ensure_ssh_key removes the askpass helper and aborts when ssh-keygen fails (issue #158)" {
+  create_test_state
+  export GAS_SSH_PASSPHRASE="s3cr3t-pass"
+  unset GAS_NO_PASSPHRASE || true
+
+  local account
+  account=$(get_account "personal")
+
+  # TMPDIR points at a test-controlled directory so the helper-cleanup
+  # assertion is hermetic: the helper is created there and must be gone
+  # after the abort.
+  export TMPDIR="$TEST_TEMP_DIR/askpass-tmp"
+  mkdir -p "$TMPDIR"
+
+  # An ssh-keygen stub that fails, installed inside the test body. No
+  # setup_ssh_keygen_mock here — its exported function would shadow the
+  # PATH stub. Mirrors the setup_ssh_keygen_spy PATH-stub pattern.
+  mkdir -p "$TEST_TEMP_DIR/failbin"
+  cat > "$TEST_TEMP_DIR/failbin/ssh-keygen" <<'EOF'
+#!/usr/bin/env bash
+exit 3
+EOF
+  chmod +x "$TEST_TEMP_DIR/failbin/ssh-keygen"
+  export PATH="$TEST_TEMP_DIR/failbin:$PATH"
+
+  run ensure_ssh_key "$account"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"ssh-keygen failed (exit 3) for account 'personal'. Aborting."* ]]
+  # The errexit guard captured the failure and the helper was removed on
+  # the error path — no gas-askpass.* file may remain in TMPDIR.
+  local leftover
+  leftover=$(find "$TMPDIR" -name 'gas-askpass.*' -print)
+  [ -z "$leftover" ]
+  # No key was generated.
+  [ ! -f "$HOME/.ssh/id_personal" ]
+}
+
 @test "apply <id> converts ssh:// origin to SSH alias" {
   create_test_state
   save_state

@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Bats regression tests pin `ensure_ssh_key`'s encrypted-key error paths for
+  the first time: a failing `mktemp` aborts before keygen with the askpass
+  helper message, and a failing `ssh-keygen` returns non-zero with the
+  `gas-askpass.*` helper removed from `TMPDIR` (#158)
 - Bats regression tests pin the documented fallback behavior of the probe
   environment variables for the first time: `GAS_PROBE_PARALLEL=0` is raised
   to the cap floor of 1 and a non-numeric value falls back to the default
