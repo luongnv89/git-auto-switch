@@ -883,6 +883,55 @@ GITEOF
   [ -n "$(find "$BACKUP_DIR" -name ssh_config -type f | head -1)" ]
 }
 
+@test "cmd_apply removes legacy world-readable .bak copies beside the configs (issue #160 AC1)" {
+  create_test_state
+  save_state
+  setup_apply_command
+  export GAS_NO_PASSPHRASE=true
+
+  # A machine upgraded from a pre-#159 version: raw world-readable copies
+  # beside the configs, outside BACKUP_DIR so prune_backups never rotated them.
+  mkdir -p "$HOME/.ssh"
+  echo "Host gh-stale" > "$SSH_CONFIG"
+  printf '[user]\n\temail = stale@example.com\n' > "$GIT_CONFIG"
+  cp "$SSH_CONFIG" "$SSH_CONFIG.bak"
+  cp "$GIT_CONFIG" "$GIT_CONFIG.bak"
+  chmod 644 "$SSH_CONFIG.bak" "$GIT_CONFIG.bak"
+
+  run cmd_apply --yes
+  [ "$status" -eq 0 ]
+
+  # AC1: no world-readable config copy remains next to the config files.
+  [ ! -e "$SSH_CONFIG.bak" ]
+  [ ! -e "$GIT_CONFIG.bak" ]
+  # The configs themselves survive the apply run.
+  [ -f "$SSH_CONFIG" ]
+  [ -f "$GIT_CONFIG" ]
+}
+
+@test "cmd_apply <id> removes legacy world-readable .bak copies too (issue #160 AC1)" {
+  create_test_state
+  save_state
+  setup_apply_command
+  export GAS_NO_PASSPHRASE=true
+
+  setup_test_repo "$HOME/some/repo" "git@github.com:user/repo.git"
+  cd "$HOME/some/repo"
+
+  echo "Host gh-stale" > "$SSH_CONFIG"
+  printf '[user]\n\temail = stale@example.com\n' > "$GIT_CONFIG"
+  cp "$SSH_CONFIG" "$SSH_CONFIG.bak"
+  cp "$GIT_CONFIG" "$GIT_CONFIG.bak"
+  chmod 644 "$SSH_CONFIG.bak" "$GIT_CONFIG.bak"
+
+  run cmd_apply --yes "personal"
+  [ "$status" -eq 0 ]
+
+  # AC1 on the per-repo apply path as well.
+  [ ! -e "$SSH_CONFIG.bak" ]
+  [ ! -e "$GIT_CONFIG.bak" ]
+}
+
 @test "apply paths keep the previous managed blocks when the rename fails (issue #106)" {
   create_test_state
   save_state
