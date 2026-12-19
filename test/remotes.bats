@@ -1080,6 +1080,83 @@ fatal: Could not read from remote repository." \
   [ "$(git -C "$ws/repo1" remote get-url origin)" = "git@gh-personal:user/repo1.git" ]
 }
 
+# --- Issue #153: documented probe env-value fallbacks (cap floor, default TTL) ---
+
+@test "GAS_PROBE_PARALLEL=0 raises the cap to the documented floor of 1 and still drains (issue #153)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  seed_known_hosts
+  setup_git_ls_remote_stub
+
+  local ws="$HOME/workspace/personal" i
+  for i in 1 2 3; do
+    setup_git_repo_with_remote "$ws/repo$i" "git@github.com:user/repo$i.git"
+  done
+  cd "$HOME"
+
+  # The cap floor raises 0 to 1, so the drain still runs every probe and
+  # rewrites every repo; a cap left at 0 would make each batch check fail
+  # with a division-by-zero arithmetic error instead.
+  GAS_REMOTE_ACCESS_CHECK=true GAS_PROBE_PARALLEL=0 PATH="$GIT_STUB_BIN:$PATH" \
+    rewrite_workspace_remotes "$ws" "gh-personal" > "$TEST_TEMP_DIR/drain.log" 2>&1
+
+  [ "$(ls_remote_call_count)" -eq 3 ]
+  # Positive form: a leading `!` is exempt from bats' errexit and would
+  # never fail the test, so count the matches instead.
+  [ "$(grep -c 'division by 0' "$TEST_TEMP_DIR/drain.log")" -eq 0 ]
+  for i in 1 2 3; do
+    [ "$(git -C "$ws/repo$i" remote get-url origin)" = "git@gh-personal:user/repo$i.git" ]
+  done
+}
+
+@test "non-numeric GAS_PROBE_PARALLEL falls back to the documented cap of 4 (issue #153)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  seed_known_hosts
+  setup_git_ls_remote_sleep_stub
+
+  local ws="$HOME/workspace/personal" i
+  for i in 1 2 3 4 5; do
+    setup_git_repo_with_remote "$ws/repo$i" "git@github.com:user/repo$i.git"
+  done
+  cd "$HOME"
+
+  # The non-numeric value falls back to the documented cap of 4: five 2s
+  # probes overlap into two ~2s rounds (~4s), where the floor's cap of 1
+  # would need five serial rounds (~10s) and blow the bound.
+  GAS_REMOTE_ACCESS_CHECK=true GIT_STUB_SLEEP=2 GAS_PROBE_PARALLEL=abc \
+    PATH="$GIT_STUB_BIN:$PATH" \
+    run assert_completes_within 8 rewrite_workspace_remotes "$ws" "gh-personal"
+  [ "$status" -eq 0 ]
+  [ "$(ls_remote_call_count)" -eq 5 ]
+
+  for i in 1 2 3 4 5; do
+    [ "$(git -C "$ws/repo$i" remote get-url origin)" = "git@gh-personal:user/repo$i.git" ]
+  done
+}
+
+@test "non-numeric GAS_PROBE_CACHE_TTL falls back to the default 300s TTL (issue #153)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  seed_known_hosts
+  setup_git_ls_remote_stub
+
+  # The non-numeric value falls back to the documented default of 300s, so
+  # the verdict cache stays enabled: with the per-run memo cleared, the
+  # second probe is answered from the persistent cache instead of re-running.
+  GAS_PROBE_CACHE_TTL=abc GAS_REMOTE_ACCESS_CHECK=true PATH="$GIT_STUB_BIN:$PATH" \
+    probe_remote_access "git@github.com:user/repo.git" "gh-personal"
+  [ "$(ls_remote_call_count)" -eq 1 ]
+
+  GAS_PROBE_MEMO=""
+  GAS_PROBE_CACHE_TTL=abc GAS_REMOTE_ACCESS_CHECK=true PATH="$GIT_STUB_BIN:$PATH" \
+    probe_remote_access "git@github.com:user/repo.git" "gh-personal"
+  [ "$(ls_remote_call_count)" -eq 1 ]
+}
+
 @test "alias and key lookups do not re-parse state per repo (issue #121)" {
   create_test_state
   save_state
