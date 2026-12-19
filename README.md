@@ -223,6 +223,15 @@ gas apply
 Re-generates `~/.ssh/config`, `~/.gitconfig` includes, the pre-commit hook,
 and rewrites remotes for every workspace.
 
+When the existing managed block contains aliases or workspaces that are no
+longer in `config.json`, `gas apply` asks before removing them. Declining
+the prompt keeps the existing block untouched and installs nothing for that
+component; the remaining steps still run, the final summary reports the
+block as **kept** (not updated), and the command exits 0. Apply is not
+transactional — per-account `~/.gitconfig-<id>` files and other steps may
+already have been written before a decline. `--yes` / `--no-prompt` skip
+the confirm and remove the stale entries without asking.
+
 ## When Things Go Wrong
 
 | Symptom | Command |

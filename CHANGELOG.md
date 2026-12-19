@@ -104,6 +104,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#149)
 
 ### Fixed
+- `gas apply` no longer claims success and "updated" configs when the user
+  interactively declines a managed-block confirm: the decline keeps the
+  existing block, installs nothing for that component, and now records the
+  keep (`GAS_SSH_BLOCK_KEPT` / `GAS_GIT_BLOCK_KEPT`, reset at the start of
+  every run) so the final summary reports the block as kept instead of
+  updated; the outcome stays exit 0 with the remaining steps continuing, is
+  documented in README.md, and is pinned by real-PTY bats fixtures for both
+  the SSH and the Git confirm (#166)
 - `gas apply` now removes the legacy world-readable `~/.gitconfig.bak` /
   `~/.ssh/config.bak` copies that pre-#159 versions left beside the configs:
   every apply run — system-wide and per-repo — deletes them through the new

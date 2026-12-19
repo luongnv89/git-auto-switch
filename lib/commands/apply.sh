@@ -38,6 +38,11 @@ cmd_apply() {
   # themselves with :- for Bash 3.2 set -u safety).
   GAS_REMOVED_SSH_ALIASES=""
   GAS_REMOVED_GIT_WORKSPACES=""
+  # Issue #166: per-run kept-block flags, set by the applicators on an
+  # interactive decline of the managed-block confirm; reset here so one run
+  # never leaks its decline into the next run's summary.
+  GAS_SSH_BLOCK_KEPT=false
+  GAS_GIT_BLOCK_KEPT=false
 
   # If an account ID is given, apply that account to the current repo only.
   if [[ -n "${GAS_APPLY_TARGET:-}" ]]; then
