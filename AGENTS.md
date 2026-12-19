@@ -16,7 +16,7 @@ Agent instructions: this file is the cross-agent source of truth;
 - Lint: `make lint` (ShellCheck on `git-auto-switch`, `install-curl.sh`, `lib/**/*.sh`, `scripts/*.sh`)
 - Test one file: `bats test/<command>.bats`
 - Test all: `bash scripts/run-bats.sh` (~45 s, files in parallel); `make test` runs the same suite serially
-- Python launcher tests: `pre-commit run pytest --all-files` (17/17 at baseline; pytest is not installed system-wide)
+- Python launcher tests: `pre-commit run pytest --all-files` (pytest is not installed system-wide)
 - Environment: toolchain pins, env vars, and install/run notes in `AGENT_ENVIRONMENT.md`; verify the toolchain with `make check-deps`. No required env vars beyond `HOME`
 - CLI end to end: `bash scripts/e2e_test.sh` (runs `gas` against a temporary `HOME`)
 - Versions: `make version-check`; on a release bump run `scripts/check-version.sh --sync`, never edit the copies of `VERSION` by hand
