@@ -81,7 +81,8 @@ load test_helper
   # Must resolve the repo hook via --git-dir (ignores core.hooksPath), never
   # --git-path (which would honor core.hooksPath and miss .git/hooks).
   echo "$content" | grep -q 'git rev-parse --git-dir'
-  ! echo "$content" | grep -q 'git rev-parse --git-path'
+  run grep -q 'git rev-parse --git-path' <<< "$content"
+  [ "$status" -ne 0 ]
 }
 
 @test "generate_chained_hook never executes itself (no self-recursion, issue #73)" {
@@ -89,7 +90,8 @@ load test_helper
   content=$(generate_chained_hook "pre-push")
   # The wrapper installed at $HOOKS_DIR/<type> must not call
   # "$GAS_HOOKS_DIR/$hook_type" (that would be itself -> infinite recursion).
-  ! echo "$content" | grep -q 'GAS_HOOKS_DIR'
+  run grep -q 'GAS_HOOKS_DIR' <<< "$content"
+  [ "$status" -ne 0 ]
   # ...and must guard the repo hook against being $0.
   echo "$content" | grep -q '"\$REPO_HOOK" != "\$0"'
 }

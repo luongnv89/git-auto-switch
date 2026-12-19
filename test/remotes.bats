@@ -268,7 +268,8 @@ setup_git_repo_with_remote() {
 
   [ "$(find_call_count)" -eq 1 ]
   echo "$repos" | grep -q "personal/repo1"
-  ! echo "$repos" | grep -q "other/repo2"
+  run grep -q "other/repo2" <<< "$repos"
+  [ "$status" -ne 0 ]
 }
 
 # --- Issues #119/#125: pruned walk, no dirname fork, cache/backup retention ---
@@ -314,7 +315,8 @@ EOF
   repos=$(GAS_SCAN_CACHE_TTL=0 find_git_repos "$ws")
 
   echo "$repos" | grep -q "personal/repo1"
-  ! echo "$repos" | grep -q "nested"
+  run grep -q "nested" <<< "$repos"
+  [ "$status" -ne 0 ]
 }
 
 @test "find_git_repos evicts scan-cache files older than the TTL (issue #125)" {
@@ -664,7 +666,8 @@ EOF
 @test "repo_is_excluded returns false when no .gas-exclude (issue #74)" {
   local dir="$TEST_TEMP_DIR/somerepo"
   mkdir -p "$dir"
-  ! repo_is_excluded "$dir"
+  run repo_is_excluded "$dir"
+  [ "$status" -ne 0 ]
 }
 
 # --- Issue #71 criterion 4 / R5: audit must not flag deliberately non-GitHub hosts ---
@@ -717,7 +720,8 @@ SSHEOF
   grep -q -- "-i '$HOME/.ssh/id_personal'" "$GIT_STUB_LOG"
   grep -q -- "-o IdentitiesOnly=yes" "$GIT_STUB_LOG"
   grep -q -- "-o StrictHostKeyChecking=yes" "$GIT_STUB_LOG"
-  ! grep -q -- "accept-new" "$GIT_STUB_LOG"
+  run grep -q -- "accept-new" "$GIT_STUB_LOG"
+  [ "$status" -ne 0 ]
 }
 
 @test "rewrite_repo_remotes reports broken and leaves the remote unchanged when access is denied (issue #74)" {
@@ -862,7 +866,8 @@ fatal: Could not read from remote repository." \
   # The constructed GIT_SSH_COMMAND keeps the spaced path one shell word
   grep -q -- "-i '$HOME/.ssh/my keys/id_rsa'" "$GIT_STUB_LOG"
   # ...and no unquoted variant that would word-split
-  ! grep -q -- "-i $HOME/.ssh/my keys/id_rsa" "$GIT_STUB_LOG"
+  run grep -q -- "-i $HOME/.ssh/my keys/id_rsa" "$GIT_STUB_LOG"
+  [ "$status" -ne 0 ]
 }
 
 @test "probe_remote_access refuses a key path with shell metacharacters" {
@@ -1273,9 +1278,12 @@ EOF
   grep -q $'git@github.com:user/repo-stalessh.git\tgh-personal' <<< "$out"
   # Non-rewrite shapes emit nothing: dotted real host, other URL format,
   # already on the target alias.
-  ! grep -q 'repo-dotted' <<< "$out"
-  ! grep -q 'repo-other' <<< "$out"
-  ! grep -q 'repo-already' <<< "$out"
+  run grep -q 'repo-dotted' <<< "$out"
+  [ "$status" -ne 0 ]
+  run grep -q 'repo-other' <<< "$out"
+  [ "$status" -ne 0 ]
+  run grep -q 'repo-already' <<< "$out"
+  [ "$status" -ne 0 ]
   [ "$(grep -c '' <<< "$out")" -eq 5 ]
 }
 
@@ -1289,9 +1297,14 @@ EOF
   body=$(awk '/^gas_probe_requests_for_repos\(\)/{s=1} s{print} s&&/^}/{exit}' "$src")
   [ -n "$body" ]
   grep -q 'classify_remote_url' <<< "$body"
-  ! grep -q 'case "\$origin_url"' <<< "$body"
-  ! grep -q 'https://github.com/' <<< "$body"
-  ! grep -q 'ssh://git@github.com/' <<< "$body"
-  ! grep -q '=~ \^git@' <<< "$body"
-  ! grep -q '=~ \^ssh://git@' <<< "$body"
+  run grep -q 'case "\$origin_url"' <<< "$body"
+  [ "$status" -ne 0 ]
+  run grep -q 'https://github.com/' <<< "$body"
+  [ "$status" -ne 0 ]
+  run grep -q 'ssh://git@github.com/' <<< "$body"
+  [ "$status" -ne 0 ]
+  run grep -q '=~ \^git@' <<< "$body"
+  [ "$status" -ne 0 ]
+  run grep -q '=~ \^ssh://git@' <<< "$body"
+  [ "$status" -ne 0 ]
 }

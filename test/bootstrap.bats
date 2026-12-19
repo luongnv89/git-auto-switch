@@ -70,7 +70,8 @@ setup() {
   run grep -c 'echo "${missing\[\*\]:-}"' "$PROJECT_ROOT/lib/bootstrap_detect.sh"
   [ "$status" -eq 0 ]
   [ "$output" -ge 1 ]
-  ! grep -q 'echo "${missing\[\*\]}"' "$PROJECT_ROOT/lib/bootstrap_detect.sh"
+  run grep -q 'echo "${missing\[\*\]}"' "$PROJECT_ROOT/lib/bootstrap_detect.sh"
+  [ "$status" -ne 0 ]
 }
 
 # --------------------------------------------------------------------------
@@ -130,7 +131,8 @@ setup() {
   # executed as a file argument — no 'curl | bash' anywhere in the bootstrap
   # module family. install_homebrew lives in lib/bootstrap_install.sh since
   # the #111 split.
-  ! grep -q 'curl[^|]*| *bash' "$PROJECT_ROOT"/lib/bootstrap*.sh
+  run grep -q 'curl[^|]*| *bash' "$PROJECT_ROOT"/lib/bootstrap*.sh
+  [ "$status" -ne 0 ]
   grep -q '/bin/bash "\$tmp_file"' "$PROJECT_ROOT/lib/bootstrap_install.sh"
   grep -q 'mktemp' "$PROJECT_ROOT/lib/bootstrap_install.sh"
 }
@@ -140,18 +142,21 @@ setup() {
 # --------------------------------------------------------------------------
 
 @test "npm launcher carries no detection or install copy" {
-  ! grep -q 'function detectOS\|function installPackage\|function installHomebrew' \
+  run grep -q 'function detectOS\|function installPackage\|function installHomebrew' \
     "$PROJECT_ROOT/bin/git-auto-switch.js"
+  [ "$status" -ne 0 ]
 }
 
 @test "pip launcher carries no detection or install copy" {
-  ! grep -q 'def detect_os\|def install_package\|def install_homebrew' \
+  run grep -q 'def detect_os\|def install_package\|def install_homebrew' \
     "$PROJECT_ROOT/git_auto_switch/cli.py"
+  [ "$status" -ne 0 ]
 }
 
 @test "install-curl.sh carries no detection or install copy" {
-  ! grep -q '^detect_os()\|^detect_package_manager()\|^install_homebrew()' \
+  run grep -q '^detect_os()\|^detect_package_manager()\|^install_homebrew()' \
     "$PROJECT_ROOT/install-curl.sh"
+  [ "$status" -ne 0 ]
 }
 
 @test "install-curl.sh delegates dep ensure to the shared bootstrap" {

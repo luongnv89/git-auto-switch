@@ -36,8 +36,10 @@ EOF
   remove_managed_ssh_config
 
   # Managed block should be removed
-  ! grep -q "gh-old" "$SSH_CONFIG"
-  ! grep -q "$MARKER_START" "$SSH_CONFIG"
+  run grep -q "gh-old" "$SSH_CONFIG"
+  [ "$status" -ne 0 ]
+  run grep -q "$MARKER_START" "$SSH_CONFIG"
+  [ "$status" -ne 0 ]
 
   # Other content should remain
   grep -q "existing-host" "$SSH_CONFIG"
@@ -225,7 +227,8 @@ EOF
   [[ "$output" == *"gh-stale"* ]]
   [[ "$output" == *"not in config.json"* ]]
   # Block should be removed
-  ! grep -q "$MARKER_START" "$SSH_CONFIG"
+  run grep -q "$MARKER_START" "$SSH_CONFIG"
+  [ "$status" -ne 0 ]
 }
 
 @test "extract_managed_git_workspaces lists gitdir paths from managed block (issue #70)" {
@@ -276,7 +279,8 @@ EOF
   grep -q "$MARKER_START" "$backup_file"
 
   # The managed block was still removed from the live config
-  ! grep -q "$MARKER_START" "$GIT_CONFIG"
+  run grep -q "$MARKER_START" "$GIT_CONFIG"
+  [ "$status" -ne 0 ]
   grep -q "Existing User" "$GIT_CONFIG"
 }
 
@@ -306,7 +310,8 @@ EOF
   grep -q "$MARKER_START" "$backup_file"
 
   # The managed block was still removed from the live config
-  ! grep -q "$MARKER_START" "$SSH_CONFIG"
+  run grep -q "$MARKER_START" "$SSH_CONFIG"
+  [ "$status" -ne 0 ]
   grep -q "existing-host" "$SSH_CONFIG"
 }
 
