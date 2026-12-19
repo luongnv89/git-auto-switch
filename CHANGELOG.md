@@ -175,6 +175,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rename once, so an interrupted apply leaves the previous managed block
   intact and a symlinked `~/.ssh/config` / `~/.gitconfig` is written through
   instead of being replaced by a plain file (#106)
+- The `make coverage` kcov install hint no longer names `sudo apt-get install
+  kcov` unqualified: Ubuntu 24.04 (noble) carries no kcov package, so the hint
+  now keeps the working methods (`brew install kcov` on macOS, apt where apt
+  carries kcov, e.g. Ubuntu 26.04) and points to COVERAGE.md's pinned source
+  build for noble (#162)
 
 ## [0.3.0] - 2026-09-16
 
