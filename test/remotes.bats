@@ -1102,8 +1102,9 @@ fatal: Could not read from remote repository." \
     rewrite_workspace_remotes "$ws" "gh-personal" > "$TEST_TEMP_DIR/drain.log" 2>&1
 
   [ "$(ls_remote_call_count)" -eq 3 ]
-  # Positive form: a leading `!` is exempt from bats' errexit and would
-  # never fail the test, so count the matches instead.
+  # Positive form: count the matches and assert zero — on the pinned
+  # bats-core v1.14.0 a bang-prefixed `! grep -q` fails the test too, but
+  # the count form keeps the pattern visible in bats' failure output.
   [ "$(grep -c 'division by 0' "$TEST_TEMP_DIR/drain.log")" -eq 0 ]
   for i in 1 2 3; do
     [ "$(git -C "$ws/repo$i" remote get-url origin)" = "git@gh-personal:user/repo$i.git" ]
