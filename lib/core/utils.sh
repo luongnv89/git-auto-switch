@@ -201,6 +201,24 @@ create_backup() {
   prune_backups
 }
 
+# Remove legacy world-readable backup copies beside the configs (issue #160).
+# Pre-#159 versions took their pre-remove safety copy with a raw
+# cp "$CFG" "$CFG.bak" next to the original, inheriting the default umask
+# (typically 0644) and writing outside BACKUP_DIR, so prune_backups never
+# rotated those copies and upgraded machines keep them indefinitely. Only
+# the two exact legacy paths are candidates — a directory or any other .bak
+# file is left untouched. Always returns 0: cleanup never fails the caller.
+cleanup_legacy_config_backups() {
+  local legacy
+  for legacy in "$GIT_CONFIG.bak" "$SSH_CONFIG.bak"; do
+    [[ -f "$legacy" ]] || continue
+    if rm -f "$legacy" 2>/dev/null; then
+      log_info "Removed legacy world-readable backup copy: $legacy"
+    fi
+  done
+  return 0
+}
+
 # Resolve a file path through its symlink chain to the final target, so a
 # write "through" a symlinked dotfile lands on the target and never replaces
 # the link itself. Bash 3.2/macOS portable: no readlink -f. A path that is
