@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Bats regression tests pin the documented fallback behavior of the probe
+  environment variables for the first time: `GAS_PROBE_PARALLEL=0` is raised
+  to the cap floor of 1 and a non-numeric value falls back to the default
+  cap of 4, so the drain still completes and rewrites every repo, and a
+  non-numeric `GAS_PROBE_CACHE_TTL` falls back to the default 300-second TTL
+  so the verdict cache stays enabled (#153)
 - Bats regression tests pin the probe-verdict cache's TTL behavior for the
   first time: a verdict entry older than `GAS_PROBE_CACHE_TTL` triggers a
   fresh access probe, and the next prime (`gas_prime_probe_verdicts`) evicts
