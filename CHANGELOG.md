@@ -111,6 +111,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#149)
 
 ### Fixed
+- The bats suite's absence assertions no longer pass vacuously mid-body:
+  bash exempts `!`-inverted commands from errexit and the ERR trap, so a
+  bare `! grep -q` failed the test only as the body's last command. All 35
+  bare-`!` sites across seven test files now route through `run` plus a
+  `[ "$status" -ne 0 ]` check (the `test/apply.bats` idiom), and
+  `test/negated_assertions.bats` demonstrates on a nested bats run that a
+  mid-body absence assertion fails when the asserted-absent content is
+  present (#165)
 - The `GAS_NO_PROMPT` / `GAS_DRY_RUN` environment hooks the #110 named-global
   refactor introduced are now documented instead of undocumented: README.md
   gains an "Environment hooks" table (each global's effect, its `false`

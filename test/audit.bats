@@ -49,7 +49,8 @@ setup_git_repo() {
 
   # Remote uses github.com but not the SSH alias
   echo "$origin_url" | grep -q "github.com"
-  ! echo "$origin_url" | grep -q "gh-personal"
+  run grep -q "gh-personal" <<< "$origin_url"
+  [ "$status" -ne 0 ]
 }
 
 @test "audit fix removes local user.email" {
