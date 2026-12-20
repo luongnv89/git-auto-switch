@@ -586,6 +586,27 @@ EOF
   [ "$GAS_REWRITE_RESULT" = "skipped" ]
 }
 
+# --- Issue #171: the dispatch's catch-all skip arm (skip_other URL shapes) ---
+
+@test "rewrite_repo_remotes leaves an unrecognized URL shape unchanged and reports skipped (issue #171)" {
+  create_test_state
+  save_state
+
+  # https on a non-GitHub host matches no recognized shape, so
+  # classify_remote_url leaves GAS_CLASSIFY_KIND at "skip_other" and the
+  # dispatch's catch-all *) arm must leave the remote unchanged and report
+  # the skipped result (issue #171 AC1).
+  setup_git_repo_with_remote "$HOME/workspace/personal/repo1" "https://gitlab.com/user/repo.git"
+
+  rewrite_repo_remotes "$HOME/workspace/personal/repo1" "gh-personal"
+
+  cd "$HOME/workspace/personal/repo1"
+  local new_url
+  new_url=$(git remote get-url origin)
+  [ "$new_url" = "https://gitlab.com/user/repo.git" ]
+  [ "$GAS_REWRITE_RESULT" = "skipped" ]
+}
+
 @test "unknown_alias_in_remote ignores an unmapped dotless host that apply leaves unchanged (issue #169)" {
   # No ~/.ssh/config entry and no known-alias state, so host_is_github_alias
   # returns 1 and gas apply leaves the remote unchanged; audit must not flag
