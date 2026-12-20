@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-20
+
 ### Added
 - Bats regression tests pin `cmd_apply`'s help early-return branch for the
   first time: `cmd_apply --help` and `cmd_apply -h` print the usage text and
@@ -40,6 +42,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no whitelist — and `test/module_lines_check.bats` pins the guard, so a
   module cannot regrow past the ceiling undetected; `make lint` runs it
   (#175)
+
+- Repository automation now includes pre-commit and pre-push quality gates,
+  lean Linux/macOS CI, static analysis, end-to-end verification skills, and
+  agent instructions (#75)
+- A repository can now contain a `.gas-exclude` file to opt out of apply and
+  audit scans, with HTTPS remotes following the same exclusion rules (#74)
+- Workspace summaries now report rewritten, skipped, and broken repository
+  counts, and stale bare-alias remotes already known to gas can be repaired
+  during apply (#71)
+- Bats regression tests pin managed-SSH-alias extraction across multiple
+  hosts, missing blocks or files, irregular whitespace, and non-managed
+  `Host` lines, and the flag-refactor guard now catches unquoted positional
+  reads as well as quoted ones (#92, #178)
 
 ### Changed
 - The per-repo apply function no longer accretes every step inline:
@@ -142,6 +157,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ssh_known_hosts.sh` and `ssh_keygen.sh`, so no module in the library
   tree exceeds the 400-line ceiling (#175)
 
+- CI and local hooks now pin pip-installed tools and every pre-commit hook
+  to immutable versions or commit SHAs; a weekly workflow proposes hook
+  updates only after the SHA-pin guard passes (#77, #79, #76, #100)
+- Local verification and IDD artifacts (`.verify/`, `.idd/cache/`,
+  `.idd.yml`, and local analysis reports) are ignored so runs no longer
+  dirty the working tree or get committed accidentally (#78, #209)
+- The PR template and contributor/agent documentation now record the
+  Decision Record/Reproduction convention, toolchain and test commands,
+  and the `AGENTS.md` / `CLAUDE.md` entry-point relationship (#83, #84,
+  #88, #89, #90)
+- SSH-key setup now names the account in prompts, detects suspicious
+  doubled-HOME paths, asks before generating keys for an existing account,
+  and fails clearly when non-interactive (#72)
+- Removing managed SSH/Git configuration now lists aliases and workspaces
+  absent from `config.json`, asks for interactive confirmation, and warns
+  instead in non-interactive runs (#70)
+- Global hook setup now warns before replacing an existing
+  `core.hooksPath`, and chained `pre-push` / `commit-msg` wrappers preserve
+  repository-owned hooks (#73)
+- The full CI suite now runs on pull requests as well as pushes (#93)
+
 ### Fixed
 - The bats suite's absence assertions no longer pass vacuously mid-body:
   bash exempts `!`-inverted commands from errexit and the ERR trap, so a
@@ -235,6 +271,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the shared rewriter prints its existing `[dry-run]` Old/New preview —
   so the origin remote and local identity stay unchanged while the preview
   is printed (#179)
+- `gas remove` without an ID now prompts for an account instead of aborting
+  on an unbound `$1` under `set -u` (#75)
+- SSH authentication checks now bypass `~/.ssh/config`, disable agent and
+  extra identities, and parse the GitHub login so another key cannot cause
+  a false positive (#69)
+- Managed SSH alias extraction now uses portable `sed -E`, fixing alias
+  detection with BSD/macOS sed (#91)
+- Workspace and generated-hook path matching now canonicalizes logical and
+  physical paths, fixing the pre-commit email guard behind macOS symlinked
+  temp directories (#93)
+- State loading now schema/type-checks account fields with clear errors,
+  and workspace JSON is built with jq so spaces and quotes no longer abort
+  `gas add` or corrupt state (#94, #101)
+- Git and SSH config emission now validates and escapes account IDs,
+  workspaces, aliases, and key paths; spaced key paths are quoted and
+  unsafe shell/config characters are rejected before anything is written
+  (#95, #96, #97, #98)
+- `install-curl.sh` now fails closed when no checksum is supplied, deletes
+  unverified downloads, rejects absolute or `../` tar members, and requires
+  `--allow-unverified` as the explicit override (#99)
+- Encrypted SSH-key generation now feeds the passphrase through a scoped
+  `SSH_ASKPASS` helper instead of `ssh-keygen -N`, keeping it out of
+  world-readable process arguments while preserving `--no-passphrase`
+  (#104)
 
 ## [0.3.0] - 2026-09-16
 
