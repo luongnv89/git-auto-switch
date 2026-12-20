@@ -1031,6 +1031,9 @@ EOF
   [[ "$output" == *"Could not rename the temp file over $SSH_CONFIG"* ]]
   grep -qF "$SSH_CONFIG" "$MV_CALL_LOG"
   cmp -s "$TEST_TEMP_DIR/ssh.before" "$SSH_CONFIG"
+  # The failed SSH rewrite must not touch the Git config either; the
+  # pre-split combined fixture (issue #106) pinned both configs byte-identical.
+  cmp -s "$TEST_TEMP_DIR/git.before" "$GIT_CONFIG"
   run find "$HOME/.ssh" -maxdepth 1 -name '.gas-managed.*' -print
   [ "$status" -eq 0 ]
   [ -z "$output" ]
