@@ -969,7 +969,7 @@ GITEOF
   [ ! -e "$GIT_CONFIG.bak" ]
 }
 
-@test "apply paths keep the previous managed blocks when the rename fails (issue #106)" {
+setup_atomic_rename_failure_fixture() {
   create_test_state
   save_state
 
@@ -996,15 +996,22 @@ GITEOF
   cp "$SSH_CONFIG" "$TEST_TEMP_DIR/ssh.before"
   cp "$GIT_CONFIG" "$TEST_TEMP_DIR/git.before"
 
-  # A mv stub that fails: the atomic rename never happens
+  # Log the failed rename so each applicator test proves its own path ran.
+  export MV_CALL_LOG="$TEST_TEMP_DIR/mv.calls"
+  : > "$MV_CALL_LOG"
   mkdir -p "$TEST_TEMP_DIR/failbin"
   cat > "$TEST_TEMP_DIR/failbin/mv" <<'EOF'
 #!/usr/bin/env bash
+printf '%s\n' "$*" >> "$MV_CALL_LOG"
 exit 1
 EOF
   chmod +x "$TEST_TEMP_DIR/failbin/mv"
+}
 
-  # Real entry-point semantics: set -e aborts on the first failed rewrite
+@test "apply_ssh_config keeps the previous managed block when the rename fails (issue #106)" {
+  setup_atomic_rename_failure_fixture
+
+  # Real entry-point semantics: set -e propagates this applicator's failure.
   run bash -c '
     set -e
     export PATH="'"$TEST_TEMP_DIR"'/failbin:$PATH"
@@ -1019,12 +1026,42 @@ EOF
     source "'"$PROJECT_ROOT"'/lib/applicators/git.sh"
     load_state
     GAS_NO_PROMPT=true apply_ssh_config
+  '
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Could not rename the temp file over $SSH_CONFIG"* ]]
+  grep -qF "$SSH_CONFIG" "$MV_CALL_LOG"
+  cmp -s "$TEST_TEMP_DIR/ssh.before" "$SSH_CONFIG"
+  run find "$HOME/.ssh" -maxdepth 1 -name '.gas-managed.*' -print
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "apply_git_config keeps the previous managed block when the rename fails (issue #167 AC1)" {
+  setup_atomic_rename_failure_fixture
+
+  # Run Git independently: the SSH failure must not abort before this path.
+  run bash -c '
+    set -e
+    export PATH="'"$TEST_TEMP_DIR"'/failbin:$PATH"
+    source "'"$PROJECT_ROOT"'/lib/core/constants.sh"
+    source "'"$PROJECT_ROOT"'/lib/core/logger.sh"
+    source "'"$PROJECT_ROOT"'/lib/core/utils.sh"
+    source "'"$PROJECT_ROOT"'/lib/state/state.sh"
+    source "'"$PROJECT_ROOT"'/lib/state/account.sh"
+    source "'"$PROJECT_ROOT"'/lib/generators/ssh_config.sh"
+    source "'"$PROJECT_ROOT"'/lib/generators/git_config.sh"
+    source "'"$PROJECT_ROOT"'/lib/applicators/ssh.sh"
+    source "'"$PROJECT_ROOT"'/lib/applicators/git.sh"
+    load_state
     GAS_NO_PROMPT=true apply_git_config
   '
   [ "$status" -ne 0 ]
-  # Both configs are byte-identical: the previous managed blocks survive
-  cmp -s "$TEST_TEMP_DIR/ssh.before" "$SSH_CONFIG"
+  [[ "$output" == *"Could not rename the temp file over $GIT_CONFIG"* ]]
+  grep -qF "$GIT_CONFIG" "$MV_CALL_LOG"
   cmp -s "$TEST_TEMP_DIR/git.before" "$GIT_CONFIG"
+  run find "$HOME" -maxdepth 1 -name '.gas-managed.*' -print
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
 }
 
 # --- Issue #166: interactive decline of the managed-block confirm ---
