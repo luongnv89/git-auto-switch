@@ -188,6 +188,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now keeps the working methods (`brew install kcov` on macOS, apt where apt
   carries kcov, e.g. Ubuntu 26.04) and points to COVERAGE.md's pinned source
   build for noble (#162)
+- `make coverage` with kcov installed no longer exits non-zero on the
+  documented kcov PS4/BASH_SOURCE `set -u` tracing artifacts: the coverage
+  target's kcov branch delegates to `scripts/kcov-bats-coverage.sh`, which
+  pair-parses the bats TAP stream, tolerates the allowlisted artifacts
+  matched by test file + test name (line numbers drift), prints the bash
+  coverage percentage from coverage.json, and fails closed on any
+  non-allowlisted failure or malformed stream (#163)
 
 ## [0.3.0] - 2026-09-16
 
