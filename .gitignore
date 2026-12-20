@@ -37,3 +37,10 @@ __pycache__/
 # npm build artifacts
 node_modules/
 *.tgz
+.idd/cache/
+
+# Local agent files
+.idd.yml
+CODE_REVIEW.md
+MODERNIZATION_PLAN.md
+MODERNIZATION_REPORT.md
