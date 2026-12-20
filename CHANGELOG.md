@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fresh access probe, and the next prime (`gas_prime_probe_verdicts`) evicts
   expired `probe-*` files from the cache directory while fresh ones are
   kept (#152)
+- `scripts/check-module-lines.sh` guards the 400-line module ceiling with an
+  awk line count over every `lib/**/*.sh` module — the whole library tree,
+  no whitelist — and `test/module_lines_check.bats` pins the guard, so a
+  module cannot regrow past the ceiling undetected; `make lint` runs it
+  (#175)
 
 ### Changed
 - The five copy-pasted fix-menu editors are collapsed into one parameterized
@@ -117,6 +122,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `read_account_fields` + `_create_git_config_file_from_fields` in #148,
   leaving the wrapper with zero callers repo-wide, with no behavior change
   (#149)
+- The three oversized library modules are split into single-responsibility
+  siblings with no behavior change: `lib/applicators/remotes.sh` (1010 to
+  334 lines) sources `remotes_scan.sh`, `remotes_alias.sh` and
+  `remotes_probe.sh`, `lib/state/state.sh` (497 to 318) sources
+  `state_query.sh`, and `lib/applicators/ssh.sh` (442 to 215) sources
+  `ssh_known_hosts.sh` and `ssh_keygen.sh`, so no module in the library
+  tree exceeds the 400-line ceiling (#175)
 
 ### Fixed
 - The bats suite's absence assertions no longer pass vacuously mid-body:

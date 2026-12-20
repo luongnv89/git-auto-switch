@@ -18,6 +18,9 @@ lint:
 	@echo "Running ShellCheck..."
 	@shellcheck --source-path=lib $(SCRIPTS)
 	@echo "ShellCheck passed!"
+	@echo "Checking module line counts (400-line ceiling, issue #175)..."
+	@bash scripts/check-module-lines.sh
+	@echo "Module line counts passed!"
 
 ## Testing
 test:
