@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# State management - load, save, validate JSON config
+# State management - load, save, validate JSON config.
+#
+# The account query projections live in a sibling module sourced below
+# (issue #175, F-CLEAN-004), so every consumer keeps one path in:
+#   lib/state/state_query.sh   account query/projection helpers
 
 # Global state variable
 STATE_JSON=""
 
-# The projection cache is bounded by the current account count. Comparing the
-# exact source string invalidates every entry after a state write without a
-# checksum subprocess.
-GAS_ACCOUNT_PROJECTION_CACHE=()
-GAS_ACCOUNT_PROJECTION_CACHE_SOURCE=""
+_STATE_LIB_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/state/state_query.sh
+source "$_STATE_LIB_DIR/state_query.sh"
+unset _STATE_LIB_DIR
 
 # Initialize empty state
 init_state() {
@@ -312,186 +315,4 @@ validate_state() {
   fi
 
   return 0
-}
-
-# Get account count
-get_account_count() {
-  echo "$STATE_JSON" | jq '.accounts | length'
-}
-
-# Get account by ID
-get_account() {
-  local id="$1"
-  echo "$STATE_JSON" | jq --arg id "$id" '.accounts[] | select(.id == $id)'
-}
-
-# Get account by ID or SSH alias (matches whichever the user passed in)
-get_account_by_id_or_alias() {
-  local key="$1"
-  echo "$STATE_JSON" | jq --arg key "$key" \
-    '.accounts[] | select(.id == $key or .ssh_alias == $key)'
-}
-
-# Get account by index
-get_account_by_index() {
-  local index="$1"
-  echo "$STATE_JSON" | jq ".accounts[$index]"
-}
-
-# jq program for the single-projection account extraction (F-PERF-001/003/004).
-# Values are codepoint-encoded so backslashes, newlines and delimiter bytes
-# survive command substitution. US (\x1f) separates the six scalar fields; RS
-# (\x1e) separates the scalar record, then each workspace. The unpacker decodes
-# with Bash's builtin printf %b, preserving values for the emit-side validators.
-GAS_ACCOUNT_PROJECTION='
-  def gas_account_encode:
-    (. // "" | tostring)
-    | explode
-    | map(
-        if . == 92 then [92, 92]
-        elif . == 10 then [92, 110]
-        elif . == 13 then [92, 114]
-        elif . == 31 then [92, 120, 49, 102]
-        elif . == 30 then [92, 120, 49, 101]
-        else [.]
-        end)
-    | flatten
-    | implode;
-  (([.id, .name, .ssh_alias, .ssh_key_path, .git_name, .git_email]
-    | map(gas_account_encode) | join("\u001f"))
-    + "\u001e"
-    + (if (.workspaces | type) == "array"
-       then (.workspaces | map(gas_account_encode) | join("\u001e"))
-       else "" end))'
-
-# Decode one encoded projection field into the named variable. Bash 3.2
-# (macOS system bash) mis-assigns `printf -v` with %b when the argument is
-# empty — it reuses the previous non-empty argument's bytes — so empty values
-# are assigned through %s instead of %b (found in review of PR #148; the
-# macOS CI leg caught it at test/state.bats "parse_account_fields keeps empty
-# fields and multiple workspaces").
-_decode_account_field() {
-  local encoded="$1" target="$2"
-  if [[ -n "$encoded" ]]; then
-    printf -v "$target" '%b' "$encoded"
-  else
-    printf -v "$target" '%s' ""
-  fi
-}
-
-# Unpack a projection dump (see GAS_ACCOUNT_PROJECTION) into globals:
-# ACCT_ID, ACCT_NAME, ACCT_SSH_ALIAS, ACCT_SSH_KEY_PATH, ACCT_GIT_NAME,
-# ACCT_GIT_EMAIL and the ACCT_WORKSPACES array.
-_unpack_account_fields() {
-  local data="$1"
-  local scalar_data="${data%%$'\x1e'*}"
-  local workspace_data=""
-  if [[ "$data" == *$'\x1e'* ]]; then
-    workspace_data="${data#*$'\x1e'}"
-  fi
-
-  local encoded_id="" encoded_name="" encoded_alias="" encoded_key=""
-  local encoded_name_git="" encoded_email=""
-  IFS=$'\x1f' read -r encoded_id encoded_name encoded_alias encoded_key encoded_name_git encoded_email <<< "$scalar_data"
-  _decode_account_field "$encoded_id" ACCT_ID
-  _decode_account_field "$encoded_name" ACCT_NAME
-  _decode_account_field "$encoded_alias" ACCT_SSH_ALIAS
-  _decode_account_field "$encoded_key" ACCT_SSH_KEY_PATH
-  _decode_account_field "$encoded_name_git" ACCT_GIT_NAME
-  _decode_account_field "$encoded_email" ACCT_GIT_EMAIL
-
-  ACCT_WORKSPACES=()
-  if [[ -n "$workspace_data" ]]; then
-    IFS=$'\x1e' read -r -a ACCT_WORKSPACES <<< "$workspace_data"
-    local i encoded_ws decoded_ws
-    for ((i=0; i<${#ACCT_WORKSPACES[@]}; i++)); do
-      encoded_ws="${ACCT_WORKSPACES[$i]}"
-      _decode_account_field "$encoded_ws" decoded_ws
-      ACCT_WORKSPACES[i]="$decoded_ws"
-    done
-  fi
-}
-
-# Populate the ACCT_* globals from .accounts[index] of $STATE_JSON — one jq
-# call per account and state version, reused by load validation and the command.
-read_account_fields() {
-  local index="$1"
-  case "$index" in
-    ''|*[!0-9]*) return 1 ;;
-  esac
-
-  if [[ "${GAS_ACCOUNT_PROJECTION_CACHE_SOURCE:-}" != "$STATE_JSON" ]]; then
-    GAS_ACCOUNT_PROJECTION_CACHE=()
-    GAS_ACCOUNT_PROJECTION_CACHE_SOURCE="$STATE_JSON"
-  fi
-
-  local projection
-  if [[ -n "${GAS_ACCOUNT_PROJECTION_CACHE[$index]+cached}" ]]; then
-    projection="${GAS_ACCOUNT_PROJECTION_CACHE[$index]}"
-  else
-    projection=$(echo "$STATE_JSON" | jq -r --argjson i "$index" \
-      ".accounts[\$i] | if . == null then error(\"account index out of range\") else ($GAS_ACCOUNT_PROJECTION) end") || return 1
-    GAS_ACCOUNT_PROJECTION_CACHE[index]="$projection"
-  fi
-  _unpack_account_fields "$projection"
-}
-
-# Populate the ACCT_* globals from an account JSON object (e.g. the result of
-# get_account_by_id_or_alias) — one jq call, same projection.
-parse_account_fields() {
-  _unpack_account_fields "$(echo "$1" | jq -r "$GAS_ACCOUNT_PROJECTION")"
-}
-
-# List all account IDs
-list_account_ids() {
-  echo "$STATE_JSON" | jq -r '.accounts[].id'
-}
-
-# Find an account index by workspace (for pre-commit hook and `gas current`).
-find_account_index_by_workspace() {
-  local repo_path="$1"
-  # Both sides of the comparison go through the same two-step canonicalization
-  # (expand_path, then physical_path) — the same helpers apply/audit/validate
-  # and the generated hook use — so the lookup can never diverge from them,
-  # and a symlinked path prefix (macOS $HOME=/var/folders/... vs git's
-  # /private/var/folders/..., issue #93) cannot break the match.
-  local expanded_repo
-  expanded_repo=$(physical_path "$(expand_path "$repo_path")")
-
-  # Emit one "<account-index>\t<workspace>" pair per stored workspace, then
-  # canonicalize each through expand_path + physical_path — the same helpers
-  # apply/audit/validate use — so this lookup can never diverge from them.
-  local pairs
-  pairs=$(echo "$STATE_JSON" | jq -r '
-    .accounts as $accounts
-    | range(0; $accounts | length) as $i
-    | $accounts[$i].workspaces[]
-    | "\($i)\t\(.)"
-  ')
-
-  local idx ws expanded_ws
-  while IFS=$'\t' read -r idx ws; do
-    expanded_ws=$(physical_path "$(expand_path "$ws")")
-    if [[ "${expanded_repo}/" == "${expanded_ws}/"* ]]; then
-      printf '%s\n' "$idx"
-      return 0
-    fi
-  done <<< "$pairs"
-  return 0
-}
-
-# Get account JSON by workspace for callers that need the object.
-find_account_by_workspace() {
-  local idx
-  idx=$(find_account_index_by_workspace "$1")
-  [[ -n "$idx" ]] || return 0
-  get_account_by_index "$idx"
-}
-
-# Check if account ID exists
-account_exists() {
-  local id="$1"
-  local result
-  result=$(echo "$STATE_JSON" | jq -r --arg id "$id" '.accounts[] | select(.id == $id) | .id')
-  [[ -n "$result" ]]
 }

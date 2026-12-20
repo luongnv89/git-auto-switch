@@ -1351,8 +1351,9 @@ EOF
   # AC1: the drain emitter routes every URL shape through classify_remote_url
   # — the same helper the serial rewrite path uses — and carries no private
   # case or regex of its own, so URL-shape knowledge lives in exactly one
-  # place (F-CLEAN-001 / F-DEAD-003).
-  local src="$PROJECT_ROOT/lib/applicators/remotes.sh"
+  # place (F-CLEAN-001 / F-DEAD-003). The emitter moved to remotes_probe.sh
+  # in the issue #175 split; classify_remote_url stays in the remotes.sh parent.
+  local src="$PROJECT_ROOT/lib/applicators/remotes_probe.sh"
   local body
   body=$(awk '/^gas_probe_requests_for_repos\(\)/{s=1} s{print} s&&/^}/{exit}' "$src")
   [ -n "$body" ]
