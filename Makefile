@@ -100,13 +100,15 @@ clean:
 ## Coverage: Python via pytest --cov (always); bash via kcov when installed.
 ## Graceful skip when kcov is missing so `make coverage` stays green on a
 ## clean checkout without kcov (F-TEST-002).
+## The kcov branch delegates to scripts/kcov-bats-coverage.sh, which
+## tolerates the documented PS4/BASH_SOURCE tracing artifacts (matched by
+## test file + name) and fails closed on anything else - see COVERAGE.md.
 coverage:
 	@echo "Python coverage (pytest --cov)..."
 	@python3 -m pytest --cov=git_auto_switch --cov-report=term-missing tests/
 	@if command -v kcov >/dev/null 2>&1; then \
 		echo "Bash coverage (kcov)..."; \
-		mkdir -p coverage/kcov; \
-		kcov --include-path=lib,git-auto-switch coverage/kcov bats test/; \
+		bash scripts/kcov-bats-coverage.sh coverage/kcov; \
 	else \
 		echo "kcov not installed - skipping bash coverage (exit 0)."; \
 		echo "Install with: brew install kcov (macOS) or sudo apt-get install kcov where apt carries it (e.g. Ubuntu 26.04)."; \
