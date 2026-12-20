@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Bats regression tests pin `cmd_apply`'s help early-return branch for the
+  first time: `cmd_apply --help` and `cmd_apply -h` print the usage text and
+  exit 0 without running any apply work, so a regression that drops the
+  `GAS_APPLY_HELP_SHOWN` check is caught (#185)
 - Bats regression tests pin the remote-rewrite dispatch's catch-all skip arm
   for the first time: an origin URL that matches no recognized shape (https on
   a non-GitHub host) is left unchanged and reports the skipped result (#171)
