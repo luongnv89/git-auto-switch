@@ -124,9 +124,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#149)
 - The three oversized library modules are split into single-responsibility
   siblings with no behavior change: `lib/applicators/remotes.sh` (1010 to
-  331 lines) sources `remotes_scan.sh`, `remotes_alias.sh` and
-  `remotes_probe.sh`, `lib/state/state.sh` (497 to 317) sources
-  `state_query.sh`, and `lib/applicators/ssh.sh` (442 to 213) sources
+  334 lines) sources `remotes_scan.sh`, `remotes_alias.sh` and
+  `remotes_probe.sh`, `lib/state/state.sh` (497 to 318) sources
+  `state_query.sh`, and `lib/applicators/ssh.sh` (442 to 215) sources
   `ssh_known_hosts.sh` and `ssh_keygen.sh`, so no module in the library
   tree exceeds the 400-line ceiling (#175)
 
