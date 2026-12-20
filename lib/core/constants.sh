@@ -29,3 +29,11 @@ readonly GIT_CONFIG="$HOME/.gitconfig"
 GAS_NO_PROMPT="${GAS_NO_PROMPT:-false}"
 GAS_NO_PASSPHRASE="${GAS_NO_PASSPHRASE:-false}"
 GAS_DRY_RUN="${GAS_DRY_RUN:-false}"
+
+# Kept-block globals (issue #166): set to true by apply_ssh_config /
+# apply_git_config when the user interactively declines the managed-block
+# confirm, so print_summary reports that block as kept instead of updated.
+# Reset to false at the top of every cmd_apply run, next to the GAS_REMOVED_*
+# collectors. The :- form is the repo's set -u guard (Bash 3.2 safe).
+GAS_SSH_BLOCK_KEPT="${GAS_SSH_BLOCK_KEPT:-false}"
+GAS_GIT_BLOCK_KEPT="${GAS_GIT_BLOCK_KEPT:-false}"

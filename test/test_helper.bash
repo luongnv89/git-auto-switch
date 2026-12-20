@@ -250,3 +250,50 @@ assert_completes_within() {
   rm -f "$donef"
   return 0
 }
+
+# run_pty INPUT_FILE CMD [ARGS...] — run CMD under a real pseudo-terminal
+# with INPUT_FILE fed to its stdin, so TTY-guarded prompts (-t 0) fire.
+# Prints the child's combined output (CR stripped) on stdout and returns the
+# child's exit status; returns 127 when no PTY driver is available so the
+# caller can skip (issue #166 — the managed-block confirms are unreachable
+# from plain bats fixtures, which never have a TTY).
+#
+# The driver is python3's stdlib pty module: identical on the macOS and Linux
+# CI legs (both set up python3), unlike script(1), whose flags differ between
+# BSD and util-linux. The input is written up front — the tty line discipline
+# buffers it until the child's read — and the read loop drains output so the
+# child never blocks on a full pty buffer.
+run_pty() {
+  local input_file="$1"
+  shift
+  command -v python3 >/dev/null 2>&1 || return 127
+  python3 - "$input_file" "$@" <<'PTY_EOF'
+import os, pty, sys
+
+input_path = sys.argv[1]
+cmd = sys.argv[2:]
+with open(input_path, "rb") as f:
+    data = f.read()
+
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(cmd[0], cmd)
+
+os.write(fd, data)
+out = b""
+while True:
+    try:
+        chunk = os.read(fd, 4096)
+    except OSError:
+        # Linux raises EIO once the child exits and the slave side closes.
+        break
+    if not chunk:
+        break
+    out += chunk
+_, status = os.waitpid(pid, 0)
+sys.stdout.buffer.write(out.replace(b"\r\n", b"\n").replace(b"\r", b"\n"))
+if os.WIFEXITED(status):
+    sys.exit(os.WEXITSTATUS(status))
+sys.exit(128 + os.WTERMSIG(status))
+PTY_EOF
+}

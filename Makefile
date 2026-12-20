@@ -109,7 +109,8 @@ coverage:
 		kcov --include-path=lib,git-auto-switch coverage/kcov bats test/; \
 	else \
 		echo "kcov not installed - skipping bash coverage (exit 0)."; \
-		echo "Install with: sudo apt-get install kcov (Debian/Ubuntu) or: brew install kcov (macOS)"; \
+		echo "Install with: brew install kcov (macOS) or sudo apt-get install kcov where apt carries it (e.g. Ubuntu 26.04)."; \
+		echo "Ubuntu 24.04 (noble) carries no kcov package - see COVERAGE.md for the pinned source build."; \
 	fi
 	@echo "See COVERAGE.md for the recorded M3 baseline."
 

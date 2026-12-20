@@ -24,6 +24,12 @@ cmd_apply() {
     die "Invalid state. Fix errors and try again."
   fi
 
+  # Issue #160: every apply run removes the legacy world-readable .bak copies
+  # pre-#159 versions left beside the configs (a raw cp outside BACKUP_DIR,
+  # so prune_backups never rotated them). Placed before the per-repo early
+  # return below so `gas apply <id>` remediates upgraded machines too.
+  cleanup_legacy_config_backups
+
   # Issue #70 criterion 4: aliases/workspaces removed from the managed blocks
   # during this run are collected here and listed in the final summary. This
   # init must happen BEFORE the per-repo early return below, because
@@ -32,6 +38,11 @@ cmd_apply() {
   # themselves with :- for Bash 3.2 set -u safety).
   GAS_REMOVED_SSH_ALIASES=""
   GAS_REMOVED_GIT_WORKSPACES=""
+  # Issue #166: per-run kept-block flags, set by the applicators on an
+  # interactive decline of the managed-block confirm; reset here so one run
+  # never leaks its decline into the next run's summary.
+  GAS_SSH_BLOCK_KEPT=false
+  GAS_GIT_BLOCK_KEPT=false
 
   # If an account ID is given, apply that account to the current repo only.
   if [[ -n "${GAS_APPLY_TARGET:-}" ]]; then
@@ -109,6 +120,16 @@ _apply_rewrite_remotes() {
 # so this works even when the user has never run a system-wide apply.
 apply_to_current_repo() {
   local key="$1"
+
+  # Issue #174: --dry-run only ever previewed the system-wide remote rewrite
+  # (issue #74). The per-repo path is an atomic "apply now" operation — it sets
+  # the local Git identity and rewrites the origin remote — so it always applied
+  # for real and the flag was silently ignored here. Refuse the combination with
+  # a clear message rather than rewrite the repository's remotes behind the
+  # flag's back.
+  if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
+    die "--dry-run cannot be combined with a target account: 'apply <id>' sets the local Git identity and rewrites the origin remote for real. Run 'git-auto-switch apply --dry-run' (no account) to preview remote changes, or drop --dry-run to apply '$key' now."
+  fi
 
   local account
   account=$(get_account_by_id_or_alias "$key")
@@ -190,13 +211,9 @@ apply_to_current_repo() {
       git -C "$repo_root" remote set-url origin "git@github.com:${BASH_REMATCH[2]}"
     fi
   fi
-  # Issue #110: the per-repo path has always applied for real (the historical
-  # call passed no dry-run arg, so --dry-run never reached it); pin
-  # GAS_DRY_RUN=false across the call to keep that behavior exact.
-  local saved_dry_run="${GAS_DRY_RUN:-false}"
-  GAS_DRY_RUN=false
+  # Issue #174: --dry-run is refused at the top of this function, so the shared
+  # rewriter always applies for real on the per-repo path.
   rewrite_repo_remotes "$repo_root" "$ssh_alias"
-  GAS_DRY_RUN="$saved_dry_run"
 
   echo
   log_success "Applied '$id' to $repo_root"

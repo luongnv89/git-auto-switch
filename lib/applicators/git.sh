@@ -154,6 +154,9 @@ apply_git_config() {
 
   # Issue #70: warns about unknown workspaces; a decline keeps the old block.
   if ! gas_git_managed_block_precheck; then
+    # Issue #166: record the keep so the apply summary reports this block as
+    # kept, not updated; the skip itself stays a success (exit 0).
+    GAS_GIT_BLOCK_KEPT=true
     log_info "Keeping existing managed Git includeIf block (workspaces preserved)."
     return 0
   fi

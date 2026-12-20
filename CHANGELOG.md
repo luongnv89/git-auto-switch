@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Bats regression tests pin `ensure_ssh_key`'s encrypted-key error paths for
+  the first time: a failing `mktemp` aborts before keygen with the askpass
+  helper message, and a failing `ssh-keygen` returns non-zero with the
+  `gas-askpass.*` helper removed from `TMPDIR` (#158)
 - Bats regression tests pin the documented fallback behavior of the probe
   environment variables for the first time: `GAS_PROBE_PARALLEL=0` is raised
   to the cap floor of 1 and a non-numeric value falls back to the default
@@ -53,7 +57,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GAS_NO_PASSPHRASE`, `GAS_DRY_RUN`) declared with set -u safe defaults in
   `lib/core/constants.sh` and set once in `cmd_apply`; the applicators read
   them instead of `"true"`/`"false"`/`"dry-run"` string parameters threaded
-  through positional arguments, with no behavior change (#110)
+  through positional arguments (#110). CLI-flag behavior is unchanged, but
+  the `:-` defaults preserve a value preset in the environment, so an
+  exported `GAS_NO_PROMPT` / `GAS_DRY_RUN` now takes effect where the
+  string-parameter version ignored it — environment hooks the refactor
+  introduced, now documented in README.md (#177). `GAS_NO_PASSPHRASE` was
+  already an environment hook before #110: `cmd_apply` and `ensure_ssh_key`
+  honored an env-preset value at base 87f828a (#15), and the named global
+  keeps it working
 - The two god modules are split into single-responsibility siblings with no
   behavior change: `lib/state/account.sh` keeps account CRUD and per-field
   validation while the interactive prompt flow and the fix menu move to
@@ -108,6 +119,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `test/negated_assertions.bats` demonstrates on a nested bats run that a
   mid-body absence assertion fails when the asserted-absent content is
   present (#165)
+- The `GAS_NO_PROMPT` / `GAS_DRY_RUN` environment hooks the #110 named-global
+  refactor introduced are now documented instead of undocumented: README.md
+  gains an "Environment hooks" table (each global's effect, its `false`
+  default, and the CLI flag that sets it), and the #110 entry above no longer
+  claims "no behavior change" — the `:-` init preserves an env-preset value,
+  which the string-parameter version ignored for those two hooks (#177)
+- `gas apply` no longer claims success and "updated" configs when the user
+  interactively declines a managed-block confirm: the decline keeps the
+  existing block, installs nothing for that component, and now records the
+  keep (`GAS_SSH_BLOCK_KEPT` / `GAS_GIT_BLOCK_KEPT`, reset at the start of
+  every run) so the final summary reports the block as kept instead of
+  updated; the outcome stays exit 0 with the remaining steps continuing, is
+  documented in README.md, and is pinned by real-PTY bats fixtures for both
+  the SSH and the Git confirm (#166)
+- `gas apply` now removes the legacy world-readable `~/.gitconfig.bak` /
+  `~/.ssh/config.bak` copies that pre-#159 versions left beside the configs:
+  every apply run — system-wide and per-repo — deletes them through the new
+  `cleanup_legacy_config_backups` helper, so an upgraded machine no longer
+  keeps an over-permissive config copy next to the originals (#160)
+- `gas audit` no longer reports an unmapped dotless remote host as an unknown
+  alias: `unknown_alias_in_remote` now reports a host only when
+  `host_is_github_alias` — the same predicate `gas apply` and the workspace
+  remote rewrite use — accepts it, so audit flags exactly the remotes apply
+  would rewrite and leaves internal hosts like `git@git:org/repo` (issue #107)
+  unreported instead of printing `[unknown alias: git]` (#169)
 - The bats jq-call stub in `test/test_helper.bash` now bakes its log path in
   at creation time instead of expanding `JQ_CALLS_LOG` from its own
   environment, so a test that calls a sourced function directly (PATH prefix
@@ -147,6 +183,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rename once, so an interrupted apply leaves the previous managed block
   intact and a symlinked `~/.ssh/config` / `~/.gitconfig` is written through
   instead of being replaced by a plain file (#106)
+- The `make coverage` kcov install hint no longer names `sudo apt-get install
+  kcov` unqualified: Ubuntu 24.04 (noble) carries no kcov package, so the hint
+  now keeps the working methods (`brew install kcov` on macOS, apt where apt
+  carries kcov, e.g. Ubuntu 26.04) and points to COVERAGE.md's pinned source
+  build for noble (#162)
 
 ## [0.3.0] - 2026-09-16
 

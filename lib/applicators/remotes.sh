@@ -906,42 +906,36 @@ rewrite_repo_remotes() {
 
 # Check whether a remote URL uses an alias that is not configured in the
 # current state. Emits the alias name if it is an unknown bare alias (no dot)
-# that is not deliberately configured as a non-GitHub host in ~/.ssh/config,
-# or nothing if the URL is fine / non-github. Used by audit (issue #71).
+# that gas apply would rewrite, or nothing if the URL is fine / non-github.
+# Used by audit (issue #71).
 unknown_alias_in_remote() {
   local origin_url="$1"
   local known_aliases="$2"  # newline-separated list of configured aliases
+  local host=""
 
   if [[ "$origin_url" =~ ^git@([a-zA-Z0-9._-]+): ]]; then
-    local host="${BASH_REMATCH[1]}"
-    if [[ "$host" != *.* && "$host" != "github.com" ]]; then
-      # Check if this alias is in the known list (fork-free, issue #121)
-      if ! gas_alias_list_contains "$known_aliases" "$host"; then
-        # A Host that ~/.ssh/config explicitly maps to a non-GitHub
-        # HostName is deliberately not GitHub (issue #71 criterion 4) —
-        # not a stale gas alias, so do not report it.
-        ssh_config_hostname_for_set "$host"
-        local mapped="$SSH_CONFIG_HOSTNAME_RESULT"
-        if [[ -n "$mapped" && "$mapped" != "github.com" ]]; then
-          return 1
-        fi
-        echo "$host"
-        return 0
-      fi
-    fi
+    host="${BASH_REMATCH[1]}"
   elif [[ "$origin_url" =~ ^ssh://git@([a-zA-Z0-9._-]+)/ ]]; then
-    local host="${BASH_REMATCH[1]}"
-    if [[ "$host" != *.* && "$host" != "github.com" ]]; then
-      if ! gas_alias_list_contains "$known_aliases" "$host"; then
-        ssh_config_hostname_for_set "$host"
-        local mapped="$SSH_CONFIG_HOSTNAME_RESULT"
-        if [[ -n "$mapped" && "$mapped" != "github.com" ]]; then
-          return 1
-        fi
-        echo "$host"
-        return 0
-      fi
-    fi
+    host="${BASH_REMATCH[1]}"
+  fi
+  # Dotted hosts are real hostnames; github.com needs no alias.
+  if [[ -z "$host" || "$host" == *.* || "$host" == "github.com" ]]; then
+    return 1
+  fi
+  # Check if this alias is in the known list (fork-free, issue #121)
+  if gas_alias_list_contains "$known_aliases" "$host"; then
+    return 1
+  fi
+  # Issue #169: report only a host gas apply would rewrite. host_is_github_alias
+  # is the same predicate classify_remote_url and apply.sh use — a known gas
+  # alias, or a Host entry ~/.ssh/config maps to github.com. A dotless host
+  # with no ssh-config mapping and no known-alias state may be an internal
+  # host (issue #107, F-BUG-011); apply leaves it unchanged, so audit must not
+  # flag it as an unknown alias either. A Host mapped to a non-GitHub HostName
+  # stays unreported (issue #71 criterion 4).
+  if host_is_github_alias "$host"; then
+    echo "$host"
+    return 0
   fi
   return 1
 }

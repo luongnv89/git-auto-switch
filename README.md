@@ -114,6 +114,21 @@ the `make security-scan` secret-scan gate and state-file permissions.
 | `gas remove <id>` | Drop an account |
 | `gas version` / `gas help` | Self-explanatory |
 
+### Environment hooks
+
+The `gas apply` flag globals can also be preset in the environment: each is
+declared as `GAS_X="${GAS_X:-false}"`, which keeps a value preset in the
+environment, and the CLI flags set the same global for a single run.
+
+| Variable | Default | Effect when `true` | CLI flag that sets it |
+|---|---|---|---|
+| `GAS_NO_PROMPT` | `false` | Never pause for confirmation | `--yes`, `-y`, `--no-prompt` |
+| `GAS_NO_PASSPHRASE` | `false` | Allow generating an unencrypted SSH key | `--no-passphrase` |
+| `GAS_DRY_RUN` | `false` | Preview remote changes without applying them | `--dry-run` |
+
+For example, `GAS_DRY_RUN=true gas apply` previews the remote rewrite with no
+flag, and `gas apply --dry-run` sets the same global for one run.
+
 ## Recipes
 
 Most workflows are 1-2 commands. The recipes below cover everything most
@@ -222,6 +237,15 @@ gas apply
 
 Re-generates `~/.ssh/config`, `~/.gitconfig` includes, the pre-commit hook,
 and rewrites remotes for every workspace.
+
+When the existing managed block contains aliases or workspaces that are no
+longer in `config.json`, `gas apply` asks before removing them. Declining
+the prompt keeps the existing block untouched and installs nothing for that
+component; the remaining steps still run, the final summary reports the
+block as **kept** (not updated), and the command exits 0. Apply is not
+transactional — per-account `~/.gitconfig-<id>` files and other steps may
+already have been written before a decline. `--yes` / `--no-prompt` skip
+the confirm and remove the stale entries without asking.
 
 ## When Things Go Wrong
 

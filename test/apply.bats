@@ -137,6 +137,43 @@ setup_test_repo() {
   [[ "$output" == *"Not in a git repository"* ]]
 }
 
+@test "apply --dry-run <id> refuses instead of rewriting remotes (issue #174)" {
+  create_test_state
+  save_state
+  setup_apply_command
+
+  setup_test_repo "$HOME/some/repo" "git@github.com:user/repo.git"
+  cd "$HOME/some/repo"
+
+  run cmd_apply --dry-run "personal"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"--dry-run cannot be combined with a target account"* ]]
+
+  # AC1: the repository's remotes and local identity are untouched.
+  local new_url local_email
+  new_url=$(git -C "$HOME/some/repo" remote get-url origin)
+  local_email=$(git -C "$HOME/some/repo" config --local --get user.email)
+  [ "$new_url" = "git@github.com:user/repo.git" ]
+  [ "$local_email" = "initial@example.com" ]
+}
+
+@test "apply_to_current_repo refuses when GAS_DRY_RUN is set (issue #174)" {
+  create_test_state
+  save_state
+  setup_apply_command
+
+  setup_test_repo "$HOME/some/repo" "git@github.com:user/repo.git"
+  cd "$HOME/some/repo"
+
+  GAS_DRY_RUN=true run apply_to_current_repo "personal"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"--dry-run cannot be combined with a target account"* ]]
+
+  local new_url
+  new_url=$(git -C "$HOME/some/repo" remote get-url origin)
+  [ "$new_url" = "git@github.com:user/repo.git" ]
+}
+
 @test "apply <id> leaves non-github remotes unchanged" {
   create_test_state
   save_state
@@ -373,6 +410,73 @@ EOF
   [ "$status" -ne 0 ]
   [[ "$output" == *"--no-passphrase"* ]]
   [ ! -f "$SSH_KEYGEN_ARGS_FILE" ]
+}
+
+@test "ensure_ssh_key aborts when the askpass helper cannot be created (issue #158)" {
+  create_test_state
+  export GAS_SSH_PASSPHRASE="s3cr3t-pass"
+  unset GAS_NO_PASSPHRASE || true
+  setup_ssh_keygen_mock
+
+  local account
+  account=$(get_account "personal")
+
+  # A mktemp stub that fails, installed inside the test body: test_helper's
+  # setup() already ran mktemp -d for this test, and bats' plain `run`
+  # (merged mode) captures output via command substitution and never calls
+  # mktemp, so the stub can only hit the askpass helper creation. Mirrors
+  # the failbin precedent in the apply failure-path test below.
+  mkdir -p "$TEST_TEMP_DIR/failbin"
+  cat > "$TEST_TEMP_DIR/failbin/mktemp" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+  chmod +x "$TEST_TEMP_DIR/failbin/mktemp"
+  export PATH="$TEST_TEMP_DIR/failbin:$PATH"
+
+  run ensure_ssh_key "$account"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Could not create a temporary askpass helper. Aborting."* ]]
+  # The abort happens before keygen: the mock never ran, so no key exists.
+  [ ! -f "$SSH_KEYGEN_ARGS_FILE" ]
+  [ ! -f "$HOME/.ssh/id_personal" ]
+}
+
+@test "ensure_ssh_key removes the askpass helper and aborts when ssh-keygen fails (issue #158)" {
+  create_test_state
+  export GAS_SSH_PASSPHRASE="s3cr3t-pass"
+  unset GAS_NO_PASSPHRASE || true
+
+  local account
+  account=$(get_account "personal")
+
+  # TMPDIR points at a test-controlled directory so the helper-cleanup
+  # assertion is hermetic: the helper is created there and must be gone
+  # after the abort.
+  export TMPDIR="$TEST_TEMP_DIR/askpass-tmp"
+  mkdir -p "$TMPDIR"
+
+  # An ssh-keygen stub that fails, installed inside the test body. No
+  # setup_ssh_keygen_mock here — its exported function would shadow the
+  # PATH stub. Mirrors the setup_ssh_keygen_spy PATH-stub pattern.
+  mkdir -p "$TEST_TEMP_DIR/failbin"
+  cat > "$TEST_TEMP_DIR/failbin/ssh-keygen" <<'EOF'
+#!/usr/bin/env bash
+exit 3
+EOF
+  chmod +x "$TEST_TEMP_DIR/failbin/ssh-keygen"
+  export PATH="$TEST_TEMP_DIR/failbin:$PATH"
+
+  run ensure_ssh_key "$account"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"ssh-keygen failed (exit 3) for account 'personal'. Aborting."* ]]
+  # The errexit guard captured the failure and the helper was removed on
+  # the error path — no gas-askpass.* file may remain in TMPDIR.
+  local leftover
+  leftover=$(find "$TMPDIR" -name 'gas-askpass.*' -print)
+  [ -z "$leftover" ]
+  # No key was generated.
+  [ ! -f "$HOME/.ssh/id_personal" ]
 }
 
 @test "apply <id> converts ssh:// origin to SSH alias" {
@@ -816,6 +920,55 @@ GITEOF
   [ -n "$(find "$BACKUP_DIR" -name ssh_config -type f | head -1)" ]
 }
 
+@test "cmd_apply removes legacy world-readable .bak copies beside the configs (issue #160 AC1)" {
+  create_test_state
+  save_state
+  setup_apply_command
+  export GAS_NO_PASSPHRASE=true
+
+  # A machine upgraded from a pre-#159 version: raw world-readable copies
+  # beside the configs, outside BACKUP_DIR so prune_backups never rotated them.
+  mkdir -p "$HOME/.ssh"
+  echo "Host gh-stale" > "$SSH_CONFIG"
+  printf '[user]\n\temail = stale@example.com\n' > "$GIT_CONFIG"
+  cp "$SSH_CONFIG" "$SSH_CONFIG.bak"
+  cp "$GIT_CONFIG" "$GIT_CONFIG.bak"
+  chmod 644 "$SSH_CONFIG.bak" "$GIT_CONFIG.bak"
+
+  run cmd_apply --yes
+  [ "$status" -eq 0 ]
+
+  # AC1: no world-readable config copy remains next to the config files.
+  [ ! -e "$SSH_CONFIG.bak" ]
+  [ ! -e "$GIT_CONFIG.bak" ]
+  # The configs themselves survive the apply run.
+  [ -f "$SSH_CONFIG" ]
+  [ -f "$GIT_CONFIG" ]
+}
+
+@test "cmd_apply <id> removes legacy world-readable .bak copies too (issue #160 AC1)" {
+  create_test_state
+  save_state
+  setup_apply_command
+  export GAS_NO_PASSPHRASE=true
+
+  setup_test_repo "$HOME/some/repo" "git@github.com:user/repo.git"
+  cd "$HOME/some/repo"
+
+  echo "Host gh-stale" > "$SSH_CONFIG"
+  printf '[user]\n\temail = stale@example.com\n' > "$GIT_CONFIG"
+  cp "$SSH_CONFIG" "$SSH_CONFIG.bak"
+  cp "$GIT_CONFIG" "$GIT_CONFIG.bak"
+  chmod 644 "$SSH_CONFIG.bak" "$GIT_CONFIG.bak"
+
+  run cmd_apply --yes "personal"
+  [ "$status" -eq 0 ]
+
+  # AC1 on the per-repo apply path as well.
+  [ ! -e "$SSH_CONFIG.bak" ]
+  [ ! -e "$GIT_CONFIG.bak" ]
+}
+
 @test "apply paths keep the previous managed blocks when the rename fails (issue #106)" {
   create_test_state
   save_state
@@ -872,4 +1025,180 @@ EOF
   # Both configs are byte-identical: the previous managed blocks survive
   cmp -s "$TEST_TEMP_DIR/ssh.before" "$SSH_CONFIG"
   cmp -s "$TEST_TEMP_DIR/git.before" "$GIT_CONFIG"
+}
+
+# --- Issue #166: interactive decline of the managed-block confirm ---
+# Both precheck prompts are guarded by -t 0, so plain bats fixtures (no TTY)
+# can never reach them. These fixtures drive the real entry point under a
+# PTY (run_pty in test_helper.bash) and answer "n" at the confirm, pinning
+# the decided keep-and-skip semantics: the existing managed block is kept
+# byte-preserved, nothing is installed for that component, the remaining
+# steps continue, the summary reports the block as kept, and the exit
+# status is 0.
+
+# Shared fixture: one account, a pre-existing SSH key (skips ensure_ssh_key's
+# prompts), one real repo in the workspace (the e2e-proven remotes path), and
+# an ssh-keyscan stub holding the CLI's own pinned keys so
+# ensure_github_known_hosts verifies offline — no network, no set -e abort
+# through the real entry point.
+setup_decline_fixture() {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  mkdir -p "$HOME/workspace/personal"
+  git init -q "$HOME/workspace/personal/demo"
+  git -C "$HOME/workspace/personal/demo" remote add origin https://github.com/octo/demo.git
+
+  local stub_bin="$TEST_TEMP_DIR/ptybin"
+  mkdir -p "$stub_bin"
+  gas_github_known_host_keys > "$TEST_TEMP_DIR/published-keys"
+  printf '#!/usr/bin/env bash\ncat "%s"\n' "$TEST_TEMP_DIR/published-keys" > "$stub_bin/ssh-keyscan"
+  chmod +x "$stub_bin/ssh-keyscan"
+  export PATH="$stub_bin:$PATH"
+}
+
+@test "cmd_apply keeps the existing managed SSH block on interactive decline (issue #166)" {
+  setup_decline_fixture
+
+  # A managed SSH block holding an alias no longer in config.json — the
+  # unknown-alias confirm fires. No managed Git block: only one prompt.
+  cat > "$SSH_CONFIG" <<SSHEOF
+$MARKER_START
+Host gh-personal
+  HostName github.com
+Host gh-stale
+  HostName github.com
+$MARKER_END
+SSHEOF
+  cp "$SSH_CONFIG" "$TEST_TEMP_DIR/ssh.before"
+  printf 'n\n' > "$TEST_TEMP_DIR/answers"
+
+  run run_pty "$TEST_TEMP_DIR/answers" bash "$PROJECT_ROOT/git-auto-switch" apply
+  if [ "$status" -eq 127 ]; then
+    skip "python3 (pty module) not available — no PTY driver"
+  fi
+  [ "$status" -eq 0 ]
+
+  # The TTY-only confirm fired and was declined.
+  [[ "$output" == *"Remove these aliases from the managed SSH block?"* ]]
+  [[ "$output" == *"Keeping existing managed SSH block"* ]]
+
+  # The existing block is byte-preserved: nothing installed, one marker pair.
+  cmp -s "$TEST_TEMP_DIR/ssh.before" "$SSH_CONFIG"
+  [ "$(grep -c "$MARKER_START" "$SSH_CONFIG")" -eq 1 ]
+  grep -q "gh-stale" "$SSH_CONFIG"
+
+  # The summary reports the SSH block as kept, never as updated; the Git
+  # block installed normally; the run still exits 0 (keep-and-skip).
+  [[ "$output" == *"SSH config kept"* ]]
+  [[ "$output" != *"SSH config updated"* ]]
+  [[ "$output" == *"Git includeIf blocks configured"* ]]
+  [[ "$output" != *"Configuration applied successfully"* ]]
+}
+
+@test "cmd_apply keeps the existing managed Git includeIf block on interactive decline (issue #166)" {
+  setup_decline_fixture
+
+  # No managed SSH block (installs cleanly, no prompt); a managed Git block
+  # holding a workspace no longer in config.json — the confirm fires.
+  cat > "$GIT_CONFIG" <<GITEOF
+$MARKER_START
+[includeIf "gitdir:$HOME/workspace/stale/"]
+  path = $HOME/.gitconfig-stale
+$MARKER_END
+GITEOF
+  cp "$GIT_CONFIG" "$TEST_TEMP_DIR/git.before"
+  printf 'n\n' > "$TEST_TEMP_DIR/answers"
+
+  run run_pty "$TEST_TEMP_DIR/answers" bash "$PROJECT_ROOT/git-auto-switch" apply
+  if [ "$status" -eq 127 ]; then
+    skip "python3 (pty module) not available — no PTY driver"
+  fi
+  [ "$status" -eq 0 ]
+
+  [[ "$output" == *"Remove these workspaces from the managed Git includeIf block?"* ]]
+  [[ "$output" == *"Keeping existing managed Git includeIf block"* ]]
+  [[ "$output" == *"Git includeIf block kept"* ]]
+  [[ "$output" != *"Git includeIf blocks configured"* ]]
+  [[ "$output" == *"SSH config updated"* ]]
+  [[ "$output" != *"Configuration applied successfully"* ]]
+
+  # The managed block itself is preserved, marker pair included. The file as
+  # a whole is not byte-compared: step 4 legitimately appends core.hooksPath
+  # to .gitconfig after the decline.
+  [ "$(sed -n "/$MARKER_START/,/$MARKER_END/p" "$GIT_CONFIG")" = \
+     "$(sed -n "/$MARKER_START/,/$MARKER_END/p" "$TEST_TEMP_DIR/git.before")" ]
+  [ "$(grep -c "$MARKER_START" "$GIT_CONFIG")" -eq 1 ]
+  grep -q "workspace/stale" "$GIT_CONFIG"
+  # The per-account file was already written before the precheck — apply is
+  # not transactional, and the README says so.
+  [ -f "$HOME/.gitconfig-personal" ]
+  # The replacement block (the current workspace) was not installed.
+  run grep -q "workspace/personal" "$GIT_CONFIG"
+  [ "$status" -ne 0 ]
+}
+
+@test "cmd_apply keeps both managed blocks when both confirms are declined (issue #166)" {
+  setup_decline_fixture
+
+  cat > "$SSH_CONFIG" <<SSHEOF
+$MARKER_START
+Host gh-stale
+  HostName github.com
+$MARKER_END
+SSHEOF
+  cat > "$GIT_CONFIG" <<GITEOF
+$MARKER_START
+[includeIf "gitdir:$HOME/workspace/stale/"]
+  path = $HOME/.gitconfig-stale
+$MARKER_END
+GITEOF
+  cp "$SSH_CONFIG" "$TEST_TEMP_DIR/ssh.before"
+  cp "$GIT_CONFIG" "$TEST_TEMP_DIR/git.before"
+  printf 'n\nn\n' > "$TEST_TEMP_DIR/answers"
+
+  run run_pty "$TEST_TEMP_DIR/answers" bash "$PROJECT_ROOT/git-auto-switch" apply
+  if [ "$status" -eq 127 ]; then
+    skip "python3 (pty module) not available — no PTY driver"
+  fi
+  [ "$status" -eq 0 ]
+
+  [[ "$output" == *"Remove these aliases from the managed SSH block?"* ]]
+  [[ "$output" == *"Remove these workspaces from the managed Git includeIf block?"* ]]
+  [[ "$output" == *"SSH config kept"* ]]
+  [[ "$output" == *"Git includeIf block kept"* ]]
+  [[ "$output" == *"kept managed block"* ]]
+  [[ "$output" != *"Configuration applied successfully"* ]]
+
+  # SSH config is byte-preserved (nothing else writes it after a decline);
+  # the Git managed block region is preserved (step 4 may still append
+  # core.hooksPath to .gitconfig).
+  cmp -s "$TEST_TEMP_DIR/ssh.before" "$SSH_CONFIG"
+  [ "$(sed -n "/$MARKER_START/,/$MARKER_END/p" "$GIT_CONFIG")" = \
+     "$(sed -n "/$MARKER_START/,/$MARKER_END/p" "$TEST_TEMP_DIR/git.before")" ]
+  [ "$(grep -c "$MARKER_START" "$SSH_CONFIG")" -eq 1 ]
+  [ "$(grep -c "$MARKER_START" "$GIT_CONFIG")" -eq 1 ]
+}
+
+@test "cmd_apply resets the kept-block flags at the start of every run (issue #166)" {
+  setup_decline_fixture
+  setup_apply_command
+
+  # A stale managed SSH block, removed non-interactively this run.
+  cat > "$SSH_CONFIG" <<SSHEOF
+$MARKER_START
+Host gh-stale
+  HostName github.com
+$MARKER_END
+SSHEOF
+
+  # Leftovers from a previous decline in the same shell must not leak into
+  # this run's summary: cmd_apply resets both flags next to GAS_REMOVED_*.
+  export GAS_SSH_BLOCK_KEPT=true GAS_GIT_BLOCK_KEPT=true
+
+  run cmd_apply --yes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"SSH config updated"* ]]
+  [[ "$output" == *"Git includeIf blocks configured"* ]]
+  [[ "$output" == *"Configuration applied successfully"* ]]
 }
