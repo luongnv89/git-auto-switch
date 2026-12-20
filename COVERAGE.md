@@ -8,7 +8,9 @@ make coverage
 
 It runs Python coverage via `pytest --cov` (always) and bash coverage via
 `kcov` when installed (graceful skip with exit 0 otherwise, so a clean
-checkout without `kcov` stays green).
+checkout without `kcov` stays green; with kcov present the run tolerates
+the documented tracing artifacts and still reports the percentage - see
+"Local kcov tolerance" below).
 
 ## Baseline (first measurement, 2026-09-15)
 
@@ -41,6 +43,28 @@ checkout without `kcov` stays green).
   `bash scripts/run-bats.sh` green).
 - Python (`pre-commit run pytest --all-files`): **21 test functions**
   passing (17 in `tests/test_cli.py` + 4 in `tests/test_base_hook_gate.py`).
+
+## Local kcov tolerance (issue #163)
+
+With kcov installed, the Makefile coverage target's kcov branch delegates to
+`scripts/kcov-bats-coverage.sh`. The script runs
+`kcov --include-path=lib,git-auto-switch <outdir> bats --formatter tap test/`,
+pair-parses the TAP stream, and tolerates the documented PS4/BASH_SOURCE
+`set -u` tracing artifacts matched by **test file + test name** - never by
+line number, because bats reports the failing assertion's line, which drifts
+as test bodies edit. It prints the bash coverage percentage from
+`coverage.json` and exits 0 only when every failure is allowlisted; it fails
+closed (exit 1) on a non-allowlisted failure, a missing or malformed
+diagnostic, a missing TAP plan, the bats 'Executed ... instead of expected'
+warning, a result-count mismatch vs the plan, a missing coverage.json, or
+`total_lines=0`.
+
+The allowlist carries the 3 artifacts named in the baseline tracing note
+plus `test/applicators.bats` "applicators read the flag globals set -u safe
+when the globals are unset (issue #110)", verified as a tracing artifact by
+the CI run 50603153253 log at HEAD 815d56d (it fails under kcov there and
+passes in the plain suite). Like the CI step's allowlist, it is an upper
+bound: the observed set stays bash-version-dependent.
 
 ## Reproduce
 
