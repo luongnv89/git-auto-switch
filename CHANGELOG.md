@@ -38,6 +38,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#175)
 
 ### Changed
+- The per-repo apply function no longer accretes every step inline:
+  `apply_to_current_repo` routes its Step 1/3 SSH-alias check and key
+  warning, Step 2/3 local Git identity, Step 3/3 origin-remote normalization
+  and closing summary through the `_apply_repo_*` helpers in
+  `lib/commands/apply.sh` — moved verbatim, with flag state re-read from the
+  `GAS_DRY_RUN` global per issue #110 — shrinking from 125 to 44 lines with
+  no behavior change, and `test/apply.bats` pins the 80-line ceiling #112
+  set for the four command functions (#183)
 - The five copy-pasted fix-menu editors are collapsed into one parameterized
   helper with no behavior change: `fix_menu_edit_field` takes the prompt
   label, current value, target `PROMPT_*` global, validator and warning

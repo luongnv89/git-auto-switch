@@ -152,6 +152,25 @@ apply_to_current_repo() {
   fi
   echo
 
+  # The step bodies live in the _apply_repo_* helpers below (issue #183) —
+  # the same extraction #112 applied to cmd_apply — so this function stays
+  # under the 80-line ceiling. The helpers re-read dry_run from the
+  # GAS_DRY_RUN global (issue #110); nothing between parse_flags and these
+  # calls mutates it, so it matches the local captured above.
+  _apply_repo_ssh_alias "$ssh_alias" "$ssh_key_path"
+  _apply_repo_git_identity "$repo_root" "$git_name" "$git_email"
+  _apply_repo_origin_remote "$repo_root" "$ssh_alias"
+  _apply_repo_summary "$repo_root" "$id" "$ssh_alias"
+}
+
+# _apply_repo_ssh_alias <ssh_alias> <ssh_key_path> — apply_to_current_repo's
+# Step 1/3 SSH-alias check/refresh and SSH-key existence warning (issue
+# #183), moved verbatim so the per-repo apply function meets the 80-line
+# ceiling #112 set for the command functions.
+_apply_repo_ssh_alias() {
+  local ssh_alias="$1" ssh_key_path="$2"
+  local dry_run="${GAS_DRY_RUN:-false}"
+
   # Make sure the SSH host alias resolves. Only rewrite ~/.ssh/config when
   # the alias is missing — avoids creating a backup on every invocation.
   log_info "Step 1/3: Checking SSH config..."
@@ -179,6 +198,14 @@ apply_to_current_repo() {
     log_warn "SSH key not found: $expanded_key"
     log_warn "Run 'git-auto-switch apply' (no args) to generate the key."
   fi
+}
+
+# _apply_repo_git_identity <repo_root> <git_name> <git_email> —
+# apply_to_current_repo's Step 2/3 local Git identity (issue #183), moved
+# verbatim.
+_apply_repo_git_identity() {
+  local repo_root="$1" git_name="$2" git_email="$3"
+  local dry_run="${GAS_DRY_RUN:-false}"
 
   # Set local Git identity for this repository.
   log_info "Step 2/3: Setting local Git identity..."
@@ -189,6 +216,14 @@ apply_to_current_repo() {
     git -C "$repo_root" config user.email "$git_email"
     log_success "Set local Git identity: $git_name <$git_email>"
   fi
+}
+
+# _apply_repo_origin_remote <repo_root> <ssh_alias> — apply_to_current_repo's
+# Step 3/3 origin-remote normalization plus rewrite (issue #183), moved
+# verbatim.
+_apply_repo_origin_remote() {
+  local repo_root="$1" ssh_alias="$2"
+  local dry_run="${GAS_DRY_RUN:-false}"
 
   # Rewrite the origin remote to use the SSH host alias. If the remote
   # currently points at a different GitHub alias (e.g. user is switching from
@@ -228,6 +263,13 @@ apply_to_current_repo() {
   # Issue #179: the shared rewriter reads GAS_DRY_RUN itself — in dry-run
   # apply_remote_rewrite prints the [dry-run] Old/New preview and sets nothing.
   rewrite_repo_remotes "$repo_root" "$ssh_alias"
+}
+
+# _apply_repo_summary <repo_root> <id> <ssh_alias> — apply_to_current_repo's
+# closing summary (issue #183), moved verbatim.
+_apply_repo_summary() {
+  local repo_root="$1" id="$2" ssh_alias="$3"
+  local dry_run="${GAS_DRY_RUN:-false}"
 
   echo
   if [[ "$dry_run" == "true" ]]; then

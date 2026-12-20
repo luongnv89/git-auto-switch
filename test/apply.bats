@@ -1334,3 +1334,17 @@ SSHEOF
   [[ "$output" == *"Git includeIf blocks configured"* ]]
   [[ "$output" == *"Configuration applied successfully"* ]]
 }
+
+@test "apply_to_current_repo stays under the 80-line ceiling (issue #183, AC1)" {
+  # AC1 pins the per-repo apply function at <= 80 lines after the helper
+  # extraction, measured from the definition line to the closing brace
+  # (column 0) — the same span and awk measure issue #112's ceiling test
+  # uses for the four cmd_* functions in test/commands.bats.
+  local lines
+  lines=$(awk '
+    index($0, "apply_to_current_repo() {") == 1 { start = NR }
+    start && /^}/ { print NR - start + 1; exit }
+  ' "$PROJECT_ROOT/lib/commands/apply.sh")
+  [ -n "$lines" ]
+  [ "$lines" -le 80 ]
+}
