@@ -120,17 +120,13 @@ _apply_rewrite_remotes() {
 # so this works even when the user has never run a system-wide apply.
 apply_to_current_repo() {
   local key="$1"
+  local dry_run="${GAS_DRY_RUN:-false}"
 
-  # Issue #174: --dry-run only ever previewed the system-wide remote rewrite
-  # (issue #74). The per-repo path is an atomic "apply now" operation — it sets
-  # the local Git identity and rewrites the origin remote — so it always applied
-  # for real and the flag was silently ignored here. Refuse the combination with
-  # a clear message rather than rewrite the repository's remotes behind the
-  # flag's back.
-  if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
-    die "--dry-run cannot be combined with a target account: 'apply <id>' sets the local Git identity and rewrites the origin remote for real. Run 'git-auto-switch apply --dry-run' (no account) to preview remote changes, or drop --dry-run to apply '$key' now."
-  fi
-
+  # Issue #179: --dry-run previews the per-repo apply instead of applying it
+  # for real. Issue #174 first refused the combination (before that the flag
+  # was silently ignored here); the [dry-run] guards below replace the refusal
+  # — every mutation this function would make is printed and nothing is
+  # written. The shared rewriter honors GAS_DRY_RUN itself.
   local account
   account=$(get_account_by_id_or_alias "$key")
   if [[ -z "$account" ]]; then
@@ -149,7 +145,11 @@ apply_to_current_repo() {
   local id="$ACCT_ID" ssh_alias="$ACCT_SSH_ALIAS" ssh_key_path="$ACCT_SSH_KEY_PATH" git_name="$ACCT_GIT_NAME" git_email="$ACCT_GIT_EMAIL"
 
   echo
-  log_info "Applying account '$id' to repository: $repo_root"
+  if [[ "$dry_run" == "true" ]]; then
+    log_info "[dry-run] Previewing account '$id' for repository: $repo_root"
+  else
+    log_info "Applying account '$id' to repository: $repo_root"
+  fi
   echo
 
   # Make sure the SSH host alias resolves. Only rewrite ~/.ssh/config when
@@ -157,6 +157,8 @@ apply_to_current_repo() {
   log_info "Step 1/3: Checking SSH config..."
   if grep -q "^Host $ssh_alias\$" "$SSH_CONFIG" 2>/dev/null; then
     log_info "SSH alias '$ssh_alias' already present in $SSH_CONFIG"
+  elif [[ "$dry_run" == "true" ]]; then
+    log_info "[dry-run] Would refresh $SSH_CONFIG (SSH alias '$ssh_alias' missing)"
   else
     log_info "SSH alias '$ssh_alias' missing — refreshing $SSH_CONFIG"
     # Issue #110: this path is deliberately non-interactive (the historical
@@ -180,9 +182,13 @@ apply_to_current_repo() {
 
   # Set local Git identity for this repository.
   log_info "Step 2/3: Setting local Git identity..."
-  git -C "$repo_root" config user.name "$git_name"
-  git -C "$repo_root" config user.email "$git_email"
-  log_success "Set local Git identity: $git_name <$git_email>"
+  if [[ "$dry_run" == "true" ]]; then
+    log_info "[dry-run] Would set local Git identity: $git_name <$git_email>"
+  else
+    git -C "$repo_root" config user.name "$git_name"
+    git -C "$repo_root" config user.email "$git_email"
+    log_success "Set local Git identity: $git_name <$git_email>"
+  fi
 
   # Rewrite the origin remote to use the SSH host alias. If the remote
   # currently points at a different GitHub alias (e.g. user is switching from
@@ -199,7 +205,11 @@ apply_to_current_repo() {
   if [[ -n "$origin_url" && "$origin_url" =~ ^git@([a-zA-Z0-9_-]+):(.*)$ ]]; then
     local current_host="${BASH_REMATCH[1]}"
     if [[ "$current_host" != "$ssh_alias" ]] && host_is_github_alias "$current_host"; then
-      git -C "$repo_root" remote set-url origin "git@github.com:${BASH_REMATCH[2]}"
+      if [[ "$dry_run" == "true" ]]; then
+        log_info "[dry-run] Would normalize origin remote to git@github.com:${BASH_REMATCH[2]}"
+      else
+        git -C "$repo_root" remote set-url origin "git@github.com:${BASH_REMATCH[2]}"
+      fi
     fi
   elif [[ -n "$origin_url" && "$origin_url" =~ ^ssh://git@([a-zA-Z0-9_-]+)/(.*)$ ]]; then
     # Same normalization for ssh:// remotes already pointing at some GitHub
@@ -208,19 +218,28 @@ apply_to_current_repo() {
     # '.', so ssh://git@github.com/... never matches and is handled by the
     # rewriter. Non-GitHub dotless hosts are left alone (issue #71).
     if [[ "${BASH_REMATCH[1]}" != "$ssh_alias" ]] && host_is_github_alias "${BASH_REMATCH[1]}"; then
-      git -C "$repo_root" remote set-url origin "git@github.com:${BASH_REMATCH[2]}"
+      if [[ "$dry_run" == "true" ]]; then
+        log_info "[dry-run] Would normalize origin remote to git@github.com:${BASH_REMATCH[2]}"
+      else
+        git -C "$repo_root" remote set-url origin "git@github.com:${BASH_REMATCH[2]}"
+      fi
     fi
   fi
-  # Issue #174: --dry-run is refused at the top of this function, so the shared
-  # rewriter always applies for real on the per-repo path.
+  # Issue #179: the shared rewriter reads GAS_DRY_RUN itself — in dry-run
+  # apply_remote_rewrite prints the [dry-run] Old/New preview and sets nothing.
   rewrite_repo_remotes "$repo_root" "$ssh_alias"
 
   echo
-  log_success "Applied '$id' to $repo_root"
-  echo
-  echo "Verify with:"
-  echo "  git -C \"$repo_root\" config --local --get user.email"
-  echo "  git -C \"$repo_root\" remote get-url origin"
-  echo "  ssh -T git@$ssh_alias"
-  echo
+  if [[ "$dry_run" == "true" ]]; then
+    log_success "Dry-run complete — no changes made to $repo_root"
+    echo
+  else
+    log_success "Applied '$id' to $repo_root"
+    echo
+    echo "Verify with:"
+    echo "  git -C \"$repo_root\" config --local --get user.email"
+    echo "  git -C \"$repo_root\" remote get-url origin"
+    echo "  ssh -T git@$ssh_alias"
+    echo
+  fi
 }
