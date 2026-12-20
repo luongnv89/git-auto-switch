@@ -215,6 +215,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   matched by test file + test name (line numbers drift), prints the bash
   coverage percentage from coverage.json, and fails closed on any
   non-allowlisted failure or malformed stream (#163)
+- `gas apply <id> --dry-run` now previews the per-repo apply instead of
+  refusing the combination: the #174 refusal is replaced with `[dry-run]`
+  guards at every mutation the per-repo path makes — the `~/.ssh/config`
+  refresh, the local `user.name`/`user.email` sets and both
+  origin-normalization `set-url` calls print a preview and write nothing,
+  and the shared rewriter prints its existing `[dry-run]` Old/New preview —
+  so the origin remote and local identity stay unchanged while the preview
+  is printed (#179)
 
 ## [0.3.0] - 2026-09-16
 

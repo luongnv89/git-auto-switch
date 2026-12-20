@@ -137,7 +137,7 @@ setup_test_repo() {
   [[ "$output" == *"Not in a git repository"* ]]
 }
 
-@test "apply --dry-run <id> refuses instead of rewriting remotes (issue #174)" {
+@test "apply --dry-run <id> previews without changing remotes or identity (issue #179)" {
   create_test_state
   save_state
   setup_apply_command
@@ -146,18 +146,29 @@ setup_test_repo() {
   cd "$HOME/some/repo"
 
   run cmd_apply --dry-run "personal"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"--dry-run cannot be combined with a target account"* ]]
+  [ "$status" -eq 0 ]
 
-  # AC1: the repository's remotes and local identity are untouched.
+  # AC1: the dry-run preview is printed for every mutation the per-repo
+  # path would make — the ssh-config refresh, the local identity and the
+  # origin rewrite.
+  [[ "$output" == *"[dry-run]"* ]]
+  [[ "$output" == *"Would refresh"* ]]
+  [[ "$output" == *"Would set local Git identity: John Doe <john@personal.com>"* ]]
+  [[ "$output" == *"Would rewrite remote"* ]]
+  [[ "$output" == *"Old: git@github.com:user/repo.git"* ]]
+  [[ "$output" == *"New: git@gh-personal:user/repo.git"* ]]
+
+  # AC1: the repository's remotes and local identity are untouched, and the
+  # ssh-config refresh was previewed, not performed.
   local new_url local_email
   new_url=$(git -C "$HOME/some/repo" remote get-url origin)
   local_email=$(git -C "$HOME/some/repo" config --local --get user.email)
   [ "$new_url" = "git@github.com:user/repo.git" ]
   [ "$local_email" = "initial@example.com" ]
+  [ ! -f "$HOME/.ssh/config" ]
 }
 
-@test "apply_to_current_repo refuses when GAS_DRY_RUN is set (issue #174)" {
+@test "apply_to_current_repo previews when GAS_DRY_RUN is set (issue #179)" {
   create_test_state
   save_state
   setup_apply_command
@@ -166,12 +177,93 @@ setup_test_repo() {
   cd "$HOME/some/repo"
 
   GAS_DRY_RUN=true run apply_to_current_repo "personal"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"--dry-run cannot be combined with a target account"* ]]
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"[dry-run]"* ]]
+
+  local new_url local_email
+  new_url=$(git -C "$HOME/some/repo" remote get-url origin)
+  local_email=$(git -C "$HOME/some/repo" config --local --get user.email)
+  [ "$new_url" = "git@github.com:user/repo.git" ]
+  [ "$local_email" = "initial@example.com" ]
+}
+
+@test "apply --dry-run <id> previews an HTTPS origin conversion without changing it (issue #179)" {
+  create_test_state
+  save_state
+  setup_apply_command
+
+  setup_test_repo "$HOME/some/repo" "https://github.com/user/repo.git"
+  cd "$HOME/some/repo"
+
+  run cmd_apply --dry-run "personal"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Would convert HTTPS to SSH"* ]]
+  [[ "$output" == *"New: git@gh-personal:user/repo.git"* ]]
 
   local new_url
   new_url=$(git -C "$HOME/some/repo" remote get-url origin)
-  [ "$new_url" = "git@github.com:user/repo.git" ]
+  [ "$new_url" = "https://github.com/user/repo.git" ]
+}
+
+@test "apply --dry-run <id> previews a stale-alias rewrite without changing anything (issue #179)" {
+  create_test_state
+  save_state
+  setup_apply_command
+
+  # gh-old maps to github.com and stays rewritable; gh-personal is deliberately
+  # absent so the ssh-config refresh would fire on a real apply.
+  mkdir -p "$HOME/.ssh"
+  cat > "$SSH_CONFIG" <<'SSHEOF'
+Host gh-old
+  HostName github.com
+  User git
+SSHEOF
+
+  setup_test_repo "$HOME/some/repo" "git@gh-old:owner/repo.git"
+  cd "$HOME/some/repo"
+
+  run cmd_apply --dry-run "personal"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Would normalize origin remote to git@github.com:owner/repo.git"* ]]
+  [[ "$output" == *"Would rewrite stale alias remote"* ]]
+  [[ "$output" == *"New: git@gh-personal:owner/repo.git"* ]]
+
+  local new_url local_email
+  new_url=$(git -C "$HOME/some/repo" remote get-url origin)
+  local_email=$(git -C "$HOME/some/repo" config --local --get user.email)
+  [ "$new_url" = "git@gh-old:owner/repo.git" ]
+  [ "$local_email" = "initial@example.com" ]
+  # The previewed ssh-config refresh left the file byte-identical.
+  [ "$(cat "$SSH_CONFIG")" = "$(printf 'Host gh-old\n  HostName github.com\n  User git')" ]
+}
+
+@test "apply --dry-run <id> previews an ssh:// stale-alias rewrite without changing anything (issue #179)" {
+  create_test_state
+  save_state
+  setup_apply_command
+
+  # gh-old maps to github.com and stays rewritable; gh-personal is deliberately
+  # absent so the ssh-config refresh would fire on a real apply.
+  mkdir -p "$HOME/.ssh"
+  cat > "$SSH_CONFIG" <<'SSHEOF'
+Host gh-old
+  HostName github.com
+  User git
+SSHEOF
+
+  setup_test_repo "$HOME/some/repo" "ssh://git@gh-old/owner/repo.git"
+  cd "$HOME/some/repo"
+
+  run cmd_apply --dry-run "personal"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Would normalize origin remote to git@github.com:owner/repo.git"* ]]
+  [[ "$output" == *"Would rewrite stale ssh:// alias remote"* ]]
+
+  local new_url local_email
+  new_url=$(git -C "$HOME/some/repo" remote get-url origin)
+  local_email=$(git -C "$HOME/some/repo" config --local --get user.email)
+  [ "$new_url" = "ssh://git@gh-old/owner/repo.git" ]
+  [ "$local_email" = "initial@example.com" ]
 }
 
 @test "apply <id> leaves non-github remotes unchanged" {
