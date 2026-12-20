@@ -771,6 +771,31 @@ EOF
   [[ "$output" == *"Unexpected extra argument"* ]]
 }
 
+@test "cmd_apply --help prints usage and exits 0 without applying (issue #185)" {
+  create_test_state
+  save_state
+  setup_apply_command
+  # Exported like the neighboring full-apply tests, so a regression past the
+  # early return fails on the assertions below instead of pausing on a key
+  # passphrase prompt.
+  export GAS_NO_PASSPHRASE=true
+  # test_helper.bash does not source lib/cli/help.sh; without it show_help is
+  # undefined here and only the usage-text assertion pins the help path.
+  source "$PROJECT_ROOT/lib/cli/help.sh"
+
+  run cmd_apply --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"USAGE:"* ]]
+  [[ "$output" != *"Configuration applied successfully"* ]]
+  [ ! -e "$HOME/.ssh/config" ]
+
+  run cmd_apply -h
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"USAGE:"* ]]
+  [[ "$output" != *"Configuration applied successfully"* ]]
+  [ ! -e "$HOME/.ssh/config" ]
+}
+
 # --- Issue #70 criterion 4 (AC70-4): final summary lists removed entries ---
 
 @test "cmd_apply summary lists removed aliases and workspaces (issue #70 AC4)" {
