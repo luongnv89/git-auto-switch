@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bats regression tests pin the remote-rewrite dispatch's catch-all skip arm
   for the first time: an origin URL that matches no recognized shape (https on
   a non-GitHub host) is left unchanged and reports the skipped result (#171)
+- Bats regression tests pin the managed-block rewrite's failure paths on both
+  applicators and in the shared helper: Git rename failure now runs
+  independently, and symlink-loop, `mktemp`, `sed`, block-append and `chmod`
+  failures assert untouched originals and no `.gas-managed.*` temp litter
+  (#167)
 - Bats regression tests pin `ensure_ssh_key`'s encrypted-key error paths for
   the first time: a failing `mktemp` aborts before keygen with the askpass
   helper message, and a failing `ssh-keygen` returns non-zero with the

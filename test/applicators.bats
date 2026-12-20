@@ -544,6 +544,125 @@ EOF
   [ -z "$(ls -A "$HOME/.ssh" | grep '^\.gas-managed\.')" ]
 }
 
+setup_atomic_helper_failure_fixture() {
+  cat > "$SSH_CONFIG" <<EOF
+Host existing-host
+  HostName example.com
+
+$MARKER_START
+Host gh-old
+  HostName github.com
+$MARKER_END
+EOF
+  cp "$SSH_CONFIG" "$TEST_TEMP_DIR/ssh.before"
+  ATOMIC_BLOCK="replacement block"
+}
+
+assert_no_gas_managed_temp() {
+  local dir="$1"
+  run find "$dir" -maxdepth 1 -name '.gas-managed.*' -print
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "atomic write rejects a symlink loop without replacing the original links (issue #167 AC2)" {
+  mkdir -p "$HOME/dotfiles"
+  ln -s "$HOME/dotfiles/loop-b" "$HOME/dotfiles/loop-a"
+  ln -s "$HOME/dotfiles/loop-a" "$HOME/dotfiles/loop-b"
+  ln -s "$HOME/dotfiles/loop-a" "$SSH_CONFIG"
+
+  run atomic_write_managed_block "$SSH_CONFIG" "replacement block"
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Could not resolve $SSH_CONFIG (symlink loop?)"* ]]
+  [ -L "$SSH_CONFIG" ]
+  [ "$(readlink "$SSH_CONFIG")" = "$HOME/dotfiles/loop-a" ]
+  [ "$(readlink "$HOME/dotfiles/loop-a")" = "$HOME/dotfiles/loop-b" ]
+  [ "$(readlink "$HOME/dotfiles/loop-b")" = "$HOME/dotfiles/loop-a" ]
+  assert_no_gas_managed_temp "$HOME/.ssh"
+  assert_no_gas_managed_temp "$HOME/dotfiles"
+}
+
+@test "atomic write preserves the original when mktemp fails (issue #167)" {
+  setup_atomic_helper_failure_fixture
+  mkdir -p "$TEST_TEMP_DIR/failbin"
+  cat > "$TEST_TEMP_DIR/failbin/mktemp" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+  chmod +x "$TEST_TEMP_DIR/failbin/mktemp"
+  export PATH="$TEST_TEMP_DIR/failbin:$PATH"
+
+  run atomic_write_managed_block "$SSH_CONFIG" "$ATOMIC_BLOCK"
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Could not create a temp file in $HOME/.ssh"* ]]
+  cmp -s "$TEST_TEMP_DIR/ssh.before" "$SSH_CONFIG"
+  assert_no_gas_managed_temp "$HOME/.ssh"
+}
+
+@test "atomic write cleans up and preserves the original when sed fails (issue #167)" {
+  setup_atomic_helper_failure_fixture
+  mkdir -p "$TEST_TEMP_DIR/failbin"
+  cat > "$TEST_TEMP_DIR/failbin/sed" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+  chmod +x "$TEST_TEMP_DIR/failbin/sed"
+  export PATH="$TEST_TEMP_DIR/failbin:$PATH"
+
+  run atomic_write_managed_block "$SSH_CONFIG" "$ATOMIC_BLOCK"
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Could not read $SSH_CONFIG"* ]]
+  cmp -s "$TEST_TEMP_DIR/ssh.before" "$SSH_CONFIG"
+  assert_no_gas_managed_temp "$HOME/.ssh"
+}
+
+@test "atomic write cleans up and preserves the original when the block append fails (issue #167)" {
+  setup_atomic_helper_failure_fixture
+  ATOMIC_CONFIG="$SSH_CONFIG"
+  export ATOMIC_CONFIG ATOMIC_BLOCK
+
+  # printf is a Bash builtin, so a PATH stub cannot reach this branch. Fail
+  # only the two-argument append of ATOMIC_BLOCK and delegate every other call.
+  run bash -c '
+    source "$1/lib/core/constants.sh"
+    source "$1/lib/core/logger.sh"
+    source "$1/lib/core/utils.sh"
+    printf() {
+      if [[ "$#" -eq 2 && "$1" == "%s\n" && "$2" == "$ATOMIC_BLOCK" ]]; then
+        return 1
+      fi
+      builtin printf "$@"
+    }
+    atomic_write_managed_block "$ATOMIC_CONFIG" "$ATOMIC_BLOCK"
+  ' _ "$PROJECT_ROOT"
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Could not compose the new managed block"* ]]
+  cmp -s "$TEST_TEMP_DIR/ssh.before" "$SSH_CONFIG"
+  assert_no_gas_managed_temp "$HOME/.ssh"
+}
+
+@test "atomic write cleans up and preserves the original when chmod fails (issue #167)" {
+  setup_atomic_helper_failure_fixture
+  mkdir -p "$TEST_TEMP_DIR/failbin"
+  cat > "$TEST_TEMP_DIR/failbin/chmod" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+  chmod +x "$TEST_TEMP_DIR/failbin/chmod"
+  export PATH="$TEST_TEMP_DIR/failbin:$PATH"
+
+  run atomic_write_managed_block "$SSH_CONFIG" "$ATOMIC_BLOCK"
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Could not set permissions on the temp file"* ]]
+  cmp -s "$TEST_TEMP_DIR/ssh.before" "$SSH_CONFIG"
+  assert_no_gas_managed_temp "$HOME/.ssh"
+}
+
 # --- Issue #110 (F-CLEAN-003): named flag globals replace stringly params ---
 
 @test "no function takes a stringly flag parameter anymore (issue #110, AC1)" {
