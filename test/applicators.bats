@@ -674,7 +674,7 @@ EOF
   [ -z "$hits" ]
   hits=$(grep -rnE '(==|!=) "dry-run"' "$PROJECT_ROOT/lib/" || true)
   [ -z "$hits" ]
-  hits=$(grep -rnE 'local (dry_run|no_prompt|no_passphrase|opt)="\$[0-9]+"' "$PROJECT_ROOT/lib/" || true)
+  hits=$(grep -rnE 'local (dry_run|no_prompt|no_passphrase|opt)="?\$[0-9]+"?' "$PROJECT_ROOT/lib/" || true)
   [ -z "$hits" ]
 }
 
