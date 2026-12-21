@@ -10,8 +10,13 @@ show_help() {
 git-auto-switch - Manage multiple GitHub accounts with automatic identity switching
 
 USAGE:
-  git-auto-switch <command> [options]
-  gas <command> [options]
+  git-auto-switch [--no-color] <command> [options]
+  gas [--no-color] <command> [options]
+
+GLOBAL OPTIONS:
+  --no-color  Never write color escape codes (same as NO_COLOR=1).
+              Color is also off when output is piped or TERM=dumb;
+              FORCE_COLOR=1 turns it on anyway, NO_COLOR wins over it.
 
 COMMANDS:
   init        Initialize configuration (first-time setup)
