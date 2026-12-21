@@ -13,8 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when piped, under `TERM=dumb`, `NO_COLOR` or `--no-color`; `FORCE_COLOR`
   forces it; 16/256/24-bit palettes; ASCII glyphs outside a UTF-8 locale;
   control characters in messages are escaped
+- Every command answers `-h`/`--help` with its own usage and options, before
+  `gas init` too, and `gas help <command>` prints the same text (issue #214).
+  Help is styled on a terminal and wrapped to its width
 
 ### Changed
+- An unknown command, an unknown flag or an extra argument now exits 2, with
+  the error and a `hint:` on stderr and nothing on stdout (issue #214).
+  Unknown commands, and bad arguments to `apply` and `validate`, exited 1;
+  the other commands ignored extra arguments, so `gas audit --bogus --fix` ran
+  without fixing. `--no-color` after the command is now rejected: put it first
 - Errors now print as `✗ error: <message>` on stderr, and an unknown command
   adds a `hint:` line
 - `gas apply` no longer aborts when the new-SSH-key passphrase prompt is

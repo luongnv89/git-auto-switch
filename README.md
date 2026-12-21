@@ -113,7 +113,8 @@ the `make security-scan` secret-scan gate and state-file permissions.
 | `gas validate --check-ssh` | Same, also testing SSH connections without prompting |
 | `gas validate --yes` / `--no-prompt` | Assume yes / skip optional checks (CI/scripts) |
 | `gas remove [id]` | Drop an account; prompts for a selection when no ID is given |
-| `gas version` / `gas help` | Self-explanatory |
+| `gas help [command]` / `gas <command> --help` | List the commands, or show one command's usage and options |
+| `gas version` | Self-explanatory |
 | `gas --no-color <command>` | Run any command without color escape codes |
 
 ### Output and color
@@ -132,7 +133,8 @@ terminal while the piped list stays plain.
 | `COLUMNS` | Output width when it is all digits; else the terminal width, else 80; never below 20 |
 
 Errors print as `✗ error: <message>` on stderr, followed by a `hint:` line
-when there is a next step to suggest.
+when there is a next step to suggest. An unknown command, an unknown flag or
+an extra argument is a usage error: `gas` exits 2 and prints nothing on stdout.
 
 ### Environment hooks
 
