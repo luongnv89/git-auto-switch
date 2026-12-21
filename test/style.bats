@@ -38,6 +38,31 @@ ESC=$'\033'
   [[ "$output" == *"$ESC["* ]]
 }
 
+@test "a terminal stdout is colored without FORCE_COLOR" {
+  # style_init caches the terminal probe in the calling shell; inside the
+  # logger's $(...) a live [ -t 1 ] would always see the capture pipe.
+  export TERM=xterm
+  unset COLORTERM
+  GAS_TTY_1=true
+  run log_info "hello"
+  [[ "$output" == *"$ESC[34m"* ]]
+
+  GAS_TTY_1=false
+  run log_info "hello"
+  [[ "$output" != *"$ESC"* ]]
+}
+
+@test "the terminal width from style_init is used when COLUMNS is unset" {
+  unset COLUMNS
+  GAS_TTY_COLS=132
+  run style_width
+  [ "$output" = "132" ]
+
+  GAS_TTY_COLS=junk
+  run style_width
+  [ "$output" = "80" ]
+}
+
 @test "FORCE_COLOR=0 does not force color" {
   export FORCE_COLOR=0
   run log_info "hello"
@@ -196,6 +221,10 @@ ESC=$'\033'
 
   run style_escape $'a\x07b\x7fc'
   [ "$output" = 'a\x07b\x7Fc' ]
+
+  # U+009B, the one-byte CSI, as UTF-8 (C2 9B).
+  run style_escape $'x\xc2\x9b2J'
+  [ "$output" = 'x\xC2\x9B2J' ]
 
   run style_escape "plain text é"
   [ "$output" = "plain text é" ]

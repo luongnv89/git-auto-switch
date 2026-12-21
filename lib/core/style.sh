@@ -19,6 +19,28 @@ GAS_JSON="${GAS_JSON:-false}"
 
 GAS_ESC=$'\033'
 
+# Terminal probes, cached by style_init in the calling shell. A probe made
+# inside $(...) would test the capture pipe, never the user's terminal, so
+# every helper reads these instead of running [ -t ] itself.
+GAS_TTY_1="${GAS_TTY_1:-}"
+GAS_TTY_2="${GAS_TTY_2:-}"
+GAS_TTY_COLS="${GAS_TTY_COLS:-}"
+
+# style_is_tty <fd> — the cached terminal probe for fd 1 or 2; probes
+# directly when style_init has not run.
+style_is_tty() {
+  local cached=""
+  case "${1:-1}" in
+    1) cached="$GAS_TTY_1" ;;
+    2) cached="$GAS_TTY_2" ;;
+  esac
+  case "$cached" in
+    true) return 0 ;;
+    false) return 1 ;;
+  esac
+  [ -t "${1:-1}" ]
+}
+
 # True when the user disabled color (NO_COLOR or --no-color).
 style_no_color() {
   [[ -n "${NO_COLOR:-}" || "${GAS_NO_COLOR:-false}" == "true" ]]
@@ -42,7 +64,7 @@ style_is_styled() {
   fi
   style_force_color && return 0
   [[ "${TERM:-}" == "dumb" ]] && return 1
-  [ -t "$fd" ]
+  style_is_tty "$fd"
 }
 
 # style_color_tier <fd> — prints none, 16, 256 or 24bit.
@@ -107,17 +129,18 @@ style_glyph() {
 }
 
 # style_width — prints the output width: COLUMNS when it is all digits,
-# else `tput cols` when stdout is a terminal, else 80; never below 20.
+# else the `tput cols` style_init read from the terminal, else 80; never
+# below 20.
 style_width() {
   local width=""
   case "${COLUMNS:-}" in
     ""|*[!0-9]*) ;;
     *) width="$COLUMNS" ;;
   esac
-  if [[ -z "$width" ]] && [ -t 1 ] && command -v tput >/dev/null 2>&1; then
-    width="$(tput cols 2>/dev/null || true)"
-    case "$width" in
-      ""|*[!0-9]*) width="" ;;
+  if [[ -z "$width" ]]; then
+    case "$GAS_TTY_COLS" in
+      ""|*[!0-9]*) ;;
+      *) width="$GAS_TTY_COLS" ;;
     esac
   fi
   [[ -z "$width" ]] && width=80
@@ -193,16 +216,17 @@ style_paint() {
 }
 
 # style_escape <text> — prints text with control characters made visible:
-# ESC and other C0 bytes and DEL become \xHH, so user-supplied text (a repo
+# ESC and other C0 bytes, DEL and the UTF-8 C1 controls (U+0080-U+009F,
+# e.g. the one-byte CSI U+009B) become \xHH, so user-supplied text (a repo
 # name, a path, a remote URL) can never move the cursor or recolor the
 # terminal. Tab and newline are kept.
 style_escape() {
   local text="$1"
   case "$text" in
-    *[[:cntrl:]]*) ;;
+    *[[:cntrl:]]*|*$'\xc2'*) ;;
     *) printf '%s' "$text"; return 0 ;;
   esac
-  local LC_ALL=C out="" ch hex i
+  local LC_ALL=C out="" ch next hex code i
   for (( i = 0; i < ${#text}; i++ )); do
     ch="${text:i:1}"
     case "$ch" in
@@ -211,16 +235,39 @@ style_escape() {
         printf -v hex '%02X' "'$ch"
         out+="\\x$hex"
         ;;
+      $'\xc2')
+        next="${text:i+1:1}"
+        code=0
+        [[ -n "$next" ]] && printf -v code '%d' "'$next"
+        if (( code >= 128 && code <= 159 )); then
+          printf -v hex '%02X' "$code"
+          out+="\\xC2\\x$hex"
+          i=$((i + 1))
+        else
+          out+="$ch"
+        fi
+        ;;
       *) out+="$ch" ;;
     esac
   done
   printf '%s' "$out"
 }
 
-# style_init — (re)computes the legacy color variables for stdout. They are
+# style_init — probes the terminal in the calling shell (fd 1, fd 2 and its
+# width), then (re)computes the legacy color variables for stdout. Those are
 # kept for callers that still write "${YELLOW}...${NC}" by hand and are
 # empty whenever stdout is plain.
 style_init() {
+  GAS_TTY_1=false
+  GAS_TTY_2=false
+  GAS_TTY_COLS=""
+  [ -t 1 ] && GAS_TTY_1=true
+  [ -t 2 ] && GAS_TTY_2=true
+  if [[ "$GAS_TTY_1" == "true" ]] && command -v tput >/dev/null 2>&1; then
+    # tput writes the answer to the capture pipe and reads the size from
+    # the terminal on stderr, so stderr is left alone here.
+    GAS_TTY_COLS="$(tput cols || true)"
+  fi
   if style_is_styled 1; then
     RED="${GAS_ESC}[0;31m"
     GREEN="${GAS_ESC}[0;32m"
