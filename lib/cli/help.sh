@@ -22,7 +22,8 @@ COMMANDS:
               to the current repository (id or ssh_alias given).
               Options: --yes, --no-prompt (never pause for confirmation),
               --no-passphrase (allow generating unencrypted SSH keys;
-              default prompts for a key passphrase),
+              default prompts for a key passphrase; an empty answer
+              asks to confirm an unencrypted key),
               --dry-run (preview remote changes without applying them)
   validate    Validate configuration and check for issues.
               Options: --check-ssh (run SSH tests without prompting),

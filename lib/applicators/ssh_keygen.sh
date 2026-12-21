@@ -8,8 +8,9 @@
 # F-CLEAN-003) instead of positional string params: GAS_NO_PASSPHRASE (also an
 # environment/test hook) and GAS_NO_PROMPT, both set once in cmd_apply.
 # Honors GAS_SSH_PASSPHRASE (non-interactive/test hook).
-# Default posture: prompt for a passphrase; an empty passphrase is rejected
-# unless the caller explicitly opts out with --no-passphrase (logged).
+# Default posture: prompt for a passphrase; an empty passphrase creates an
+# unencrypted key only after an explicit opt-out (logged): --no-passphrase, or
+# a [y/N] confirm when the prompt is answered empty on a TTY.
 # Every prompt is also skipped automatically whenever stdin is not a TTY.
 ensure_ssh_key() {
   local account_json="$1"
@@ -43,6 +44,9 @@ ensure_ssh_key() {
   local no_prompt="${GAS_NO_PROMPT:-false}"
 
   local passphrase=""
+  # Set only once the user has confirmed this exact key path interactively,
+  # so the issue #72 generate confirm below is not asked twice.
+  local path_confirmed="false"
   if [[ "$no_passphrase" == "true" ]]; then
     log_warn "Creating UNENCRYPTED SSH key for account '$acct_id' ($name) (explicit --no-passphrase opt-out)."
   else
@@ -51,18 +55,29 @@ ensure_ssh_key() {
     elif [[ -t 0 ]] && [[ "$no_prompt" != "true" ]]; then
       # Issue #72: name the account in the passphrase prompt so the user
       # knows which account the key is being generated for.
-      read -r -s -p "Enter passphrase for new SSH key for account '$acct_id' [$expanded_path] (empty requires --no-passphrase): " passphrase
+      read -r -s -p "Enter passphrase for new SSH key for account '$acct_id' [$expanded_path] (empty for no passphrase): " passphrase
       echo
       if [[ -z "$passphrase" ]]; then
-        log_error "Empty passphrase requires explicit --no-passphrase to create an unencrypted key. Aborting."
-        return 1
-      fi
-      local confirm=""
-      read -r -s -p "Confirm passphrase: " confirm
-      echo
-      if [[ "$passphrase" != "$confirm" ]]; then
-        log_error "Passphrases do not match. Aborting."
-        return 1
+        # An empty answer on a TTY is an interactive opt-out: confirm it
+        # explicitly (default No) instead of aborting. The confirm names the
+        # path, so it stands in for the issue #72 generate confirm below.
+        local unenc_confirm=""
+        read -rp "Create an UNENCRYPTED SSH key for account '$acct_id' at $expanded_path? [y/N] " unenc_confirm
+        if [[ "$unenc_confirm" != "y" && "$unenc_confirm" != "Y" ]]; then
+          log_error "Aborted: no key generated for account '$acct_id'. Re-run and enter a passphrase, or use --no-passphrase."
+          return 1
+        fi
+        no_passphrase="true"
+        path_confirmed="true"
+        log_warn "Creating UNENCRYPTED SSH key for account '$acct_id' ($name) (confirmed interactively)."
+      else
+        local confirm=""
+        read -r -s -p "Confirm passphrase: " confirm
+        echo
+        if [[ "$passphrase" != "$confirm" ]]; then
+          log_error "Passphrases do not match. Aborting."
+          return 1
+        fi
       fi
     else
       # Issue #72: non-interactive runs must not silently generate a key
@@ -71,15 +86,18 @@ ensure_ssh_key() {
       log_error "Cannot prompt for a passphrase (non-interactive). Fix the key path in config or set GAS_SSH_PASSPHRASE / use --no-passphrase explicitly. Aborting."
       return 1
     fi
-    if [[ -z "$passphrase" ]]; then
+    # Deliberate safety net (issue #15): no current path reaches it, but it
+    # keeps an empty passphrase from ever meeting ssh-keygen without opt-out.
+    if [[ -z "$passphrase" && "$no_passphrase" != "true" ]]; then
       log_error "Empty passphrase requires explicit --no-passphrase to create an unencrypted key. Aborting."
       return 1
     fi
   fi
 
   # Issue #72: interactive confirmation before generating a key for an
-  # existing account whose key is missing.
-  if [[ "$no_prompt" != "true" && -t 0 && "$no_passphrase" != "true" ]]; then
+  # existing account whose key is missing. --no-passphrase does not skip it:
+  # only the empty-passphrase confirm above, which names the same path, does.
+  if [[ "$no_prompt" != "true" && -t 0 && "$path_confirmed" != "true" ]]; then
     local gen_confirm=""
     read -rp "Generate a new SSH key for account '$acct_id' at $expanded_path? [y/N] " gen_confirm
     if [[ "$gen_confirm" != "y" && "$gen_confirm" != "Y" ]]; then

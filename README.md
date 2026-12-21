@@ -106,7 +106,7 @@ the `make security-scan` secret-scan gate and state-file permissions.
 | `gas apply <id\|alias>` | Apply one account to the current repo only |
 | `gas apply <id\|alias> --dry-run` | Preview that repo's SSH-config, local Git identity, and origin changes without writing them |
 | `gas apply --yes` / `--no-prompt` | Same, never pausing for confirmation (CI/scripts) |
-| `gas apply --no-passphrase` | Allow generating an unencrypted SSH key (default prompts for a passphrase) |
+| `gas apply --no-passphrase` | Allow generating an unencrypted SSH key (default prompts for a passphrase; an empty answer asks you to confirm an unencrypted key) |
 | `gas audit` | Scan repos for identity mismatches |
 | `gas audit --fix` | Same, plus auto-correct what it finds |
 | `gas validate` | Check the config for errors (overlapping workspaces, dup aliases, …) |
