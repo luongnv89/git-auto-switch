@@ -40,13 +40,14 @@ export PATH="$TMP/bin:$PATH"
 passed=0
 failed=0
 
-# check <description> <expected exit code> <expected output pattern> <cmd...>
+# check <description> <expected exit code(s)> <expected output pattern> <cmd...>
+# Several accepted exit codes are separated by blanks: "1 2".
 # stdin of the caller reaches the command, so prompts can be answered.
 check() {
   local desc="$1" want="$2" pattern="$3" out rc=0
   shift 3
   out="$("$@" 2>&1)" || rc=$?
-  if [[ "$rc" -eq "$want" ]] && grep -qE -- "$pattern" <<< "$out"; then
+  if [[ " $want " == *" $rc "* ]] && grep -qE -- "$pattern" <<< "$out"; then
     passed=$((passed + 1))
     echo "  ok    $desc"
   else
@@ -65,7 +66,9 @@ echo "== Entry points"
 check "version"                      0 "version $version" gas version < /dev/null
 check "--version"                    0 "version $version" gas --version < /dev/null
 check "help"                         0 "USAGE"            gas help < /dev/null
-check "unknown command"              1 "Unknown command"  gas no-such-command < /dev/null
+# Exit 1 becomes 2 with issue #214. CI runs this copy against that change too,
+# so both are accepted until it lands.
+check "unknown command"          "1 2" "Unknown command"  gas no-such-command < /dev/null
 check "npm launcher"                 0 "version $version" node "$ROOT/bin/git-auto-switch.js" version < /dev/null
 check "pip launcher"                 0 "version $version" \
   env PYTHONPATH="$ROOT" PYTHONDONTWRITEBYTECODE=1 python3 -c \
