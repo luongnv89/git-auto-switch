@@ -19,6 +19,7 @@ SCRIPT_DIR="$(cd -P "$(dirname "$SCRIPT_SOURCE")" && pwd)"
 
 # Load core modules
 source "$SCRIPT_DIR/lib/core/constants.sh"
+source "$SCRIPT_DIR/lib/core/style.sh"
 source "$SCRIPT_DIR/lib/core/logger.sh"
 source "$SCRIPT_DIR/lib/core/utils.sh"
 
@@ -52,6 +53,20 @@ source "$SCRIPT_DIR/lib/commands/current.sh"
 # Load CLI
 source "$SCRIPT_DIR/lib/cli/help.sh"
 source "$SCRIPT_DIR/lib/cli/router.sh"
+
+# Global flags, parsed before the command (issue #213): `gas --no-color <cmd>`
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --no-color)
+      GAS_NO_COLOR=true
+      shift
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+style_init
 
 # Route to command
 route_command "$@"

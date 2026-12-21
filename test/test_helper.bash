@@ -19,6 +19,11 @@ setup() {
   GAS_NO_PROMPT=false
   GAS_NO_PASSPHRASE=false
   GAS_DRY_RUN=false
+  GAS_NO_COLOR=false
+  GAS_JSON=false
+  # Style inputs (issue #213): a FORCE_COLOR/NO_COLOR set in the CI
+  # environment must not color, or strip, the output tests assert on.
+  unset FORCE_COLOR NO_COLOR
 
   # Source the project
   PROJECT_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
@@ -26,6 +31,7 @@ setup() {
 
   # Source core modules
   source "$PROJECT_ROOT/lib/core/constants.sh"
+  source "$PROJECT_ROOT/lib/core/style.sh"
   source "$PROJECT_ROOT/lib/core/logger.sh"
   source "$PROJECT_ROOT/lib/core/utils.sh"
 

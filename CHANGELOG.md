@@ -7,7 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Global `--no-color` flag (`gas --no-color <command>`) and an output style
+  layer (`lib/core/style.sh`, issue #213): color only on a terminal, never
+  when piped, under `TERM=dumb`, `NO_COLOR` or `--no-color`; `FORCE_COLOR`
+  forces it; 16/256/24-bit palettes; ASCII glyphs outside a UTF-8 locale;
+  control characters in messages are escaped
+
 ### Changed
+- Errors now print as `✗ error: <message>` on stderr, and an unknown command
+  adds a `hint:` line
 - `gas apply` no longer aborts when the new-SSH-key passphrase prompt is
   answered empty on a terminal: it asks `Create an UNENCRYPTED SSH key ...?
   [y/N]` and generates an unencrypted key on `y`. Non-interactive runs still

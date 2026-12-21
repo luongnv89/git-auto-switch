@@ -114,6 +114,25 @@ the `make security-scan` secret-scan gate and state-file permissions.
 | `gas validate --yes` / `--no-prompt` | Assume yes / skip optional checks (CI/scripts) |
 | `gas remove [id]` | Drop an account; prompts for a selection when no ID is given |
 | `gas version` / `gas help` | Self-explanatory |
+| `gas --no-color <command>` | Run any command without color escape codes |
+
+### Output and color
+
+`gas` writes color only to a terminal. Output that is piped or redirected,
+and any output under `TERM=dumb`, is plain text with no escape codes. Each
+stream decides on its own, so `gas list | less` keeps colored errors on the
+terminal while the piped list stays plain.
+
+| Input | Effect |
+|---|---|
+| `--no-color` (before the command) or `NO_COLOR=1` | Never color; wins over `FORCE_COLOR` |
+| `FORCE_COLOR=1` | Color even when piped or under `TERM=dumb` (`2` = 256 colors, `3` = 24-bit) |
+| `COLORTERM=truecolor` / `TERM=*-256color` | 24-bit / 256-color palette; otherwise 16 colors |
+| A non-UTF-8 locale (`LC_ALL` > `LC_CTYPE` > `LANG`) | ASCII glyphs (`+`, `x`, `!`) instead of `✓`, `✗`, `⚠` |
+| `COLUMNS` | Output width when it is all digits; else the terminal width, else 80; never below 20 |
+
+Errors print as `✗ error: <message>` on stderr, followed by a `hint:` line
+when there is a next step to suggest.
 
 ### Environment hooks
 

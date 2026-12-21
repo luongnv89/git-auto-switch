@@ -38,6 +38,7 @@ route_command() {
       ;;
     *)
       log_error "Unknown command: $command"
+      log_hint "run 'gas help' to list the commands"
       echo
       show_help
       exit 1
