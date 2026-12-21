@@ -78,3 +78,26 @@ setup_list_command() {
   [[ "$output" == *"[work] Work"* ]]
   [[ "$output" == *"john@work.com"* ]]
 }
+
+@test "list --help prints usage instead of the accounts (issue #214)" {
+  create_test_state
+  save_state
+
+  run_gas list --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"gas list"* ]]
+  [[ "$output" != *"Configured accounts"* ]]
+}
+
+@test "list rejects unknown flags and arguments on stderr (issue #214)" {
+  create_test_state
+  save_state
+
+  run_gas list --bogus
+  assert_usage_error list "Unknown option for 'list': --bogus"
+  run_gas list extra
+  assert_usage_error list "Unexpected extra argument for 'list': extra"
+  # A global flag is valid only before the command.
+  run_gas list --no-color
+  assert_usage_error list "Unknown option for 'list': --no-color"
+}

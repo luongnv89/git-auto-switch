@@ -29,6 +29,8 @@ _init_cleanup() {
 }
 
 cmd_init() {
+  parse_flags init "$@"
+  if [[ "$GAS_HELP_SHOWN" == true ]]; then return 0; fi
   # Check if already initialized
   if [[ -f "$CONFIG_FILE" ]]; then
     log_warn "Configuration already exists at $CONFIG_FILE"

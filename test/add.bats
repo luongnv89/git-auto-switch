@@ -57,3 +57,33 @@ setup_add_command() {
   [ -f "$HOME/.gitconfig-second" ]
   [ -x "$HOOKS_DIR/pre-commit" ]
 }
+
+assert_add_help_exits() {
+  run assert_completes_within 10 run_gas add --help
+  [ "$status" -eq 0 ]
+  run_gas add --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"gas add"* ]]
+  [[ "$output" != *"Add New Account"* ]]
+}
+
+@test "add --help prints usage before init, without starting the wizard (issue #214)" {
+  assert_add_help_exits
+  [ ! -e "$CONFIG_FILE" ]
+}
+
+@test "add --help prints usage after init, without starting the wizard (issue #214)" {
+  create_test_state
+  save_state
+  cp "$CONFIG_FILE" "$TEST_TEMP_DIR/before.json"
+
+  assert_add_help_exits
+  cmp "$CONFIG_FILE" "$TEST_TEMP_DIR/before.json"
+}
+
+@test "add rejects unknown flags and arguments (issue #214)" {
+  run_gas add --bogus
+  assert_usage_error add "Unknown option for 'add': --bogus"
+  run_gas add extra
+  assert_usage_error add "Unexpected extra argument for 'add': extra"
+}

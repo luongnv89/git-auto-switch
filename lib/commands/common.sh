@@ -8,23 +8,62 @@
 # a bats test sources a command file directly. This file only defines
 # functions — re-sourcing it is a no-op.
 
-# parse_flags <command> "$@" — the shared flag-parse driver. Each command's
-# flag loop moved here verbatim; the flags land in named globals (the issue
-# #110 pattern) that the command function and its step helpers read.
+# parse_flags <command> "$@" — the shared flag-parse driver. The flags land in
+# named globals (the issue #110 pattern) that the command function and its step
+# helpers read.
 # Per-invocation flags are reset on every call so one run never leaks into
 # the next; the issue #110 apply globals keep their :- form so a value
 # preset in the environment (e.g. the GAS_NO_PASSPHRASE=true test hook)
 # still wins.
+#
+# Arguments are read left to right, and the first --help or bad argument
+# decides (issue #214): help prints and sets GAS_HELP_SHOWN=true, so the
+# caller must return without doing any work; a bad argument exits 2. Call it
+# before load_state, so both work without a (valid) config.
 parse_flags() {
-  local cmd="$1"
+  local cmd="$1" positionals=0
   shift
+  GAS_HELP_SHOWN=false
   case "$cmd" in
+    init|add|list|current|version)
+      if [[ $# -gt 0 ]]; then
+        _parse_other_arg "$cmd" "$1" "--help"
+      fi
+      ;;
+    remove|help)
+      # One optional argument: the account id, or the command to explain. An
+      # empty one counts as given but selects the no-argument behavior.
+      local target=""
+      while [[ $# -gt 0 ]]; do
+        if [[ "$1" == -* || $positionals -gt 0 ]]; then
+          _parse_other_arg "$cmd" "$1" "--help"
+          return 0
+        fi
+        target="$1"
+        positionals=1
+        shift
+      done
+      if [[ "$cmd" == "remove" ]]; then
+        GAS_REMOVE_TARGET="$target"
+      else
+        GAS_HELP_TARGET="$target"
+      fi
+      ;;
     audit)
       #   --fix, -f    also fix the issues found
       GAS_AUDIT_FIX=false
-      if [[ "${1:-}" == "--fix" || "${1:-}" == "-f" ]]; then
-        GAS_AUDIT_FIX=true
-      fi
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --fix|-f)
+            GAS_AUDIT_FIX=true
+            ;;
+          *)
+            _parse_other_arg audit "$1" "--fix, --help"
+            return 0
+            ;;
+        esac
+        shift
+      done
       ;;
     validate)
       # Optional flags:
@@ -47,7 +86,8 @@ parse_flags() {
             GAS_VALIDATE_NO_PROMPT=true
             ;;
           *)
-            die "Unknown option for 'validate': $1 (supported: --check-ssh, --yes, --no-prompt)"
+            _parse_other_arg validate "$1" "--check-ssh, --yes, --no-prompt, --help"
+            return 0
             ;;
         esac
         shift
@@ -69,7 +109,6 @@ parse_flags() {
       GAS_NO_PROMPT="${GAS_NO_PROMPT:-false}"
       GAS_DRY_RUN="${GAS_DRY_RUN:-false}"
       GAS_APPLY_TARGET=""
-      GAS_APPLY_HELP_SHOWN=false
 
       while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -82,23 +121,41 @@ parse_flags() {
           --dry-run)
             GAS_DRY_RUN="true"
             ;;
-          -h|--help)
-            show_help
-            GAS_APPLY_HELP_SHOWN=true
-            return 0
-            ;;
-          --*)
-            die "Unknown option for 'apply': $1 (supported: --yes, --no-prompt, --no-passphrase, --dry-run)"
-            ;;
           *)
-            if [[ -n "$GAS_APPLY_TARGET" ]]; then
-              die "Unexpected extra argument for 'apply': $1"
+            if [[ "$1" == -* || $positionals -gt 0 ]]; then
+              _parse_other_arg apply "$1" "--yes, --no-prompt, --no-passphrase, --dry-run, --help"
+              return 0
             fi
             GAS_APPLY_TARGET="$1"
+            positionals=1
             ;;
         esac
         shift
       done
+      # An empty account, for example from an unset script variable, must not
+      # turn into the system-wide apply that no argument means.
+      if [[ $positionals -gt 0 && -z "$GAS_APPLY_TARGET" ]]; then
+        die_usage "Empty account for 'apply': give an account id or SSH alias" "run 'gas apply --help' for usage"
+      fi
+      ;;
+  esac
+}
+
+# _parse_other_arg <command> <argument> <supported flags> — an argument the
+# command's own arm does not accept: either a help request or a usage error.
+_parse_other_arg() {
+  local cmd="$1" arg="$2" supported="$3"
+  local hint="run 'gas $cmd --help' for usage"
+  case "$arg" in
+    -h|--help)
+      show_command_help "$cmd"
+      GAS_HELP_SHOWN=true
+      ;;
+    -*)
+      die_usage "Unknown option for '$cmd': $arg (supported: $supported)" "$hint"
+      ;;
+    *)
+      die_usage "Unexpected extra argument for '$cmd': $arg" "$hint"
       ;;
   esac
 }
