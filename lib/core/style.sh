@@ -159,30 +159,33 @@ style_width() {
 
 # style_sgr_params <role> <tier> — prints the SGR parameters for a theme role.
 # Roles: text, title, accent, dim, border, low, mid, high.
+# The status roles (accent, low, mid, high) keep the 16-color ANSI codes in
+# every tier: those follow the terminal's own palette, so they stay readable
+# on light and dark backgrounds. Only dim and border use extended colors.
 style_sgr_params() {
   local role="$1" tier="$2"
   case "$tier" in
     24bit)
       case "$role" in
         title) echo "1" ;;
-        accent) echo "38;2;95;175;255" ;;
+        accent) echo "34" ;;
         dim) echo "38;2;138;138;138" ;;
         border) echo "38;2;98;98;98" ;;
-        low) echo "38;2;95;215;135" ;;
-        mid) echo "38;2;255;215;95" ;;
-        high) echo "38;2;255;95;95" ;;
+        low) echo "32" ;;
+        mid) echo "33" ;;
+        high) echo "31" ;;
         *) echo "" ;;
       esac
       ;;
     256)
       case "$role" in
         title) echo "1" ;;
-        accent) echo "38;5;75" ;;
+        accent) echo "34" ;;
         dim) echo "38;5;245" ;;
         border) echo "38;5;241" ;;
-        low) echo "38;5;78" ;;
-        mid) echo "38;5;221" ;;
-        high) echo "38;5;203" ;;
+        low) echo "32" ;;
+        mid) echo "33" ;;
+        high) echo "31" ;;
         *) echo "" ;;
       esac
       ;;
@@ -222,34 +225,39 @@ style_paint() {
 # terminal. Tab and newline are kept.
 style_escape() {
   local text="$1"
+  # Anything not printable (in the caller's locale) or holding a C2 lead
+  # byte takes the byte walk; plain text is printed as is.
   case "$text" in
-    *[[:cntrl:]]*|*$'\xc2'*) ;;
+    *[![:print:]]*|*$'\xc2'*) ;;
     *) printf '%s' "$text"; return 0 ;;
   esac
-  local LC_ALL=C out="" ch next hex code i
-  for (( i = 0; i < ${#text}; i++ )); do
-    ch="${text:i:1}"
-    case "$ch" in
-      $'\t'|$'\n') out+="$ch" ;;
-      [[:cntrl:]])
-        printf -v hex '%02X' "'$ch"
-        out+="\\x$hex"
+  # Walk the raw bytes from od, so the result does not depend on whether
+  # this bash honours a function-local LC_ALL (Bash 3.2 does not) and
+  # indexes the string by byte or by character.
+  local IFS=$' \t\n' out="" hex up byte lead=""
+  for hex in $(printf '%s' "$text" | LC_ALL=C od -An -v -tx1); do
+    if [[ -n "$lead" ]]; then
+      lead=""
+      case "$hex" in
+        8?|9?)
+          printf -v up '%02X' "0x$hex"
+          out+="\\xC2\\x$up"
+          continue
+          ;;
+        *) out+=$'\xc2' ;;
+      esac
+    fi
+    case "$hex" in
+      09|0a) printf -v byte '%b' "\\x$hex"; out+="$byte" ;;
+      0?|1?|7f)
+        printf -v up '%02X' "0x$hex"
+        out+="\\x$up"
         ;;
-      $'\xc2')
-        next="${text:i+1:1}"
-        code=0
-        [[ -n "$next" ]] && printf -v code '%d' "'$next"
-        if (( code >= 128 && code <= 159 )); then
-          printf -v hex '%02X' "$code"
-          out+="\\xC2\\x$hex"
-          i=$((i + 1))
-        else
-          out+="$ch"
-        fi
-        ;;
-      *) out+="$ch" ;;
+      c2) lead=1 ;;
+      *) printf -v byte '%b' "\\x$hex"; out+="$byte" ;;
     esac
   done
+  [[ -n "$lead" ]] && out+=$'\xc2'
   printf '%s' "$out"
 }
 

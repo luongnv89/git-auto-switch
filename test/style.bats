@@ -234,6 +234,31 @@ ESC=$'\033'
   [[ "$output" == *'name\x1B]0;pwned\x07'* ]]
 }
 
+@test "control-character escaping does not depend on the caller's locale" {
+  # Bash 3.2 ignores a function-local LC_ALL, so style_escape must give the
+  # same bytes whether the caller's locale is UTF-8 or C.
+  local loc
+  for loc in C.UTF-8 C; do
+    export LC_ALL="$loc"
+    run style_escape $'x\xc2\x9b2J\033é'
+    [ "$output" = 'x\xC2\x9B2J\x1Bé' ]
+
+    run style_escape $'tab\there\nline é'
+    [ "$output" = $'tab\there\nline é' ]
+  done
+}
+
+@test "status roles keep 16-color ANSI codes in every tier" {
+  # The terminal's own palette stays readable on light and dark themes.
+  local tier
+  for tier in 16 256 24bit; do
+    [ "$(style_sgr_params accent "$tier")" = "34" ]
+    [ "$(style_sgr_params low "$tier")" = "32" ]
+    [ "$(style_sgr_params mid "$tier")" = "33" ]
+    [ "$(style_sgr_params high "$tier")" = "31" ]
+  done
+}
+
 @test "legacy color variables are empty on a plain stdout" {
   style_init
   [ -z "$YELLOW" ]
