@@ -315,3 +315,29 @@ STUBEOF
   [ -n "$last_lsremote_line" ]
   [ "$last_lsremote_line" -lt "$first_seturl_line" ]
 }
+
+@test "audit --help prints usage without auditing (issue #214)" {
+  create_test_state
+  save_state
+
+  run_gas audit --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"gas audit [--fix]"* ]]
+  [[ "$output" != *"Repository Audit"* ]]
+}
+
+@test "audit rejects an unknown flag before or after --fix and fixes nothing (issue #214)" {
+  create_test_state
+  save_state
+  setup_git_repo "$HOME/workspace/personal/repo1" "wrong@email.com"
+
+  run_gas audit --bogus
+  assert_usage_error audit "Unknown option for 'audit': --bogus"
+  run_gas audit --bogus --fix
+  assert_usage_error audit "Unknown option for 'audit': --bogus"
+  run_gas audit --fix --bogus
+  assert_usage_error audit "Unknown option for 'audit': --bogus"
+  run_gas audit extra
+  assert_usage_error audit "Unexpected extra argument for 'audit': extra"
+  [ "$(git -C "$HOME/workspace/personal/repo1" config --local user.email)" = "wrong@email.com" ]
+}

@@ -65,7 +65,7 @@ echo "== Entry points"
 check "version"                      0 "version $version" gas version < /dev/null
 check "--version"                    0 "version $version" gas --version < /dev/null
 check "help"                         0 "USAGE"            gas help < /dev/null
-check "unknown command"              1 "Unknown command"  gas no-such-command < /dev/null
+check "unknown command"              2 "Unknown command"  gas no-such-command < /dev/null
 check "npm launcher"                 0 "version $version" node "$ROOT/bin/git-auto-switch.js" version < /dev/null
 check "pip launcher"                 0 "version $version" \
   env PYTHONPATH="$ROOT" PYTHONDONTWRITEBYTECODE=1 python3 -c \
@@ -73,6 +73,11 @@ check "pip launcher"                 0 "version $version" \
 
 echo "== Before init"
 check "list is refused"              1 "Not initialized"  gas list < /dev/null
+for cmd in init add remove list apply validate audit current version help; do
+  check "$cmd --help"                0 "^  gas $cmd"      gas "$cmd" --help < /dev/null
+done
+check "audit rejects an unknown flag" 2 "Unknown option"  gas audit --bogus < /dev/null
+check "list rejects an unknown flag" 2 "Unknown option"   gas list --bogus < /dev/null
 
 echo "== init, list, validate"
 # name, workspace, no more workspaces, alias, key, git name, email,

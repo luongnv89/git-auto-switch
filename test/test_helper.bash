@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 
+# run_gas uses `run --separate-stderr`.
+bats_require_minimum_version 1.5.0
+
 # Set up test environment
 setup() {
   # Create temporary directory for each test
@@ -58,6 +61,24 @@ teardown() {
   if [[ -n "$TEST_TEMP_DIR" && -d "$TEST_TEMP_DIR" ]]; then
     rm -rf "$TEST_TEMP_DIR"
   fi
+}
+
+# run_gas [ARGS...] — run the real CLI (its own set -euo pipefail) with stdin
+# at /dev/null. Sets $status, $output (stdout only) and $stderr. The CPU limit
+# ends the init/add wizard, which loops on an empty stdin, so a regression
+# that starts it fails the test instead of hanging the suite.
+run_gas() {
+  run --separate-stderr bash -c 'ulimit -t 5; exec bash "$0" "$@"' \
+    "$PROJECT_ROOT/git-auto-switch" "$@" < /dev/null
+}
+
+# assert_usage_error <command> <message> — the last run_gas exited 2 with the
+# message and the command's hint on stderr, and nothing on stdout.
+assert_usage_error() {
+  [ "$status" -eq 2 ] &&
+    [ -z "$output" ] &&
+    [[ "$stderr" == *"error: $2"* ]] &&
+    [[ "$stderr" == *"hint: run 'gas $1 --help' for usage"* ]]
 }
 
 # Portable file-mode query: GNU stat (-c, Linux) first, BSD stat (-f,

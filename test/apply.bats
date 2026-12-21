@@ -796,6 +796,28 @@ EOF
   [ ! -e "$HOME/.ssh/config" ]
 }
 
+@test "apply --help prints apply's own usage before init (issue #214)" {
+  run_gas apply --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"gas apply [id|alias] [options]"* ]]
+  [[ "$output" != *"COMMANDS:"* ]]
+}
+
+@test "apply usage errors exit 2, and the first bad argument or --help wins (issue #214)" {
+  run_gas apply -x
+  assert_usage_error apply "Unknown option for 'apply': -x"
+  run_gas apply one two
+  assert_usage_error apply "Unexpected extra argument for 'apply': two"
+  run_gas apply "" two
+  assert_usage_error apply "Unexpected extra argument for 'apply': two"
+  run_gas apply --bogus --help
+  assert_usage_error apply "Unknown option for 'apply': --bogus"
+
+  run_gas apply --help --bogus
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"gas apply [id|alias] [options]"* ]]
+}
+
 # --- Issue #70 criterion 4 (AC70-4): final summary lists removed entries ---
 
 @test "cmd_apply summary lists removed aliases and workspaces (issue #70 AC4)" {

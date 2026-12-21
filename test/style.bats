@@ -279,11 +279,11 @@ ESC=$'\033'
 @test "gas --no-color <cmd> emits no ESC byte" {
   # Control: FORCE_COLOR alone colors the unknown-command error.
   run env FORCE_COLOR=1 bash "$PROJECT_ROOT/git-auto-switch" bogus
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"$ESC["* ]]
 
   run env FORCE_COLOR=1 bash "$PROJECT_ROOT/git-auto-switch" --no-color bogus
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"error: Unknown command: bogus"* ]]
   [[ "$output" == *"hint:"* ]]
   [[ "$output" != *"$ESC"* ]]

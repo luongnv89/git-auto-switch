@@ -116,3 +116,22 @@ setup_current_command() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"github.com instead of SSH alias"* ]]
 }
+
+@test "current --help prints usage outside every workspace (issue #214)" {
+  create_test_state
+  save_state
+  mkdir -p "$HOME/elsewhere"
+  cd "$HOME/elsewhere"
+
+  run_gas current --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"gas current"* ]]
+  [[ "$output" != *"Global Git identity"* ]]
+}
+
+@test "current rejects unknown flags and arguments (issue #214)" {
+  run_gas current --bogus
+  assert_usage_error current "Unknown option for 'current': --bogus"
+  run_gas current extra
+  assert_usage_error current "Unexpected extra argument for 'current': extra"
+}

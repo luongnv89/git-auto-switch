@@ -55,3 +55,20 @@ setup_validate_command() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"Validation passed: 0 errors"* ]]
 }
+
+@test "validate --help prints usage without validating (issue #214)" {
+  create_test_state
+  save_state
+
+  run_gas validate --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"gas validate [options]"* ]]
+  [[ "$output" != *"Configuration Validation"* ]]
+}
+
+@test "validate rejects unknown flags and arguments (issue #214)" {
+  run_gas validate --bogus
+  assert_usage_error validate "Unknown option for 'validate': --bogus"
+  run_gas validate --yes extra
+  assert_usage_error validate "Unexpected extra argument for 'validate': extra"
+}

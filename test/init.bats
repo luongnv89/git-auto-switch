@@ -64,3 +64,26 @@ setup_init_command() {
   # Account picked in the default-account menu drives the global identity.
   [ "$(git config --global --get user.email)" = "two@example.com" ]
 }
+
+@test "init --help prints usage without prompting or creating a config (issue #214)" {
+  run_gas init --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"gas init"* ]]
+  [[ "$output" != *"Initial Setup"* ]]
+  [ ! -e "$CONFIG_FILE" ]
+
+  create_test_state
+  save_state
+  run_gas init --help
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [[ "$output" != *"already exists"* ]]
+}
+
+@test "init rejects unknown flags and arguments (issue #214)" {
+  run_gas init --bogus
+  assert_usage_error init "Unknown option for 'init': --bogus"
+  run_gas init extra
+  assert_usage_error init "Unexpected extra argument for 'init': extra"
+  [ ! -e "$CONFIG_FILE" ]
+}

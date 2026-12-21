@@ -52,13 +52,72 @@ setup_router() {
   [[ "$output" == *"git-auto-switch version"* ]]
 }
 
-@test "router rejects an unknown command and shows help" {
-  setup_router
+@test "an unknown command exits 2 with a hint on stderr and nothing on stdout (issue #214)" {
+  local args
+  for args in "nope" "nope --help" "help nope"; do
+    # shellcheck disable=SC2086  # split on purpose
+    run_gas $args
+    [ "$status" -eq 2 ]
+    [ -z "$output" ]
+    [[ "$stderr" == *"error: Unknown command: nope"* ]]
+    [[ "$stderr" == *"hint: run 'gas help' to list the commands, or 'gas <cmd> --help' for one command"* ]]
+  done
+}
 
-  run route_command bogus
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"Unknown command: bogus"* ]]
-  [[ "$output" == *"USAGE:"* ]]
+@test "control characters in an unknown command or flag are escaped" {
+  local esc=$'\033'
+  run_gas "--b${esc}[31m"
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *'Unknown command: --b\x1B[31m'* ]]
+  [[ "$stderr" != *"$esc"* ]]
+
+  run_gas list "--b${esc}[31m"
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"Unknown option for 'list': --b\\x1B[31m"* ]]
+  [[ "$stderr" != *"$esc"* ]]
+}
+
+@test "gas help <cmd> prints the same text as gas <cmd> --help (issue #214)" {
+  local cmd from_help
+  for cmd in init add remove list apply validate audit current version help ls check whoami; do
+    run_gas help "$cmd"
+    [ "$status" -eq 0 ]
+    from_help="$output"
+    run_gas "$cmd" --help
+    [ "$status" -eq 0 ]
+    [ "$output" = "$from_help" ]
+  done
+}
+
+@test "gas help <alias> prints the help of the command it stands for (issue #214)" {
+  local pair
+  for pair in ls:list check:validate whoami:current; do
+    run_gas help "${pair%%:*}"
+    [ "$status" -eq 0 ]
+    [[ "$output" == "USAGE:"$'\n'"  gas ${pair#*:}"* ]]
+    [[ "$output" == *"ALIASES:"$'\n'"  gas ${pair%%:*}"* ]]
+  done
+}
+
+@test "help and version reject unknown flags and extra arguments (issue #214)" {
+  run_gas help list extra
+  assert_usage_error help "Unexpected extra argument for 'help': extra"
+  run_gas help --bogus
+  assert_usage_error help "Unknown option for 'help': --bogus"
+  run_gas version --bogus
+  assert_usage_error version "Unknown option for 'version': --bogus"
+  run_gas version extra
+  assert_usage_error version "Unexpected extra argument for 'version': extra"
+}
+
+@test "an empty command or help topic shows the global help" {
+  run_gas ""
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"COMMANDS:"* ]]
+
+  run_gas help ""
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"COMMANDS:"* ]]
 }
 
 @test "router dispatches list to cmd_list" {

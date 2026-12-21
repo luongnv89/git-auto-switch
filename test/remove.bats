@@ -106,3 +106,41 @@ setup_remove_command() {
 
   [ "$(jq '.accounts | length' "$CONFIG_FILE")" -eq 0 ]
 }
+
+@test "remove --help prints usage and keeps the account (issue #214)" {
+  create_test_state
+  save_state
+
+  run_gas remove --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"gas remove [id]"* ]]
+
+  run_gas remove personal --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"gas remove [id]"* ]]
+  [[ "$output" != *"Account to remove"* ]]
+  [ "$(jq '.accounts | length' "$CONFIG_FILE")" -eq 1 ]
+}
+
+@test "remove rejects unknown flags and a second id (issue #214)" {
+  create_test_state
+  save_state
+
+  run_gas remove --bogus
+  assert_usage_error remove "Unknown option for 'remove': --bogus"
+  run_gas remove personal work
+  assert_usage_error remove "Unexpected extra argument for 'remove': work"
+  run_gas remove "" personal
+  assert_usage_error remove "Unexpected extra argument for 'remove': personal"
+  [ "$(jq '.accounts | length' "$CONFIG_FILE")" -eq 1 ]
+}
+
+@test "remove with an empty id opens the selection menu" {
+  create_test_state
+  save_state
+
+  run bash "$PROJECT_ROOT/git-auto-switch" remove "" <<< "$(printf '%s\n' "1" "n")"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Select account to remove"* ]]
+  [[ "$output" == *"cancelled"* ]]
+}
