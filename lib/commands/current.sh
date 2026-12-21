@@ -88,10 +88,12 @@ cmd_current() {
       has_issues=true
     fi
 
-    # Check remote URL (should use SSH alias, not github.com directly)
+    # Check remote URL (should use SSH alias, not github.com directly). Same
+    # exact-host match as _audit_check_remote: an alias that only appears inside
+    # another host or in the path is not this account's remote.
     local origin_url
     origin_url=$(git remote get-url origin 2>/dev/null || echo "")
-    if [[ -n "$origin_url" && "$origin_url" == *"github.com"* && "$origin_url" != *"$ssh_alias"* ]]; then
+    if [[ "$origin_url" == *"github.com"* && "$origin_url" != "git@$ssh_alias:"* && "$origin_url" != "ssh://git@$ssh_alias/"* ]]; then
       echo -e "${YELLOW}⚠${NC} Remote URL uses github.com instead of SSH alias!"
       echo "    Expected host: $ssh_alias"
       echo "    Actual URL:    $origin_url"

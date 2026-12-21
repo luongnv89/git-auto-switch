@@ -117,6 +117,40 @@ setup_current_command() {
   [[ "$output" == *"github.com instead of SSH alias"* ]]
 }
 
+@test "current matches the SSH alias as the exact remote host (issue #214)" {
+  create_test_state
+  save_state
+  setup_current_command
+
+  local repo="$HOME/workspace/personal/project1" url
+  mkdir -p "$repo"
+  cd "$repo"
+  git init -q
+  git config user.email "john@personal.com"
+  git remote add origin "git@github.com:o/r.git"
+
+  # The alias only appears in the path: still a github.com remote.
+  for url in "git@github.com:o/gh-personal-tools.git" \
+    "ssh://git@github.com/o/gh-personal-tools.git" \
+    "https://github.com/o/gh-personal-tools.git"; do
+    git remote set-url origin "$url"
+    run cmd_current
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"github.com instead of SSH alias"* ]]
+    [[ "$output" == *"Actual URL:    $url"* ]]
+  done
+
+  # The alias is the host: github.com in the path is not a mismatch.
+  for url in "git@gh-personal:o/github.com-tools.git" \
+    "ssh://git@gh-personal/o/github.com-tools.git"; do
+    git remote set-url origin "$url"
+    run cmd_current
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Current Account: Personal"* ]]
+    [[ "$output" != *"instead of SSH alias"* ]]
+  done
+}
+
 @test "current --help prints usage outside every workspace (issue #214)" {
   create_test_state
   save_state
