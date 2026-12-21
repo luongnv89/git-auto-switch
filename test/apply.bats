@@ -818,6 +818,25 @@ EOF
   [[ "$output" == *"gas apply [id|alias] [options]"* ]]
 }
 
+@test "apply with an empty account is a usage error and writes nothing (issue #214)" {
+  create_test_state
+  save_state
+  # Without the check the run would be a complete system-wide apply.
+  export GAS_NO_PASSPHRASE=true
+
+  run_gas apply ""
+  assert_usage_error apply "Empty account for 'apply'"
+  run_gas apply --yes ""
+  assert_usage_error apply "Empty account for 'apply'"
+  [ ! -e "$HOME/.ssh/config" ]
+  [ ! -e "$HOME/.ssh/id_personal" ]
+  [ ! -e "$HOME/.gitconfig" ]
+
+  run_gas apply --yes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Configuration applied successfully"* ]]
+}
+
 # --- Issue #70 criterion 4 (AC70-4): final summary lists removed entries ---
 
 @test "cmd_apply summary lists removed aliases and workspaces (issue #70 AC4)" {

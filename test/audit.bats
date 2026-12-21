@@ -341,3 +341,40 @@ STUBEOF
   assert_usage_error audit "Unexpected extra argument for 'audit': extra"
   [ "$(git -C "$HOME/workspace/personal/repo1" config --local user.email)" = "wrong@email.com" ]
 }
+
+@test "audit accepts only the account's exact alias as the remote host (issue #214)" {
+  create_test_state
+  # The other account's alias contains this account's alias.
+  add_account "$(account_json \
+    --arg id "personal2" --arg name "Personal 2" --arg ssh_alias "gh-personal2" \
+    --arg ssh_key_path "$HOME/.ssh/id_personal2" \
+    --argjson workspaces '["'"$HOME"'/workspace/personal2"]' \
+    --arg git_name "John Doe" --arg git_email "john@personal2.com")"
+  save_state
+  local repo="$HOME/workspace/personal/repo1" url
+  setup_git_repo "$repo" "john@personal.com"
+  cd "$HOME"
+  export GAS_REMOTE_ACCESS_CHECK=false
+
+  # The last one is a non-GitHub host, which apply leaves unchanged.
+  for url in "git@gh-personal:o/r.git" "ssh://git@gh-personal/o/r.git" "git@git:o/r.git"; do
+    git -C "$repo" remote set-url origin "$url"
+    run_gas audit
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Issues found: 0"* ]]
+  done
+
+  for url in "git@gh-personal2:o/gh-personal-tools.git" \
+    "ssh://git@gh-personal2/o/gh-personal-tools.git" \
+    "https://github.com/o/gh-personal-tools.git"; do
+    git -C "$repo" remote set-url origin "$url"
+    run_gas audit
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Actual URL:     $url"* ]]
+    [[ "$output" != *"unknown alias"* ]]
+    [[ "$output" == *"Issues found: 1"* ]]
+
+    run_gas audit --fix
+    [ "$(git -C "$repo" remote get-url origin)" = "git@gh-personal:o/gh-personal-tools.git" ]
+  done
+}

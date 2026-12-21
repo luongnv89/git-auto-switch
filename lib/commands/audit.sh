@@ -191,7 +191,9 @@ _audit_check_remote() {
   if [[ -z "$origin_url" ]]; then
     return 0
   fi
-  if [[ "$origin_url" == *"$ssh_alias"* ]]; then
+  # Same exact-host match as rewrite_repo_remotes: an alias that only appears
+  # inside another host or in the path is not this account's remote.
+  if [[ "$origin_url" == "git@$ssh_alias:"* || "$origin_url" == "ssh://git@$ssh_alias/"* ]]; then
     return 0
   fi
   if [[ "$origin_url" == *"github.com"* ]]; then
@@ -199,13 +201,19 @@ _audit_check_remote() {
     return 0
   fi
 
-  # Issue #71: detect remotes using an unknown/renamed alias
-  local unknown_alias
-  unknown_alias=$(unknown_alias_in_remote "$origin_url" "$all_aliases")
-  if [[ -n "$unknown_alias" ]]; then
-    GAS_AUDIT_REMOTE_OK=false
+  # Issue #71: detect remotes using any other GitHub alias. Only this
+  # account's alias counts as known here, so another account's is reported too.
+  # The helper returns 1 when there is none; || true keeps set -e from ending
+  # the audit there.
+  local other_alias
+  other_alias=$(unknown_alias_in_remote "$origin_url" "$ssh_alias" || true)
+  if [[ -z "$other_alias" ]]; then
+    return 0
+  fi
+  GAS_AUDIT_REMOTE_OK=false
+  if ! gas_alias_list_contains "$all_aliases" "$other_alias"; then
     # Stash for reporting
-    GAS_AUDIT_ORIGIN_URL="$origin_url [unknown alias: $unknown_alias]"
+    GAS_AUDIT_ORIGIN_URL="$origin_url [unknown alias: $other_alias]"
   fi
 }
 

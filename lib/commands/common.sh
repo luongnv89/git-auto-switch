@@ -132,6 +132,11 @@ parse_flags() {
         esac
         shift
       done
+      # An empty account, for example from an unset script variable, must not
+      # turn into the system-wide apply that no argument means.
+      if [[ $positionals -gt 0 && -z "$GAS_APPLY_TARGET" ]]; then
+        die_usage "Empty account for 'apply': give an account id or SSH alias" "run 'gas apply --help' for usage"
+      fi
       ;;
   esac
 }

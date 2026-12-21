@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without fixing. `--no-color` after the command is now rejected: put it first
 - Errors now print as `✗ error: <message>` on stderr, and an unknown command
   adds a `hint:` line
+- `gas apply ""`, for example from an unset script variable, is now a usage
+  error (exit 2) instead of a system-wide apply (issue #214)
+- `gas audit` accepts a remote only when its SSH host is exactly the account's
+  alias: another account's alias, or a repository name that contains the alias,
+  is now reported, and `--fix` rewrites it. A remote on a non-GitHub host no
+  longer ends the audit early without a summary (issue #214)
 - `gas apply` no longer aborts when the new-SSH-key passphrase prompt is
   answered empty on a terminal: it asks `Create an UNENCRYPTED SSH key ...?
   [y/N]` and generates an unencrypted key on `y`. Non-interactive runs still
