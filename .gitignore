@@ -37,7 +37,7 @@ __pycache__/
 # npm build artifacts
 node_modules/
 *.tgz
-.idd/cache/
+.idd/
 
 # Local agent files
 .idd.yml
