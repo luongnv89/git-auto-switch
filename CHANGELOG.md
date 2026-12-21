@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `gas apply` no longer aborts when the new-SSH-key passphrase prompt is
+  answered empty on a terminal: it asks `Create an UNENCRYPTED SSH key ...?
+  [y/N]` and generates an unencrypted key on `y`. Non-interactive runs still
+  require `--no-passphrase` or `GAS_SSH_PASSPHRASE`
+
 ## [0.4.0] - 2026-12-20
 
 ### Added

@@ -1373,3 +1373,55 @@ SSHEOF
   [ -n "$lines" ]
   [ "$lines" -le 80 ]
 }
+
+# --- Interactive empty passphrase: confirm an unencrypted key ---
+# The passphrase prompt is guarded by -t 0, so these drive ensure_ssh_key
+# under a PTY (run_pty in test_helper.bash) with the real ssh-keygen against
+# the temporary HOME.
+write_keygen_driver() {
+  local account="$1"
+  cat > "$TEST_TEMP_DIR/keygen-driver.sh" <<DRIVER_EOF
+#!/usr/bin/env bash
+export HOME="$HOME"
+unset GAS_SSH_PASSPHRASE GAS_NO_PASSPHRASE
+GAS_NO_PROMPT=false
+for m in core/constants core/logger core/utils state/state applicators/ssh; do
+  source "$PROJECT_ROOT/lib/\$m.sh"
+done
+ensure_ssh_key '$account'
+DRIVER_EOF
+}
+
+@test "ensure_ssh_key creates an unencrypted key when an empty passphrase is confirmed on a TTY" {
+  create_test_state
+  unset -f ssh-keygen 2>/dev/null || true
+  write_keygen_driver "$(get_account "personal")"
+  # Empty passphrase, "y" at the unencrypted confirm, Enter at the GitHub pause.
+  printf '\ny\n\n' > "$TEST_TEMP_DIR/answers"
+
+  run run_pty "$TEST_TEMP_DIR/answers" bash "$TEST_TEMP_DIR/keygen-driver.sh"
+  if [ "$status" -eq 127 ]; then
+    skip "python3 (pty module) not available — no PTY driver"
+  fi
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Create an UNENCRYPTED SSH key for account 'personal'"* ]]
+  [[ "$output" == *"confirmed interactively"* ]]
+  [ -f "$HOME/.ssh/id_personal" ]
+  # The key really has no passphrase: an empty -P decrypts it.
+  ssh-keygen -y -P "" -f "$HOME/.ssh/id_personal" >/dev/null
+}
+
+@test "ensure_ssh_key generates nothing when an empty passphrase is declined on a TTY" {
+  create_test_state
+  unset -f ssh-keygen 2>/dev/null || true
+  write_keygen_driver "$(get_account "personal")"
+  printf '\nn\n' > "$TEST_TEMP_DIR/answers"
+
+  run run_pty "$TEST_TEMP_DIR/answers" bash "$TEST_TEMP_DIR/keygen-driver.sh"
+  if [ "$status" -eq 127 ]; then
+    skip "python3 (pty module) not available — no PTY driver"
+  fi
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Aborted: no key generated for account 'personal'"* ]]
+  [ ! -f "$HOME/.ssh/id_personal" ]
+}
