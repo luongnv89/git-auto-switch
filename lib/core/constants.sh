@@ -2,7 +2,7 @@
 # Core constants for git-auto-switch
 
 # Version
-readonly GAS_VERSION="0.3.0"
+readonly GAS_VERSION="0.4.0"
 
 # Paths
 readonly CONFIG_DIR="$HOME/.git-auto-switch"

@@ -13,7 +13,7 @@ Agent instructions: this file is the cross-agent source of truth;
 ## Commands
 
 - Hooks, once per clone: `pre-commit install && pre-commit install --hook-type pre-push`
-- Lint: `make lint` (ShellCheck on `git-auto-switch`, `install-curl.sh`, `lib/**/*.sh`, `scripts/*.sh`)
+- Lint: `make lint` (ShellCheck on `git-auto-switch`, `install-curl.sh`, `lib/**/*.sh`, `scripts/*.sh`; `scripts/check-module-lines.sh` enforces the 400-line ceiling across `lib/**/*.sh`)
 - Test one file: `bats test/<command>.bats`
 - Test all: `bash scripts/run-bats.sh` (~45 s, files in parallel); `make test` runs the same suite serially
 - Python launcher tests: `pre-commit run pytest --all-files` (pytest is not installed system-wide)

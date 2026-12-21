@@ -62,16 +62,16 @@ curl -fsSL https://raw.githubusercontent.com/luongnv89/git-auto-switch/main/inst
 GAS_CHECKSUM=<sha256-of-the-release-tarball> bash install-curl.sh
 ```
 
-Piping (`curl -fsSL .../install-curl.sh | bash`) still works but skips
-pre-run inspection — avoid it when you can.
+Piping (`curl -fsSL .../install-curl.sh | bash`) skips pre-run inspection
+and still requires a checksum; download-then-run is strongly preferred.
 
 Verification: the installer downloads the release tarball to a file and
 checks its SHA256 *before* extracting or executing anything. Precedence:
 explicit `--checksum <sha256>` / `GAS_CHECKSUM` first, then a
 `<tarball-url>.sha256` sidecar (override with `GAS_CHECKSUM_URL`). On
 mismatch the download is deleted and the install aborts. With no checksum
-available (e.g. `main` snapshots publish no sidecar) it warns and
-continues — pin `GAS_CHECKSUM` for a verified install.
+available (e.g. `main` snapshots publish no sidecar) the download is deleted and the install
+aborts; only explicit `--allow-unverified` / `GAS_ALLOW_UNVERIFIED=true` opts out.
 
 Every method installs the same Bash CLI, so all of them need Bash 3.2+,
 Git 2.13+, and `jq` at runtime. Each method adds its own requirement:
@@ -104,6 +104,7 @@ the `make security-scan` secret-scan gate and state-file permissions.
 | `gas current` | Show which account is active in the current directory (alias: `whoami`) |
 | `gas apply` | Re-sync all configs (SSH, git, hooks, remotes) system-wide |
 | `gas apply <id\|alias>` | Apply one account to the current repo only |
+| `gas apply <id\|alias> --dry-run` | Preview that repo's SSH-config, local Git identity, and origin changes without writing them |
 | `gas apply --yes` / `--no-prompt` | Same, never pausing for confirmation (CI/scripts) |
 | `gas apply --no-passphrase` | Allow generating an unencrypted SSH key (default prompts for a passphrase) |
 | `gas audit` | Scan repos for identity mismatches |
@@ -111,7 +112,7 @@ the `make security-scan` secret-scan gate and state-file permissions.
 | `gas validate` | Check the config for errors (overlapping workspaces, dup aliases, …) |
 | `gas validate --check-ssh` | Same, also testing SSH connections without prompting |
 | `gas validate --yes` / `--no-prompt` | Assume yes / skip optional checks (CI/scripts) |
-| `gas remove <id>` | Drop an account |
+| `gas remove [id]` | Drop an account; prompts for a selection when no ID is given |
 | `gas version` / `gas help` | Self-explanatory |
 
 ### Environment hooks
@@ -124,7 +125,7 @@ environment, and the CLI flags set the same global for a single run.
 |---|---|---|---|
 | `GAS_NO_PROMPT` | `false` | Never pause for confirmation | `--yes`, `-y`, `--no-prompt` |
 | `GAS_NO_PASSPHRASE` | `false` | Allow generating an unencrypted SSH key | `--no-passphrase` |
-| `GAS_DRY_RUN` | `false` | Preview remote changes without applying them | `--dry-run` |
+| `GAS_DRY_RUN` | `false` | Preview remote changes; per-repo apply also previews SSH-config and Git-identity changes | `--dry-run` |
 
 For example, `GAS_DRY_RUN=true gas apply` previews the remote rewrite with no
 flag, and `gas apply --dry-run` sets the same global for one run.
@@ -202,6 +203,9 @@ What it does:
 Local config wins over `includeIf`, so this works inside or outside any
 workspace.
 
+Append `--dry-run` (for example, `gas apply work --dry-run`) to print the
+SSH-config, local-identity, and origin previews without changing them.
+
 ### Find and fix wrong-identity repos
 
 ```bash
@@ -210,6 +214,10 @@ gas audit
 
 Lists every repo whose `user.email` or remote alias doesn't match its
 workspace. Read-only — won't change anything.
+
+Workspace apply and audit scans skip a repository whose root contains a
+`.gas-exclude` file, including HTTPS remote rewrites. Create it with
+`touch /path/to/repo/.gas-exclude`; remove it to include the repository again.
 
 ```bash
 gas audit --fix
@@ -236,7 +244,8 @@ gas apply
 ```
 
 Re-generates `~/.ssh/config`, `~/.gitconfig` includes, the pre-commit hook,
-and rewrites remotes for every workspace.
+and rewrites remotes for every workspace. Workspace summaries report rewritten,
+skipped, and broken repository counts.
 
 When the existing managed block contains aliases or workspaces that are no
 longer in `config.json`, `gas apply` asks before removing them. Declining
@@ -246,6 +255,9 @@ block as **kept** (not updated), and the command exits 0. Apply is not
 transactional — per-account `~/.gitconfig-<id>` files and other steps may
 already have been written before a decline. `--yes` / `--no-prompt` skip
 the confirm and remove the stale entries without asking.
+
+Global hook setup warns before replacing `core.hooksPath` and preserves
+repository-owned `pre-push` / `commit-msg` hooks through chained wrappers.
 
 ## When Things Go Wrong
 
@@ -380,11 +392,11 @@ brew install shellcheck bats-core jq
 ```
 
 ```bash
-make lint     # ShellCheck
+make lint     # ShellCheck + 400-line module guard
 ```
 
 ```bash
-make test     # bats suite (226 tests)
+make test     # bats suite
 bats test/    # same suite, direct invocation
 ```
 

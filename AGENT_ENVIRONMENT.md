@@ -29,11 +29,23 @@ gitignored). Runtime state lives under `~/.git-auto-switch/`.
   default 300; `0` disables (tests that create repositories between commands
   set it to `0`)
 - `GAS_CHECKSUM` — optional, sha256 of the release tarball for the verified
-  `install-curl.sh` install
+  `install-curl.sh` install; `GAS_CHECKSUM_URL` overrides the sidecar URL.
+  Without any checksum the installer fails closed; only explicit
+  `--allow-unverified` / `GAS_ALLOW_UNVERIFIED=true` opts out
+- `GAS_REMOTE_ACCESS_CHECK` — optional, set to `false` to skip access probes
+  in offline harnesses (default `true`)
+- `GAS_PROBE_CACHE_TTL` — optional, access-probe verdict TTL in seconds,
+  default 300; `0` disables the cache and non-numeric values use 300
+- `GAS_PROBE_PARALLEL` — optional, access-probe batch cap, default 4;
+  non-numeric values use 4 and values below 1 are raised to 1
+- `GAS_BACKUP_KEEP` — optional, newest timestamped backup directories kept,
+  default 10
+- `GAS_NO_PROMPT`, `GAS_NO_PASSPHRASE`, `GAS_DRY_RUN` — optional `gas apply`
+  flag globals, default `false`; see README.md "Environment hooks"
 
 ## Recorded build/test commands
 
-- `make lint` — ShellCheck over `git-auto-switch`, `install-curl.sh`, `lib/**/*.sh`, `scripts/*.sh` (the `node --check` gate for the npm launcher runs in the pre-commit/CI hook stage)
+- `make lint` — ShellCheck over `git-auto-switch`, `install-curl.sh`, `lib/**/*.sh`, `scripts/*.sh`, plus `scripts/check-module-lines.sh` (400-line ceiling across `lib/**/*.sh`); the `node --check` gate for the npm launcher runs in the pre-commit/CI hook stage
 - `bash scripts/run-bats.sh` — full bats suite, files in parallel (~45 s)
 - `make test` — same suite serially (`bats test/`); one file: `bats test/<command>.bats`
 - `pre-commit run pytest --all-files` — Python launcher tests (pytest is not installed system-wide)
