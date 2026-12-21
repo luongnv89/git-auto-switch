@@ -1378,12 +1378,14 @@ SSHEOF
 # The passphrase prompt is guarded by -t 0, so these drive ensure_ssh_key
 # under a PTY (run_pty in test_helper.bash) with the real ssh-keygen against
 # the temporary HOME.
+# An optional second argument sets GAS_NO_PASSPHRASE (the --no-passphrase flag).
 write_keygen_driver() {
-  local account="$1"
+  local account="$1" no_passphrase="${2:-}"
   cat > "$TEST_TEMP_DIR/keygen-driver.sh" <<DRIVER_EOF
 #!/usr/bin/env bash
 export HOME="$HOME"
 unset GAS_SSH_PASSPHRASE GAS_NO_PASSPHRASE
+${no_passphrase:+GAS_NO_PASSPHRASE=$no_passphrase}
 GAS_NO_PROMPT=false
 for m in core/constants core/logger core/utils state/state applicators/ssh; do
   source "$PROJECT_ROOT/lib/\$m.sh"
@@ -1424,4 +1426,42 @@ DRIVER_EOF
   [ "$status" -ne 0 ]
   [[ "$output" == *"Aborted: no key generated for account 'personal'"* ]]
   [ ! -f "$HOME/.ssh/id_personal" ]
+}
+
+# --- --no-passphrase on a TTY still asks the issue #72 generate confirm ---
+# The flag only opts out of the passphrase; it must not skip the confirm that
+# guards a missing key at a possibly wrong saved path.
+@test "ensure_ssh_key with --no-passphrase on a TTY generates nothing when the generate confirm is declined" {
+  create_test_state
+  unset -f ssh-keygen 2>/dev/null || true
+  write_keygen_driver "$(get_account "personal")" true
+  printf 'n\n' > "$TEST_TEMP_DIR/answers"
+
+  run run_pty "$TEST_TEMP_DIR/answers" bash "$TEST_TEMP_DIR/keygen-driver.sh"
+  if [ "$status" -eq 127 ]; then
+    skip "python3 (pty module) not available — no PTY driver"
+  fi
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Generate a new SSH key for account 'personal'"* ]]
+  [[ "$output" == *"Aborted: no key generated for account 'personal'"* ]]
+  [ ! -f "$HOME/.ssh/id_personal" ]
+}
+
+@test "ensure_ssh_key with --no-passphrase on a TTY creates an unencrypted key when the generate confirm is accepted" {
+  create_test_state
+  unset -f ssh-keygen 2>/dev/null || true
+  write_keygen_driver "$(get_account "personal")" true
+  # "y" at the generate confirm, Enter at the GitHub pause.
+  printf 'y\n\n' > "$TEST_TEMP_DIR/answers"
+
+  run run_pty "$TEST_TEMP_DIR/answers" bash "$TEST_TEMP_DIR/keygen-driver.sh"
+  if [ "$status" -eq 127 ]; then
+    skip "python3 (pty module) not available — no PTY driver"
+  fi
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Generate a new SSH key for account 'personal'"* ]]
+  [[ "$output" == *"explicit --no-passphrase opt-out"* ]]
+  [[ "$output" != *"Create an UNENCRYPTED SSH key"* ]]
+  [ -f "$HOME/.ssh/id_personal" ]
+  ssh-keygen -y -P "" -f "$HOME/.ssh/id_personal" >/dev/null
 }

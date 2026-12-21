@@ -44,6 +44,9 @@ ensure_ssh_key() {
   local no_prompt="${GAS_NO_PROMPT:-false}"
 
   local passphrase=""
+  # Set only once the user has confirmed this exact key path interactively,
+  # so the issue #72 generate confirm below is not asked twice.
+  local path_confirmed="false"
   if [[ "$no_passphrase" == "true" ]]; then
     log_warn "Creating UNENCRYPTED SSH key for account '$acct_id' ($name) (explicit --no-passphrase opt-out)."
   else
@@ -57,7 +60,7 @@ ensure_ssh_key() {
       if [[ -z "$passphrase" ]]; then
         # An empty answer on a TTY is an interactive opt-out: confirm it
         # explicitly (default No) instead of aborting. The confirm names the
-        # path, so it also covers the issue #72 generate confirm below.
+        # path, so it stands in for the issue #72 generate confirm below.
         local unenc_confirm=""
         read -rp "Create an UNENCRYPTED SSH key for account '$acct_id' at $expanded_path? [y/N] " unenc_confirm
         if [[ "$unenc_confirm" != "y" && "$unenc_confirm" != "Y" ]]; then
@@ -65,6 +68,7 @@ ensure_ssh_key() {
           return 1
         fi
         no_passphrase="true"
+        path_confirmed="true"
         log_warn "Creating UNENCRYPTED SSH key for account '$acct_id' ($name) (confirmed interactively)."
       else
         local confirm=""
@@ -89,8 +93,9 @@ ensure_ssh_key() {
   fi
 
   # Issue #72: interactive confirmation before generating a key for an
-  # existing account whose key is missing.
-  if [[ "$no_prompt" != "true" && -t 0 && "$no_passphrase" != "true" ]]; then
+  # existing account whose key is missing. --no-passphrase does not skip it:
+  # only the empty-passphrase confirm above, which names the same path, does.
+  if [[ "$no_prompt" != "true" && -t 0 && "$path_confirmed" != "true" ]]; then
     local gen_confirm=""
     read -rp "Generate a new SSH key for account '$acct_id' at $expanded_path? [y/N] " gen_confirm
     if [[ "$gen_confirm" != "y" && "$gen_confirm" != "Y" ]]; then
