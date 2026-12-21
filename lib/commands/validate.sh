@@ -88,7 +88,7 @@ _validate_account() {
   fi
 
   # Check SSH config entry
-  if grep -q "Host $ssh_alias" "$SSH_CONFIG" 2>/dev/null; then
+  if _validate_ssh_host_entry "$ssh_alias"; then
     log_success "SSH config entry exists for $ssh_alias"
   else
     log_error "SSH config entry missing for $ssh_alias"
@@ -150,4 +150,22 @@ _validate_account() {
       ((GAS_VALIDATE_ERRORS++)) || true
     fi
   fi
+}
+
+# _validate_ssh_host_entry <ssh_alias> — true when a Host line in the SSH
+# config names the alias as one of its patterns. Whole words are compared as
+# plain text, so "Host gh-a2" does not stand in for gh-a; blanks, tabs,
+# indentation and further patterns on the line are fine, and a comment is not
+# an entry. ENVIRON keeps the alias literal, unlike a -v assignment, and the
+# appended "" forces a string comparison.
+_validate_ssh_host_entry() {
+  GAS_VALIDATE_ALIAS="$1" LC_ALL=C awk '
+    { sub(/\r$/, "") }
+    tolower($1) == "host" {
+      for (i = 2; i <= NF && $i !~ /^#/; i++) {
+        if ($i "" == ENVIRON["GAS_VALIDATE_ALIAS"] "") { found = 1; exit }
+      }
+    }
+    END { exit !found }
+  ' "$SSH_CONFIG" 2>/dev/null
 }
