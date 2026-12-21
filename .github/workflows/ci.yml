@@ -2,7 +2,8 @@ name: CI
 
 # Lint, unit and end-to-end checks run in the local hooks
 # (.pre-commit-config.yaml). CI proves they were not bypassed and runs what a
-# laptop does not: the other OS, the full-history secret scan, coverage.
+# laptop does not: the full-history secret scan, coverage. macOS is checked
+# locally, not here: see "macOS check" in CONTRIBUTING.md (#232).
 
 on:
   push:
@@ -84,19 +85,15 @@ jobs:
             pre-commit run --hook-stage "$stage" --from-ref "$base" --to-ref HEAD
           done
 
-  # The other supported OS, and Bash 3.2 (macOS's system bash). Runs on PRs
-  # too: "Full suite (*)" are required status checks on main, so they must
-  # appear as check runs on PR heads for the base-branch policy to let a PR
-  # merge (#93). The Linux leg seeds the hook cache every PR restores.
-  os-matrix:
-    name: Full suite (${{ matrix.os }})
+  # Runs on PRs too: "Full suite (ubuntu-latest)" is a required status check
+  # on main, so it must appear under that exact name on PR heads for the
+  # base-branch policy to let a PR merge (#93). It also seeds the hook cache
+  # every PR restores.
+  full-suite:
+    name: Full suite (ubuntu-latest)
     if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -126,14 +123,12 @@ jobs:
         run: bash scripts/e2e_test.sh
 
       - name: Cache pre-commit environments
-        if: runner.os == 'Linux'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ runner.os }}-${{ env.pythonLocation }}-${{ hashFiles('.pre-commit-config.yaml') }}
 
       - name: Install hook environments
-        if: runner.os == 'Linux'
         run: pip install pre-commit==4.7.0 && pre-commit install-hooks
 
   coverage:
