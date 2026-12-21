@@ -263,10 +263,11 @@ style_init() {
   GAS_TTY_COLS=""
   [ -t 1 ] && GAS_TTY_1=true
   [ -t 2 ] && GAS_TTY_2=true
-  if [[ "$GAS_TTY_1" == "true" ]] && command -v tput >/dev/null 2>&1; then
-    # tput writes the answer to the capture pipe and reads the size from
-    # the terminal on stderr, so stderr is left alone here.
-    GAS_TTY_COLS="$(tput cols || true)"
+  # tput needs a terminfo entry: skip it without a usable TERM, and keep its
+  # complaints (an unknown TERM) off the user's screen.
+  if [[ "$GAS_TTY_1" == "true" && -n "${TERM:-}" && "${TERM:-}" != "dumb" ]] &&
+    command -v tput >/dev/null 2>&1; then
+    GAS_TTY_COLS="$(tput cols 2>/dev/null || true)"
   fi
   if style_is_styled 1; then
     RED="${GAS_ESC}[0;31m"
