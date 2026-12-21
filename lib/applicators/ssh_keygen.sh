@@ -86,6 +86,8 @@ ensure_ssh_key() {
       log_error "Cannot prompt for a passphrase (non-interactive). Fix the key path in config or set GAS_SSH_PASSPHRASE / use --no-passphrase explicitly. Aborting."
       return 1
     fi
+    # Deliberate safety net (issue #15): no current path reaches it, but it
+    # keeps an empty passphrase from ever meeting ssh-keygen without opt-out.
     if [[ -z "$passphrase" && "$no_passphrase" != "true" ]]; then
       log_error "Empty passphrase requires explicit --no-passphrase to create an unencrypted key. Aborting."
       return 1
