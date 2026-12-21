@@ -1,7 +1,19 @@
 #!/usr/bin/env bash
 # Add a new account
 
+# Shared command helpers (parse_flags / run_steps / print_summary, issue #112).
+# Resolved from this file's own location (two levels up = repo root) so the
+# helpers load both from the gas entry point and when a bats test sources
+# this file directly.
+_GAS_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$_GAS_REPO_ROOT/lib/commands/common.sh"
+
 cmd_add() {
+  parse_flags add "$@"
+  if [[ "$GAS_HELP_SHOWN" == true ]]; then
+    return 0
+  fi
+
   # Check if initialized
   if ! load_state; then
     die "Not initialized. Run 'git-auto-switch init' first."

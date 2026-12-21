@@ -10,6 +10,9 @@ source "$_GAS_REPO_ROOT/lib/commands/common.sh"
 
 cmd_audit() {
   parse_flags audit "$@"
+  if [[ "$GAS_HELP_SHOWN" == true ]]; then
+    return 0
+  fi
 
   # Check if initialized
   if ! load_state; then

@@ -2,10 +2,10 @@
 # Command router
 
 route_command() {
-  local command="${1:-help}"
+  _resolve_command "${1:-help}"
   shift 2>/dev/null || true
 
-  case "$command" in
+  case "$GAS_COMMAND" in
     init)
       cmd_init "$@"
       ;;
@@ -15,33 +15,73 @@ route_command() {
     remove)
       cmd_remove "$@"
       ;;
-    list|ls)
+    list)
       cmd_list "$@"
       ;;
     apply)
       cmd_apply "$@"
       ;;
-    validate|check)
+    validate)
       cmd_validate "$@"
       ;;
     audit)
       cmd_audit "$@"
       ;;
-    current|whoami)
+    current)
       cmd_current "$@"
       ;;
-    version|--version|-v)
-      show_version
+    version)
+      parse_flags version "$@"
+      if [[ "$GAS_HELP_SHOWN" != true ]]; then
+        show_version
+      fi
       ;;
-    help|--help|-h)
-      show_help
+    help)
+      _route_help "$@"
       ;;
     *)
-      log_error "Unknown command: $command"
-      log_hint "run 'gas help' to list the commands"
-      echo
-      show_help
-      exit 1
+      _die_unknown_command "$GAS_COMMAND"
       ;;
   esac
+}
+
+# _resolve_command <name> — sets GAS_COMMAND to the command an alias stands
+# for, or to any other name unchanged, so `gas <alias>` and `gas help <alias>`
+# agree.
+_resolve_command() {
+  case "$1" in
+    ls) GAS_COMMAND="list" ;;
+    check) GAS_COMMAND="validate" ;;
+    whoami) GAS_COMMAND="current" ;;
+    --version|-v) GAS_COMMAND="version" ;;
+    --help|-h) GAS_COMMAND="help" ;;
+    *) GAS_COMMAND="$1" ;;
+  esac
+}
+
+# _route_help [command] — `gas help [command]`: the global help, or the same
+# text as `gas <command> --help`.
+_route_help() {
+  parse_flags help "$@"
+  if [[ "$GAS_HELP_SHOWN" == true ]]; then
+    return 0
+  fi
+
+  _resolve_command "$GAS_HELP_TARGET"
+  case "$GAS_COMMAND" in
+    "")
+      show_help
+      ;;
+    init|add|remove|list|apply|validate|audit|current|version|help)
+      show_command_help "$GAS_COMMAND"
+      ;;
+    *)
+      _die_unknown_command "$GAS_COMMAND"
+      ;;
+  esac
+}
+
+_die_unknown_command() {
+  die_usage "Unknown command: $1" \
+    "run 'gas help' to list the commands, or 'gas <cmd> --help' for one command"
 }

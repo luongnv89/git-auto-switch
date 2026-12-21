@@ -1,8 +1,21 @@
 #!/usr/bin/env bash
 # Remove an account
 
+# Shared command helpers (parse_flags / run_steps / print_summary, issue #112).
+# Resolved from this file's own location (two levels up = repo root) so the
+# helpers load both from the gas entry point and when a bats test sources
+# this file directly.
+_GAS_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$_GAS_REPO_ROOT/lib/commands/common.sh"
+
 cmd_remove() {
-  local account_id="${1:-}"
+  parse_flags remove "$@"
+  if [[ "$GAS_HELP_SHOWN" == true ]]; then
+    return 0
+  fi
+
+  # Empty opens the selection menu below.
+  local account_id="$GAS_REMOVE_TARGET"
 
   # Check if initialized
   if ! load_state; then

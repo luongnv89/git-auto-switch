@@ -59,3 +59,12 @@ die() {
   log_error "$@"
   exit 1
 }
+
+# die_usage <message> <hint> — a mistake in how gas was called (unknown
+# command, flag or extra argument): exit 2, so scripts can tell it apart from
+# the exit 1 of every other failure (issue #214).
+die_usage() {
+  log_error "$1"
+  log_hint "$2"
+  exit 2
+}

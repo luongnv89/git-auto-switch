@@ -9,14 +9,14 @@ _GAS_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$_GAS_REPO_ROOT/lib/commands/common.sh"
 
 cmd_apply() {
+  parse_flags apply "$@"
+  if [[ "$GAS_HELP_SHOWN" == true ]]; then
+    return 0
+  fi
+
   # Check if initialized
   if ! load_state; then
     die "Not initialized. Run 'git-auto-switch init' first."
-  fi
-
-  parse_flags apply "$@"
-  if [[ "${GAS_APPLY_HELP_SHOWN:-false}" == true ]]; then
-    return 0
   fi
 
   # Validate state before applying
