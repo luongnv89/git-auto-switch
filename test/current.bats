@@ -343,6 +343,25 @@ workspace	$HOME/workspace/personal" ]
     global: {name: null, email: null}, issues: []}]' <<< "$output"
 }
 
+@test "current matches no account whose workspaces are empty (issue #249)" {
+  create_test_state
+  STATE_JSON="$(jq '.accounts[0].workspaces = []' <<< "$STATE_JSON")"
+  save_state
+  mkdir -p "$HOME/elsewhere"
+  cd "$HOME/elsewhere"
+
+  run_gas current
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"No account configured for this directory"* ]]
+  [[ "$stderr" != *"No accounts configured"* ]]
+
+  run_gas current --json
+  [ "$status" -eq 1 ]
+  [ -z "$stderr" ]
+  jq -es --arg dir "$HOME/elsewhere" '. == [{directory: $dir, account: null,
+    global: {name: null, email: null}, issues: []}]' <<< "$output"
+}
+
 @test "current draws a record that fits 40 cells (issue #217)" {
   create_test_state
   save_state
