@@ -420,3 +420,40 @@ EOF
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
+
+@test "sections split a table under one header row, in every layout" {
+  write_box_script <<'EOF'
+render_box_top "checks"
+render_table_begin
+render_table_column "id" 1
+render_table_column "email" 2
+render_table_section "first"
+render_table_row "a" "a@example.com"
+render_table_row "b" "b@example.com"
+render_table_section "second"
+render_table_row "c" "c@example.com"
+render_table
+render_box_bottom
+EOF
+  LC_ALL=C COLUMNS=60 run bash "$BOX"
+  [ "$status" -eq 0 ]
+  local rule="-----------------------------------------------"
+  [ "$output" = "+-[checks]-$rule-+
+| id  email                                                |
++-[first]--$rule-+
+| a   a@example.com                                        |
+| b   b@example.com                                        |
++-[second]-$rule-+
+| c   c@example.com                                        |
++----------$rule-+" ]
+
+  # Stacked, then without a frame.
+  LC_ALL=C COLUMNS=40 run bash "$BOX"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^+-\[' <<< "$output")" -eq 3 ]
+  [ "$(grep -c '^+--' <<< "$output")" -eq 2 ]
+  LC_ALL=C COLUMNS=24 run bash "$BOX"
+  [ "$status" -eq 0 ]
+  [[ "$output" == "checks"$'\n\n'"first"$'\n'"id     a"* ]]
+  [[ "$output" == *$'\n\n'"second"$'\n'"id     c"* ]]
+}

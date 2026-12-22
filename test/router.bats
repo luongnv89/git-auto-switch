@@ -160,7 +160,7 @@ setup_router() {
 
   run route_command check <<< "n"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Configuration Validation"* ]]
+  [[ "$output" == "state"$'\t'"ok"$'\t'"gas config"* ]]
 }
 
 @test "router dispatches init to cmd_init" {

@@ -19,7 +19,8 @@
 # invalid UTF-8 print as \xHH. With ASCII glyphs every byte >= 0x80 does too.
 #
 # Helpers return through GAS_R_* globals, because a $(...) per cell would fork
-# once for every cell of a large table. render_text.sh measures and wraps.
+# once for every cell of a large table. render_text.sh measures and wraps, and
+# holds render_plain_row.
 
 GAS_RENDER_TABLE_MIN=60
 GAS_RENDER_FRAME_MIN=30
@@ -186,24 +187,10 @@ render_badge() {
   printf '%s' "$GAS_R_OUT"
 }
 
-# render_plain_row <value>... — prints one tab-separated record for a pipe.
-# The bytes do not depend on the width or the locale; a tab or newline in a
-# value becomes \x09 or \x0A, so the field count is always the argument count.
-render_plain_row() {
-  local value out="" sep="" tab='\x09' newline='\x0A'
-  for value in "$@"; do
-    value=${value//$'\t'/"$tab"}
-    value=${value//$'\n'/"$newline"}
-    out+="$sep$(style_escape "$value")"
-    sep=$'\t'
-  done
-  printf '%s\n' "$out"
-}
-
 # render_table_begin — starts an empty table.
 render_table_begin() {
   GAS_R_COLS=0 GAS_R_ROWS=0
-  GAS_R_HEAD=() GAS_R_PRIO=() GAS_R_KIND=() GAS_R_CELL=()
+  GAS_R_HEAD=() GAS_R_PRIO=() GAS_R_KIND=() GAS_R_CELL=() GAS_R_SECTION=()
 }
 
 # render_table_column <header> <priority> [status] — adds a column. The
@@ -228,6 +215,12 @@ render_table_row() {
     i=$((i + 1))
   done
   GAS_R_ROWS=$((GAS_R_ROWS + 1))
+}
+
+# render_table_section <title> — the rows added from here on form a section,
+# under a divider with the title. The columns stay aligned across sections.
+render_table_section() {
+  GAS_R_SECTION[GAS_R_ROWS]="$1"
 }
 
 # render_table [stacked] — prints the table inside an open box, in the layout
@@ -324,6 +317,9 @@ _render_table_wide() {
   local row col i text cells role line used pad cut=""
   _render_table_fit
   for (( row = -1; row < GAS_R_ROWS; row++ )); do
+    if (( row >= 0 )) && [[ "$row" -eq 0 || -n "${GAS_R_SECTION[row]:-}" ]]; then
+      _render_divider "${GAS_R_SECTION[row]:-}"
+    fi
     line="" used=0 pad=0
     for (( col = 0; col < GAS_R_COLS; col++ )); do
       if (( GAS_R_SHOWN[col] == 0 )); then
@@ -346,9 +342,6 @@ _render_table_wide() {
       pad=$((GAS_R_COLW[col] - cells + 2))
     done
     _render_put "$line" "$used"
-    if (( row < 0 )); then
-      _render_divider ""
-    fi
   done
   if [[ -n "$GAS_R_HIDDEN" ]]; then
     _render_join "hidden: $GAS_R_HIDDEN" "all fields: --json"
@@ -374,8 +367,8 @@ _render_table_stacked() {
     below=1 indent=2
   fi
   for (( row = 0; row < GAS_R_ROWS; row++ )); do
-    if (( row > 0 )); then
-      _render_divider ""
+    if [[ "$row" -gt 0 || -n "${GAS_R_SECTION[row]:-}" ]]; then
+      _render_divider "${GAS_R_SECTION[row]:-}"
     fi
     for (( col = 0; col < GAS_R_COLS; col++ )); do
       i=$((row * GAS_R_COLS + col)) lead="" leadw=0
