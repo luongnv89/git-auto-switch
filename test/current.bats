@@ -315,6 +315,34 @@ workspace	$HOME/workspace/personal" ]
     global: {name: null, email: null}, issues: []}' <<< "$output"
 }
 
+@test "current says that no accounts are configured (issue #249)" {
+  init_state
+  save_state
+  git config --global user.email "global@example.com"
+  mkdir -p "$HOME/elsewhere"
+  cd "$HOME/elsewhere"
+
+  run_gas current
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"No accounts configured: the global Git identity applies"* ]]
+  [[ "$stderr" == *"hint: run 'gas add'"* ]]
+  [ "$output" = $'status\twarning\nglobal_name\t\nglobal_email\tglobal@example.com\n'"directory	$HOME/elsewhere" ]
+}
+
+@test "current --json without accounts has a null account and exits 1 (issue #249)" {
+  init_state
+  save_state
+  mkdir -p "$HOME/elsewhere"
+  cd "$HOME/elsewhere"
+
+  run_gas current --json
+  [ "$status" -eq 1 ]
+  [ -z "$stderr" ]
+  # -s: exactly one document.
+  jq -es --arg dir "$HOME/elsewhere" '. == [{directory: $dir, account: null,
+    global: {name: null, email: null}, issues: []}]' <<< "$output"
+}
+
 @test "current draws a record that fits 40 cells (issue #217)" {
   create_test_state
   save_state

@@ -174,6 +174,9 @@ find_workspace_match() {
     | $accounts[$i].workspaces[]
     | "\($i)\t\(.)"
   ')
+  # A here-string of an empty list is still one empty line, and an empty
+  # workspace is a prefix of every path (issue #249).
+  [[ -n "$pairs" ]] || return 0
 
   local idx ws expanded_ws
   while IFS=$'\t' read -r idx ws; do

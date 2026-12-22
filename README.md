@@ -168,10 +168,11 @@ In `gas list --json`, `git_name` and `ssh_key_path` are empty strings when
 `config.json` does not set them.
 
 In `gas current --json`, `account` has the fields of `gas list --json` plus the
-matched `workspace`. It is `null` outside every workspace, where `gas current`
-also exits 1. An issue's `kind` is `email` or `remote`; for `remote`,
-`expected` is the account's SSH alias and `actual` the origin URL. A Git value
-that is not set is `null`. Mismatches alone do not change the exit code.
+matched `workspace`. It is `null` outside every workspace and when no account is
+configured, where `gas current` also exits 1. An issue's `kind` is `email` or
+`remote`; for `remote`, `expected` is the account's SSH alias and `actual` the
+origin URL. A Git value that is not set is `null`. Mismatches alone do not change
+the exit code.
 
 The issues in `gas audit --json` have the same fields plus `fixed`. A repository's
 `status` is `ok`, `warning` (it has an issue), `fixed` (`--fix` repaired every
@@ -204,7 +205,7 @@ gas validate --json | jq -r '.checks[] | select(.status == "error").detail'
 | Code | Meaning |
 |---|---|
 | `0` | Success. Also `gas current` in a workspace whose repository has a mismatch, and `gas validate` with warnings but no error |
-| `1` | The command failed: for example there is no configuration yet, `config.json` is invalid, or the account does not exist. Also a completed check that found a problem: `gas audit` found an issue (even if `--fix` repaired it) or could not audit a repository, `gas validate` found an error, or `gas current` ran outside every workspace |
+| `1` | The command failed: for example there is no configuration yet, `config.json` is invalid, or the account does not exist. Also a completed check that found a problem: `gas audit` found an issue (even if `--fix` repaired it) or could not audit a repository, `gas validate` found an error, or `gas current` ran outside every workspace or without any account configured |
 | `2` | Usage error: an unknown command or flag, an extra argument, or an empty account for `gas apply`. The error and a `hint:` are on stderr |
 
 With exit 1, `--json` still prints its document when the check completed. When the
@@ -269,8 +270,8 @@ Output:
 
 In a repository whose email or `origin` remote does not match the account, the
 status is `warning` and each mismatch gets a row with the expected and the
-actual value. Outside every configured workspace, `gas current` shows the
-global Git identity and exits 1.
+actual value. Outside every configured workspace, or when no account is
+configured, `gas current` shows the global Git identity and exits 1.
 
 ### Apply an account to a single repo
 
