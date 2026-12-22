@@ -319,7 +319,8 @@ What it does:
 - Sets local `user.name` / `user.email` (no `--global`)
 - Sets local `core.sshCommand` to the account's key, so the key of the
   workspace the repo is in is not offered. A `core.sshCommand` you set in the
-  repo yourself is replaced, with a warning
+  repo yourself is replaced, with a warning. When the account's `ssh_key_path`
+  changes later, run the command in the repo again
 - Adds the SSH alias to `~/.ssh/config` if it's missing
 - Rewrites `origin` from `git@github.com:` -> `git@gh-work:`
 - Switches the alias if `origin` was already pointing at a different one
