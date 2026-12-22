@@ -65,6 +65,8 @@ shellcheck_hooks() {
 @test "the ShellCheck hook for the Bash completion script has no severity filter" {
   local hooks pattern args matched=0
   hooks="$(shellcheck_hooks)"
+  # Without a hook, the loop would read one empty pattern, which matches any file.
+  [ -n "$hooks" ]
   while IFS=$'\t' read -r pattern args; do
     if grep -q -E "$pattern" <<< "completions/gas.bash"; then
       matched=$((matched + 1))
