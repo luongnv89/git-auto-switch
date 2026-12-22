@@ -16,12 +16,12 @@ cmd_apply() {
 
   # Check if initialized
   if ! load_state; then
-    die "Not initialized. Run 'git-auto-switch init' first."
+    die "Not initialized" "run 'gas init' first"
   fi
 
   # Validate state before applying
   if ! validate_state; then
-    die "Invalid state. Fix errors and try again."
+    die "Invalid state" "fix the errors above in $CONFIG_FILE, then run 'gas apply' again"
   fi
 
   # Issue #160: every apply run removes the legacy world-readable .bak copies
@@ -55,6 +55,7 @@ cmd_apply() {
 
   if [[ $account_count -eq 0 ]]; then
     log_warn "No accounts configured. Nothing to apply."
+    log_hint "run 'gas add' to add an account"
     return 0
   fi
 
@@ -130,11 +131,11 @@ apply_to_current_repo() {
   local account
   account=$(get_account_by_id_or_alias "$key")
   if [[ -z "$account" ]]; then
-    die "Account '$key' not found (looked up by id and ssh_alias). Run 'git-auto-switch list' to see available accounts."
+    die "Account '$key' not found (looked up by id and ssh_alias)" "run 'gas list' to see the available accounts"
   fi
 
   if ! git rev-parse --git-dir >/dev/null 2>&1; then
-    die "Not in a git repository. Run this command from inside the repository you want to configure."
+    die "Not in a git repository" "run this command from inside the repository you want to configure"
   fi
 
   local repo_root
@@ -160,7 +161,7 @@ apply_to_current_repo() {
   _apply_repo_ssh_alias "$ssh_alias" "$ssh_key_path"
   _apply_repo_git_identity "$repo_root" "$git_name" "$git_email"
   _apply_repo_origin_remote "$repo_root" "$ssh_alias"
-  _apply_repo_summary "$repo_root" "$id" "$ssh_alias"
+  _apply_repo_summary "$repo_root" "$id" "$ssh_alias" "$git_name <$git_email>"
 }
 
 # _apply_repo_ssh_alias <ssh_alias> <ssh_key_path> — apply_to_current_repo's
@@ -196,7 +197,7 @@ _apply_repo_ssh_alias() {
   expanded_key=$(expand_path "$ssh_key_path")
   if [[ ! -f "$expanded_key" ]]; then
     log_warn "SSH key not found: $expanded_key"
-    log_warn "Run 'git-auto-switch apply' (no args) to generate the key."
+    log_hint "run 'gas apply' without an account to generate the key"
   fi
 }
 
@@ -265,10 +266,10 @@ _apply_repo_origin_remote() {
   rewrite_repo_remotes "$repo_root" "$ssh_alias"
 }
 
-# _apply_repo_summary <repo_root> <id> <ssh_alias> — apply_to_current_repo's
-# closing summary (issue #183), moved verbatim.
+# _apply_repo_summary <repo_root> <id> <ssh_alias> <identity> —
+# apply_to_current_repo's closing summary (issue #183).
 _apply_repo_summary() {
-  local repo_root="$1" id="$2" ssh_alias="$3"
+  local repo_root="$1" id="$2" ssh_alias="$3" identity="$4"
   local dry_run="${GAS_DRY_RUN:-false}"
 
   echo
@@ -277,7 +278,8 @@ _apply_repo_summary() {
     echo
   else
     log_success "Applied '$id' to $repo_root"
-    echo
+    print_box "Summary" "Repository: $repo_root" "Account: $id" \
+      "SSH alias: $ssh_alias" "Git identity: $identity"
     echo "Verify with:"
     echo "  git -C \"$repo_root\" config --local --get user.email"
     echo "  git -C \"$repo_root\" remote get-url origin"

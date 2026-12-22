@@ -113,6 +113,7 @@ the `make security-scan` secret-scan gate and state-file permissions.
 | `gas validate` | Check the config for errors (overlapping workspaces, dup aliases, …) |
 | `gas validate --check-ssh` | Same, also testing SSH connections without prompting |
 | `gas validate --yes` / `--no-prompt` | Assume yes / skip optional checks (CI/scripts) |
+| `gas validate --json` | Same, as one JSON document for scripts; never prompts |
 | `gas remove [id]` | Drop an account; prompts for a selection when no ID is given |
 | `gas help [command]` / `gas <command> --help` | List the commands, or show one command's usage and options |
 | `gas version` | Self-explanatory |
@@ -169,6 +170,19 @@ repository has the status `error`.
 gas list | cut -f1,4                         # id and email of every account
 gas current --json | jq -r '.issues[].kind'  # what is wrong here, if anything
 gas audit --json 2>/dev/null | jq -r '.repos[] | select(.status == "warning").path'
+```
+
+`gas validate` works the same way. Piped, it prints one record per check:
+section, status, check, detail. With `--json`, it prints
+`{"checks": [{"section", "status", "check", "detail"}], "errors", "warnings"}`.
+The `section` is `state`, `account:<id>` or `hook`. The `status` is `ok`,
+`warning`, `error` or `skipped` (the SSH test, unless you ask for it), and
+`errors` and `warnings` count the checks with that status. It exits 1 when there
+is an error; warnings alone exit 0. A closing `Validation passed` or
+`Validation failed` line goes to stderr, except with `--json`.
+
+```bash
+gas validate --json | jq -r '.checks[] | select(.status == "error").detail'
 ```
 
 ### Environment hooks

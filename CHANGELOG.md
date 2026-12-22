@@ -24,6 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   document for scripts (issues #216, #217, #218)
 
 ### Changed
+- `gas validate` draws one box with a section for the state, each account and
+  the hook, and prints one tab-separated record per check when piped, instead of
+  the log lines and the `====` summary. `--json` prints one JSON document and
+  never prompts. The `Validation passed`/`Validation failed` line is now on
+  stderr. Every problem in the state or the hook counts as its own error, a kept
+  `core.hooksPath` that is not the one of `gas` counts as a warning, and an
+  error without any account now exits 1. A workspace path with characters such
+  as `[1]` no longer reports a missing `includeIf` entry (issue #219)
 - `gas list` draws a boxed table on a terminal and prints one tab-separated
   record per account when piped, instead of the indented text. Without
   accounts, its message is now on stderr (issue #216)
@@ -46,6 +54,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without fixing. `--no-color` after the command is now rejected: put it first
 - Errors now print as `✗ error: <message>` on stderr, and an unknown command
   adds a `hint:` line
+- `gas init`, `add`, `remove` and `apply` draw their headers, the account to
+  remove and the final summary as boxes on a terminal, instead of the `====`
+  banners, and print the same text without a frame when piped. Their errors
+  say what to do next on a `hint:` line, and `gas apply <id|alias>` ends with
+  a summary of the repository (issue #220)
 - `gas apply ""`, for example from an unset script variable, is now a usage
   error (exit 2) instead of a system-wide apply (issue #214)
 - `gas audit` accepts a remote only when its SSH host is exactly the account's

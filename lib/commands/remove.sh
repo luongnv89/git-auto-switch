@@ -19,14 +19,14 @@ cmd_remove() {
 
   # Check if initialized
   if ! load_state; then
-    die "Not initialized. Run 'git-auto-switch init' first."
+    die "Not initialized" "run 'gas init' first"
   fi
 
   local account_count
   account_count=$(get_account_count)
 
   if [[ $account_count -eq 0 ]]; then
-    die "No accounts configured"
+    die "No accounts configured" "run 'gas add' to add an account"
   fi
 
   # If no ID provided, show list and prompt
@@ -48,7 +48,7 @@ cmd_remove() {
 
   # Check if account exists
   if ! account_exists "$account_id"; then
-    die "Account '$account_id' not found"
+    die "Account '$account_id' not found" "run 'gas list' to see the account ids"
   fi
 
   # Get account details for confirmation
@@ -58,12 +58,7 @@ cmd_remove() {
   name=$(echo "$account" | jq -r '.name')
   git_email=$(echo "$account" | jq -r '.git_email')
 
-  echo
-  echo "Account to remove:"
-  echo "  ID: $account_id"
-  echo "  Name: $name"
-  echo "  Email: $git_email"
-  echo
+  print_box "Account to remove" "ID: $account_id" "Name: $name" "Email: $git_email"
 
   read -rp "Are you sure you want to remove this account? [y/N] " confirm
   if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then

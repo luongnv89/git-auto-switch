@@ -86,7 +86,7 @@ show_help() {
   _help_row "$c" "remove [id]" "Remove an account (interactive if no ID provided)"
   _help_row "$c" "list" "List all configured accounts (--json for scripts)"
   _help_row "$c" "apply [id|alias]" "Apply configuration to system (no id) or a single account to the current repository (id or ssh_alias given). Options: --yes, --no-prompt (never pause for confirmation), --no-passphrase (allow generating unencrypted SSH keys; default prompts for a key passphrase; an empty answer asks to confirm an unencrypted key), --dry-run (preview remote changes without applying them)"
-  _help_row "$c" "validate" "Validate configuration and check for issues. Options: --check-ssh (run SSH tests without prompting), --yes (assume yes), --no-prompt (skip optional checks)"
+  _help_row "$c" "validate" "Validate configuration and check for issues. Options: --check-ssh (run SSH tests without prompting), --yes (assume yes), --no-prompt (skip optional checks), --json (for scripts)"
   _help_row "$c" "audit" "Audit repositories for identity mismatches (--fix to auto-fix, --json for scripts)"
   _help_row "$c" "current" "Show current active account for this directory (--json for scripts)"
   _help_row "$c" "help [command]" "Show this help message, or the help of one command"
@@ -154,10 +154,11 @@ show_command_help() {
       ;;
     validate)
       alias="check"
-      _help_command_head "gas validate [options]" "Check the configuration, SSH keys, SSH and Git config entries, workspaces and the pre-commit hook. Exits 1 when it finds errors."
+      _help_command_head "gas validate [options]" "Check the configuration, SSH keys, SSH and Git config entries, workspaces and the pre-commit hook. Exits 1 when it finds errors; warnings do not count. Piped output is one tab-separated record per check: section, status, check, detail."
       _help_row "$c" "--check-ssh" "Test the SSH connection of each account without asking"
       _help_row "$c" "-y, --yes" "Answer yes to optional questions (runs the SSH tests)"
       _help_row "$c" "--no-prompt" "Never ask; skip the optional SSH tests"
+      _help_row "$c" "--json" "Print one JSON document: {checks: [...], errors, warnings}. Never asks, like --no-prompt"
       ;;
     audit)
       _help_command_head "gas audit [--fix] [--json]" "Check every repository in your workspaces for a Git email or origin remote that does not match its account. Exits 1 when it finds issues, also when --fix repaired them, or when it cannot audit a repository. Piped output is one tab-separated record per repository: account id, path, status, detail. Progress goes to stderr."

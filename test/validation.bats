@@ -119,7 +119,7 @@ setup_validate_command() {
   [[ "$output" == *"Validation"* ]]
   # The interactive prompt must never be emitted on a non-TTY stdin
   [[ "$output" != *"Test SSH connection for"* ]]
-  [[ "$output" == *"Skipping SSH connection test"* ]]
+  [[ "$output" == *$'\t'"skipped"$'\t'"ssh connection"$'\t'* ]]
 }
 
 @test "cmd_validate does not block on a held-open non-TTY stdin" {
@@ -140,7 +140,7 @@ setup_validate_command() {
 
   run cmd_validate --no-prompt
   [[ "$output" != *"Test SSH connection for"* ]]
-  [[ "$output" == *"Skipping SSH connection test"* ]]
+  [[ "$output" == *$'\t'"skipped"$'\t'"ssh connection"$'\t'* ]]
 }
 
 @test "cmd_validate --check-ssh runs the SSH test without prompting" {
@@ -153,7 +153,7 @@ setup_validate_command() {
 
   run cmd_validate --check-ssh
   [[ "$output" != *"Test SSH connection for"* ]]
-  [[ "$output" == *"SSH connection successful"* ]]
+  [[ "$output" == *$'\t'"ok"$'\t'"ssh connection"$'\t'"connected"* ]]
 }
 
 @test "cmd_validate --yes assumes yes for the SSH test without prompting" {
@@ -165,7 +165,7 @@ setup_validate_command() {
 
   run cmd_validate --yes
   [[ "$output" != *"Test SSH connection for"* ]]
-  [[ "$output" == *"SSH connection successful"* ]]
+  [[ "$output" == *$'\t'"ok"$'\t'"ssh connection"$'\t'"connected"* ]]
 }
 
 @test "cmd_validate rejects unknown options" {

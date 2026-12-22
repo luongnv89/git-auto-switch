@@ -15,7 +15,8 @@ setup_add_command() {
 
   run cmd_add <<< ""
   [ "$status" -ne 0 ]
-  [[ "$output" == *"Not initialized"* ]]
+  [[ "$output" == *"error: Not initialized"* ]]
+  [[ "$output" == *"hint: run 'gas init' first"* ]]
 }
 
 @test "add aborts cleanly when the account wizard is aborted" {
@@ -46,7 +47,9 @@ setup_add_command() {
   input=$(printf '%s\n' "second" "" "" "" "" "Second User" "second@example.com" "" "n")
   run cmd_add <<< "$input"
   [ "$status" -eq 0 ]
+  [[ "$output" == *$'\nAdd New Account\n  The account is saved'* ]]
   [[ "$output" == *"added successfully"* ]]
+  [[ "$output" != *"===="* ]]
 
   [ "$(jq '.accounts | length' "$CONFIG_FILE")" -eq 2 ]
   [ "$(jq -r '.accounts[1].id' "$CONFIG_FILE")" = "second" ]
@@ -86,4 +89,19 @@ assert_add_help_exits() {
   assert_usage_error add "Unknown option for 'add': --bogus"
   run_gas add extra
   assert_usage_error add "Unexpected extra argument for 'add': extra"
+}
+
+@test "add draws its header as a box on a terminal (issue #220)" {
+  create_test_state
+  save_state
+  setup_add_command
+
+  local input
+  input=$(printf '%s\n' "personal" "" "" "" "" "Dup User" "dup@example.com" "a")
+  # The probe style_init caches when stdout is a terminal.
+  GAS_TTY_1=true NO_COLOR=1 TERM=xterm LC_ALL=C COLUMNS=80 run cmd_add <<< "$input"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"+-[Add New Account]-"* ]]
+  [[ "$output" == *"| The account is saved and applied "*"|"* ]]
+  [[ "$output" != *"===="* ]]
 }
