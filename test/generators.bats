@@ -222,7 +222,7 @@ $MARKER_END"
   [ "$(git config -f "$config_file" --name-only --get-regexp '^user\.' | wc -l | tr -d ' ')" = "2" ]
 }
 
-@test "the generators leave out the key options of an account without a key path (issue #245)" {
+@test "the generators name no key for an account without a key path (issue #245)" {
   local filter account config_file="$HOME/gitconfig-personal"
   for filter in 'del(.accounts[0].ssh_key_path)' '.accounts[0].ssh_key_path = ""'; do
     create_test_state
@@ -231,11 +231,11 @@ $MARKER_END"
 
     [ "$(generate_ssh_config_entry "$account")" = "Host gh-personal
   HostName github.com
-  User git" ]
+  User git
+  IdentitiesOnly yes" ]
 
     generate_git_config_file "$account" > "$config_file"
-    run git config -f "$config_file" --get core.sshCommand
-    [ "$status" -eq 1 ]
+    [ "$(git config -f "$config_file" --get core.sshCommand)" = "ssh" ]
     [ "$(git config -f "$config_file" --get user.email)" = "john@personal.com" ]
     [ "$(git config -f "$config_file" --get core.hooksPath)" = "$HOOKS_DIR" ]
   done

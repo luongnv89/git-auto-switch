@@ -102,7 +102,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directory for an account without `ssh_key_path`, and warns about that account
   instead. It no longer writes an empty `IdentityFile` to `~/.ssh/config` either,
   which made `ssh` reject the file for every host, nor an empty key path to the
-  account's Git config: run `gas apply` once to repair both files (issue #245)
+  account's Git config: run `gas apply` once to repair both files. Such an
+  account uses plain `ssh` with `IdentitiesOnly yes`, so neither a
+  `core.sshCommand` in `~/.gitconfig` nor unrelated keys in the agent apply to
+  it, but a default key file of `ssh` can still belong to another account. The
+  SSH connection test through the host alias now shows the GitHub login
+  (issue #245)
 
 ## [0.4.0] - 2026-12-20
 

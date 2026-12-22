@@ -5,7 +5,7 @@
 # warn_no_ssh_key_path <account_id> — ssh_key_path is optional in the state;
 # without it gas has no place for a key and leaves the choice of key to ssh.
 warn_no_ssh_key_path() {
-  log_warn "Account '$1' has no SSH key path: no key is created or selected for it"
+  log_warn "Account '$1' has no SSH key path: no key is created or selected for it, and ssh may use a default key of another account"
   log_hint "set ssh_key_path for '$1' in $CONFIG_FILE, then run 'gas apply'"
 }
 

@@ -10,7 +10,7 @@ generate_git_config_file() {
 # Emit from ACCT_* globals so indexed callers do not re-parse account JSON.
 _generate_git_config_file_from_fields() {
   local id="$ACCT_ID" git_name="$ACCT_GIT_NAME" git_email="$ACCT_GIT_EMAIL"
-  local ssh_key_path="$ACCT_SSH_KEY_PATH" ssh_command_line=""
+  local ssh_key_path="$ACCT_SSH_KEY_PATH" ssh_command="ssh"
 
   # Emit-side guard (issue #95): a newline/quote in these fields would
   # inject arbitrary gitconfig directives, so validate before writing and
@@ -40,11 +40,12 @@ _generate_git_config_file_from_fields() {
   # inner \" pair is what the shell sees — a literal ~ inside it would never
   # tilde-expand. The escaped quotes keep a spaced key path one argument when
   # git runs the sshCommand through a shell. Without a key path (issue #245)
-  # the line is left out, so git runs plain ssh.
+  # the value is plain ssh, not left out: a core.sshCommand in the user's own
+  # ~/.gitconfig would otherwise offer another account's key here.
   if [[ -n "$ssh_key_path" ]]; then
     local escaped_key
     escaped_key=$(escape_gitconfig_value "$(expand_path "$ssh_key_path")")
-    ssh_command_line="  sshCommand = \"ssh -i \\\"$escaped_key\\\"\""$'\n'
+    ssh_command="\"ssh -i \\\"$escaped_key\\\"\""
   fi
 
   cat <<EOF
@@ -56,7 +57,8 @@ _generate_git_config_file_from_fields() {
   email = $escaped_email
 
 [core]
-${ssh_command_line}  hooksPath = $HOOKS_DIR
+  sshCommand = $ssh_command
+  hooksPath = $HOOKS_DIR
 EOF
 }
 

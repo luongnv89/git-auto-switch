@@ -412,3 +412,19 @@ STUBEOF
   [ "$status" -eq 0 ]
   [ "$(cat "$stub_log")" = "-T git@gh-personal" ]
 }
+
+@test "validate_ssh_connection shows the GitHub login without a key path (issue #245)" {
+  create_test_state
+  STATE_JSON="$(jq 'del(.accounts[0].ssh_key_path)' <<< "$STATE_JSON")"
+
+  # GitHub closes the session with exit 1 after a successful login.
+  local stub_bin="$TEST_TEMP_DIR/stubbin" code
+  mkdir -p "$stub_bin"
+  for code in 0 1; do
+    printf '#!/usr/bin/env bash\necho "Hi someone! You'"'"'ve successfully authenticated"\nexit %s\n' "$code" > "$stub_bin/ssh"
+    chmod +x "$stub_bin/ssh"
+    PATH="$stub_bin:$PATH" run validate_ssh_connection "$(get_account_by_index 0)"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"(GitHub user: someone)"* ]]
+  done
+}

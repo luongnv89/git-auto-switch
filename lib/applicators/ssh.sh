@@ -200,12 +200,15 @@ validate_ssh_connection() {
       return 1
     fi
   else
-    # Key doesn't exist yet — fall back to alias-based check
+    # No key path, or no key yet — fall back to alias-based check. The login
+    # shows which account ssh's own choice of key belongs to (issue #245).
     if output=$(ssh -T "git@$ssh_alias" 2>&1); then
-      log_success "SSH connection successful for $name"
+      gh_login=$(echo "$output" | sed -n 's/.*Hi \([a-zA-Z0-9_-]*\)!.*/\1/p' | head -n1)
+      log_success "SSH connection successful for $name${gh_login:+ (GitHub user: $gh_login)}"
       return 0
     elif echo "$output" | grep -q "successfully authenticated"; then
-      log_success "SSH connection successful for $name"
+      gh_login=$(echo "$output" | sed -n 's/.*Hi \([a-zA-Z0-9_-]*\)!.*/\1/p' | head -n1)
+      log_success "SSH connection successful for $name${gh_login:+ (GitHub user: $gh_login)}"
       return 0
     else
       log_error "SSH connection failed for $name: $output"

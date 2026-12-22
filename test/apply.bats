@@ -1650,3 +1650,18 @@ setup_no_key_path_fixture() {
     [ -z "$(git status --porcelain)" ]
   done
 }
+
+@test "gas apply shields an account without an SSH key path from a global core.sshCommand (issue #245)" {
+  local kind repo="$HOME/workspace/nokey/repo"
+  git config --global core.sshCommand "ssh -i ~/.ssh/id_other"
+  for kind in absent empty; do
+    rm -rf "$repo"
+    setup_no_key_path_fixture "$kind"
+    setup_test_repo "$repo" "git@github.com:user/repo.git"
+
+    run_gas apply --yes --no-passphrase
+    [ "$status" -eq 0 ]
+    [ "$(git -C "$repo" config --get core.sshCommand)" = "ssh" ]
+    [ "$(git -C "$HOME" config --get core.sshCommand)" = "ssh -i ~/.ssh/id_other" ]
+  done
+}
