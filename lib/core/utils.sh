@@ -135,6 +135,21 @@ shell_quote_word() {
   printf "'%s'" "$out"
 }
 
+# prompt_line <variable> <prompt> — read one answer into the named variable.
+# Returns 2 when the input has ended, so a prompt loop can stop instead of
+# reading empty answers forever (issue #226). A last line without a newline is
+# still an answer: read fails on it but fills the variable.
+prompt_line() {
+  local _prompt_answer=""
+
+  if ! read -rp "$2" _prompt_answer && [[ -z "$_prompt_answer" ]]; then
+    # Ctrl+D leaves the cursor behind the prompt.
+    if [[ -t 0 ]]; then echo >&2; fi
+    return 2
+  fi
+  printf -v "$1" '%s' "$_prompt_answer"
+}
+
 # Check if jq is available
 require_jq() {
   if ! command -v jq &>/dev/null; then

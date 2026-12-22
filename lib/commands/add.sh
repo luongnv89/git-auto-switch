@@ -19,13 +19,20 @@ cmd_add() {
     die "Not initialized" "run 'gas init' first"
   fi
 
+  local wizard_status add_another
+
   # Loop to allow adding multiple accounts
   while true; do
     print_box "Add New Account" \
       "The account is saved and applied once every question is answered."
 
     # Prompt for account info
-    if ! prompt_account_info; then
+    wizard_status=0
+    prompt_account_info || wizard_status=$?
+    if [[ $wizard_status -eq 2 ]]; then
+      die "Input ended before every question was answered; the account was not saved" \
+        "run 'gas add' to start again"
+    elif [[ $wizard_status -ne 0 ]]; then
       log_info "Account addition cancelled."
       return 0
     fi
@@ -47,7 +54,9 @@ cmd_add() {
 
     # Ask if user wants to add another account
     echo
-    read -rp "Would you like to add another account? [y/N] " add_another
+    prompt_line add_another "Would you like to add another account? [y/N] " ||
+      die "Input ended before the last question was answered" \
+        "account '$ACCOUNT_NAME' is saved and applied; run 'gas list' to see it"
     if [[ "$add_another" != "y" && "$add_another" != "Y" ]]; then
       break
     fi

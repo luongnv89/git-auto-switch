@@ -105,3 +105,31 @@ assert_add_help_exits() {
   [[ "$output" == *"| The account is saved and applied "*"|"* ]]
   [[ "$output" != *"===="* ]]
 }
+
+@test "add stops with an error when its input ends, and saves nothing (issue #226)" {
+  create_test_state
+  save_state
+  cp "$CONFIG_FILE" "$TEST_TEMP_DIR/before.json"
+
+  # No answer, a rejected name, and every answer but the email.
+  local input
+  for input in '' 'bad name!\n' 'second\n\n\n\n\nSecond User\n'; do
+    run_gas_input "$input" add
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"error: Input ended before every question was answered; the account was not saved"* ]]
+    [[ "$stderr" == *"hint: run 'gas add' to start again"* ]]
+    cmp "$CONFIG_FILE" "$TEST_TEMP_DIR/before.json"
+  done
+}
+
+@test "add keeps the finished account when its input ends at the last question (issue #226)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal" "$HOME/.ssh/id_second"
+
+  run_gas_input "second\n\n\n\n$HOME/.ssh/id_second\nSecond User\nsecond@example.com\n" add
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"error: Input ended before the last question was answered"* ]]
+  [[ "$stderr" == *"hint: account 'second' is saved and applied"* ]]
+  [ "$(jq -r '.accounts[1].id' "$CONFIG_FILE")" = "second" ]
+}

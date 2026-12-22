@@ -67,11 +67,19 @@ teardown() {
 
 # run_gas [ARGS...] — run the real CLI (its own set -euo pipefail) with stdin
 # at /dev/null. Sets $status, $output (stdout only) and $stderr. The CPU limit
-# ends the init/add wizard, which loops on an empty stdin, so a regression
-# that starts it fails the test instead of hanging the suite.
+# ends a command that loops on the empty stdin, as the init/add wizard did
+# (issue #226), so a regression fails the test instead of hanging the suite.
 run_gas() {
+  run_gas_input "" "$@"
+}
+
+# run_gas_input INPUT [ARGS...] — run_gas with INPUT, a printf format, on stdin.
+run_gas_input() {
+  local input="$1"
+  shift
+  # shellcheck disable=SC2059 # INPUT is the format
   run --separate-stderr bash -c 'ulimit -t 5; exec bash "$0" "$@"' \
-    "$PROJECT_ROOT/git-auto-switch" "$@" < /dev/null
+    "$PROJECT_ROOT/git-auto-switch" "$@" < <(printf "$input")
 }
 
 # assert_usage_error <command> <message> — the last run_gas exited 2 with the

@@ -11,14 +11,17 @@
 # the in-progress answers through PROMPT_* globals — the same pattern the
 # final ACCOUNT_* globals use. prompt_account_info (at the bottom) wires the
 # helpers together and is the only entry point called from outside this file.
+# A prompt helper returns 2 when the input ends (prompt_line) and every caller
+# passes that on. The commands run the wizard with errexit off, so a dropped
+# status would continue with empty answers.
 
 # Prompt until a non-empty, valid account name is entered
 prompt_account_name() {
   echo
-  read -rp "Account name (e.g., personal, work): " PROMPT_NAME
+  prompt_line PROMPT_NAME "Account name (e.g., personal, work): " || return
   while [[ -z "$PROMPT_NAME" ]] || ! validate_account_name "$PROMPT_NAME"; do
     log_warn "Invalid name. Use alphanumeric characters, dashes, or underscores."
-    read -rp "Account name: " PROMPT_NAME
+    prompt_line PROMPT_NAME "Account name: " || return
   done
 }
 
@@ -29,13 +32,13 @@ prompt_account_workspaces() {
 
   echo
   log_info "Add workspace folders for this account (you can add multiple)"
-  read -rp "Workspace folder [$default_workspace]: " workspace_input
+  prompt_line workspace_input "Workspace folder [$default_workspace]: " || return
   workspace_input="${workspace_input:-$default_workspace}"
   PROMPT_WORKSPACES+=("$workspace_input")
 
   # Ask for additional workspaces
   while true; do
-    read -rp "Add another workspace? (leave empty to continue): " workspace_input
+    prompt_line workspace_input "Add another workspace? (leave empty to continue): " || return
     if [[ -z "$workspace_input" ]]; then
       break
     fi
@@ -47,11 +50,11 @@ prompt_account_workspaces() {
 prompt_account_ssh_alias() {
   local default_alias="gh-$PROMPT_NAME"
 
-  read -rp "SSH alias [$default_alias]: " PROMPT_SSH_ALIAS
+  prompt_line PROMPT_SSH_ALIAS "SSH alias [$default_alias]: " || return
   PROMPT_SSH_ALIAS="${PROMPT_SSH_ALIAS:-$default_alias}"
   while ! validate_ssh_alias "$PROMPT_SSH_ALIAS"; do
     log_warn "Invalid SSH alias. Use alphanumeric characters, dashes, or underscores."
-    read -rp "SSH alias: " PROMPT_SSH_ALIAS
+    prompt_line PROMPT_SSH_ALIAS "SSH alias: " || return
   done
 }
 
@@ -60,35 +63,35 @@ prompt_account_ssh_key() {
   # Default SSH key path inside first workspace/.ssh folder
   local default_key="${PROMPT_WORKSPACES[0]}/.ssh/id_ed25519"
 
-  read -rp "SSH key path [$default_key]: " PROMPT_SSH_KEY_PATH
+  prompt_line PROMPT_SSH_KEY_PATH "SSH key path [$default_key]: " || return
   PROMPT_SSH_KEY_PATH="${PROMPT_SSH_KEY_PATH:-$default_key}"
   while ! validate_key_path "$PROMPT_SSH_KEY_PATH"; do
     log_warn "Invalid key path (no control characters or shell metacharacters; spaces allowed)."
-    read -rp "SSH key path: " PROMPT_SSH_KEY_PATH
+    prompt_line PROMPT_SSH_KEY_PATH "SSH key path: " || return
   done
 }
 
 # Prompt for the git identity (name required, email validated)
 prompt_account_git_identity() {
-  read -rp "Git user.name: " PROMPT_GIT_NAME
+  prompt_line PROMPT_GIT_NAME "Git user.name: " || return
   while [[ -z "$PROMPT_GIT_NAME" ]]; do
     log_warn "Git name is required."
-    read -rp "Git user.name: " PROMPT_GIT_NAME
+    prompt_line PROMPT_GIT_NAME "Git user.name: " || return
   done
 
-  read -rp "Git user.email: " PROMPT_GIT_EMAIL
+  prompt_line PROMPT_GIT_EMAIL "Git user.email: " || return
   while [[ -z "$PROMPT_GIT_EMAIL" ]] || ! validate_email "$PROMPT_GIT_EMAIL"; do
     log_warn "Please enter a valid email address."
-    read -rp "Git user.email: " PROMPT_GIT_EMAIL
+    prompt_line PROMPT_GIT_EMAIL "Git user.email: " || return
   done
 }
 
 # Collect every account field into the PROMPT_* globals
 prompt_account_fields() {
-  prompt_account_name
-  prompt_account_workspaces
-  prompt_account_ssh_alias
-  prompt_account_ssh_key
+  prompt_account_name || return
+  prompt_account_workspaces || return
+  prompt_account_ssh_alias || return
+  prompt_account_ssh_key || return
   prompt_account_git_identity
 }
 
@@ -257,10 +260,12 @@ publish_account_info() {
 }
 
 # Interactive prompts to collect account info
-# Sets global ACCOUNT_* variables directly instead of returning via stdout
+# Sets global ACCOUNT_* variables directly instead of returning via stdout.
+# Returns 1 when the user aborts and 2 when the input ends first; both leave
+# the ACCOUNT_* globals unchanged.
 prompt_account_info() {
   PROMPT_WORKSPACES=()
-  prompt_account_fields
+  prompt_account_fields || return
 
   # Validation and confirmation loop
   while true; do
@@ -272,6 +277,6 @@ prompt_account_info() {
       return 0
     fi
     # There are issues - show menu to fix them
-    fix_account_menu || return 1
+    fix_account_menu || return
   done
 }

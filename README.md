@@ -233,7 +233,7 @@ gas validate --json | jq -r '.checks[] | select(.status == "error").detail'
 | Code | Meaning |
 |---|---|
 | `0` | Success. Also `gas current` in a workspace whose repository has a mismatch, and `gas validate` with warnings but no error |
-| `1` | The command failed: for example there is no configuration yet, `config.json` is invalid, or the account does not exist. Also a completed check that found a problem: `gas audit` found an issue (even if `--fix` repaired it) or could not audit a repository, `gas validate` found an error, or `gas current` ran outside every workspace or without any account configured |
+| `1` | The command failed: for example there is no configuration yet, `config.json` is invalid, the account does not exist, or the input of `gas init` or `gas add` ended before the last question. Also a completed check that found a problem: `gas audit` found an issue (even if `--fix` repaired it) or could not audit a repository, `gas validate` found an error, or `gas current` ran outside every workspace or without any account configured |
 | `2` | Usage error: an unknown command or flag, an extra argument, a missing or unknown shell for `gas completion`, an empty account for `gas apply`, or a missing account, option or value for `gas update`. The error and a `hint:` are on stderr |
 
 With exit 1, `--json` still prints its document when the check completed. When the
