@@ -477,6 +477,28 @@ personal${TAB}$WS/stuck${TAB}warning${TAB}remote: expected gh-personal, actual s
   [ -z "$(git -C "$repo" config --local user.email)" ]
 }
 
+@test "audit exits 1 when a repository cannot be audited, without any issue (issue #218)" {
+  create_test_state
+  save_state
+  local repo="$HOME/workspace/personal/clean"
+  setup_git_repo "$repo" "john@personal.com"
+  git remote set-url origin "git@gh-personal:o/r.git"
+  setup_git_repo "$HOME/workspace/personal/gone" "john@personal.com"
+  cd "$HOME"
+
+  # The cached scan still lists the repository that is deleted here.
+  export GAS_SCAN_CACHE_TTL=300
+  run_gas audit
+  rm -rf "$HOME/workspace/personal/gone"
+  run_gas audit --json
+  [ "$status" -eq 1 ]
+  jq -e '.summary == {total: 2, issues: 0, failed: 1, fixed: 0}
+    and ([.repos[].status] | sort) == ["error", "ok"]' <<< "$output"
+  [[ "$stderr" == *"Failed to audit 1 repo"* ]]
+  [[ "$stderr" != *"correctly configured"* ]]
+  [[ "$stderr" != *"audit --fix"* ]]
+}
+
 @test "audit draws a boxed table on a styled stdout (issue #218)" {
   setup_mixed_repos
 

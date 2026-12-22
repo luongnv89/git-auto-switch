@@ -160,7 +160,7 @@ show_command_help() {
       _help_row "$c" "--no-prompt" "Never ask; skip the optional SSH tests"
       ;;
     audit)
-      _help_command_head "gas audit [--fix] [--json]" "Check every repository in your workspaces for a Git email or origin remote that does not match its account. Exits 1 when it finds issues, also when --fix repaired them. Piped output is one tab-separated record per repository: account id, path, status, detail. Progress goes to stderr."
+      _help_command_head "gas audit [--fix] [--json]" "Check every repository in your workspaces for a Git email or origin remote that does not match its account. Exits 1 when it finds issues, also when --fix repaired them, or when it cannot audit a repository. Piped output is one tab-separated record per repository: account id, path, status, detail. Progress goes to stderr."
       _help_row "$c" "-f, --fix" "Remove the wrong local email and rewrite the remote to the account's SSH alias"
       _help_row "$c" "--json" "Print one JSON document: {repos: [...], summary: {total, issues, failed, fixed}}"
       ;;

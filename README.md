@@ -108,7 +108,7 @@ the `make security-scan` secret-scan gate and state-file permissions.
 | `gas apply <id\|alias> --dry-run` | Preview that repo's SSH-config, local Git identity, and origin changes without writing them |
 | `gas apply --yes` / `--no-prompt` | Same, never pausing for confirmation (CI/scripts) |
 | `gas apply --no-passphrase` | Allow generating an unencrypted SSH key (default prompts for a passphrase; an empty answer asks you to confirm an unencrypted key) |
-| `gas audit` | Scan repos for identity mismatches (exits 1 when it finds any) |
+| `gas audit` | Scan repos for identity mismatches (exits 1 when it finds any, or cannot audit a repo) |
 | `gas audit --fix` | Same, plus auto-correct what it finds |
 | `gas validate` | Check the config for errors (overlapping workspaces, dup aliases, …) |
 | `gas validate --check-ssh` | Same, also testing SSH connections without prompting |
@@ -162,7 +162,8 @@ could not return from it). In the `summary`, `total` counts every repository,
 `failed` the ones with `error`, and `issues` single issues, so a repository with
 a wrong email and a wrong remote adds two. `fixed` counts only the issues that
 are gone when `--fix` checks again. `gas audit` writes its progress to stderr and
-exits 1 when it found an issue, also when `--fix` repaired it.
+exits 1 when it found an issue, also when `--fix` repaired it, or when a
+repository has the status `error`.
 
 ```bash
 gas list | cut -f1,4                         # id and email of every account
@@ -267,8 +268,9 @@ SSH-config, local-identity, and origin previews without changing them.
 gas audit
 ```
 
-Lists every repo whose `user.email` or remote alias doesn't match its
-workspace. Read-only — won't change anything.
+Lists every repo in your workspaces with a status, and marks those whose
+`user.email` or remote alias doesn't match the workspace. Read-only — won't
+change anything.
 
 Workspace apply and audit scans skip a repository whose root contains a
 `.gas-exclude` file, including HTTPS remote rewrites. Create it with
