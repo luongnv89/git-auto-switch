@@ -20,8 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   #215): titled boxes, tables that hide low-priority columns or stack one block
   per record on a narrow terminal, status badges, and tab-separated records for
   pipes
-- `gas list --json` and `gas current --json` print one JSON document for
-  scripts (issues #216, #217)
+- `gas list --json`, `gas current --json` and `gas audit --json` print one JSON
+  document for scripts (issues #216, #217, #218)
 
 ### Changed
 - `gas list` draws a boxed table on a terminal and prints one tab-separated
@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and prints tab-separated `field value` lines when piped, instead of the
   `====` banner. It now checks `origin` like `gas audit`, so another account's
   alias is reported, and so is an email that is not set (issue #217)
+- `gas audit` draws a boxed table of the repositories, with the counts under it,
+  and prints one tab-separated record per repository when piped, instead of the
+  indented text and the `====` summary. Its progress is now on stderr. It counts
+  single issues, so a repository with a wrong email and a wrong remote adds two,
+  and `--fix` counts an issue as fixed only when a second check finds it gone
+  (issue #218)
 - `gas audit` and `gas current` no longer report a non-GitHub remote because
   `github.com` appears in its path or inside its host name (issue #217)
 - An unknown command, an unknown flag or an extra argument now exits 2, with
@@ -53,6 +59,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gas apply --no-passphrase` on a terminal now asks `Generate a new SSH key
   for account ... at <path>? [y/N]` before generating a missing key (issue
   #72); `--yes`/`--no-prompt` and non-interactive runs still skip it
+
+### Fixed
+- `gas audit --fix` and `gas apply` no longer stop early, or go on with another
+  account's workspaces, after a remote that uses an SSH alias other than the
+  account's own, when an account has several workspaces (issue #218)
+- `gas audit --fix` no longer reports a fix for a remote it left unchanged, or
+  for an email that comes from the global Git config (issue #218)
 
 ## [0.4.0] - 2026-12-20
 
