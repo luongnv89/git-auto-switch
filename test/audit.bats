@@ -639,3 +639,35 @@ personal${TAB}$WS/stuck${TAB}warning${TAB}remote: expected gh-personal, actual s
     [ "$(git -C "$HOME/$dir/repo" remote get-url origin)" = "git@gh-${dir%-*}:o/$dir.git" ]
   done
 }
+
+# audit_override <personal email> — overrides a repository of the 'personal'
+# workspace with the account 'work', then runs 'gas audit --fix'.
+audit_override() {
+  create_test_state
+  STATE_JSON=$(jq --arg home "$HOME" --arg email "$1" '.accounts += [(.accounts[0]
+    | .id = "work" | .name = "Work" | .ssh_alias = "gh-work"
+    | .ssh_key_path = "\($home)/.ssh/id_work" | .git_email = $email
+    | .workspaces = ["\($home)/workspace/work"])]' <<< "$STATE_JSON")
+  save_state
+  export GAS_SCAN_CACHE_TTL=0
+  REPO="$HOME/workspace/personal/repo1"
+  setup_git_repo "$REPO" "john@personal.com"
+  run_gas apply --yes --no-passphrase
+  [ "$status" -eq 0 ]
+  run_gas apply work
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$REPO" config core.sshCommand)" = "ssh -i \"$HOME/.ssh/id_work\"" ]
+  run_gas audit --fix
+}
+
+@test "audit --fix gives an overridden repository its workspace key back (issue #258)" {
+  local email
+  # With the same email in both accounts, only the remote is an issue.
+  for email in john@work.com john@personal.com; do
+    rm -rf "$HOME/workspace/personal"
+    audit_override "$email"
+    [ "$(git -C "$REPO" remote get-url origin)" = "git@gh-personal:test/repo.git" ]
+    [ "$(git -C "$REPO" config core.sshCommand)" = "ssh -i \"$HOME/.ssh/id_personal\"" ]
+    [ -z "$(git -C "$REPO" config --local --get-regexp 'sshcommand')" ]
+  done
+}

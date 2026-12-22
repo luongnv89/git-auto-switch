@@ -82,6 +82,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   #72); `--yes`/`--no-prompt` and non-interactive runs still skip it
 
 ### Fixed
+- `gas apply <id>` in a repository inside another account's workspace now also
+  sets the local `core.sshCommand`, so SSH offers the key of that account and
+  not the key of the workspace. `gas audit --fix`, and a system-wide `gas apply`
+  that rewrites the remote, remove the value again. Run `gas apply <id>` once in
+  a repository that already has an override (issue #258)
 - `gas audit --fix` and `gas apply` no longer stop early, or go on with another
   account's workspaces, after a remote that uses an SSH alias other than the
   account's own, when an account has several workspaces (issue #218)

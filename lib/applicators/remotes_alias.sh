@@ -197,3 +197,41 @@ remote_fits_account() {
   GAS_REMOTE_OTHER_ALIAS=$(unknown_alias_in_remote "$origin_url" "$ssh_alias" || true)
   [[ -z "$GAS_REMOTE_OTHER_ALIAS" ]]
 }
+
+# set_repo_ssh_command <repo> <ssh_key_path> — makes the repository offer the
+# key of its own account. The includeIf file of another account's workspace
+# also sets core.sshCommand, and ssh offers the key it names before the one of
+# the SSH alias (issue #258). gas.sshCommand records the value, so that
+# drop_repo_ssh_command never removes one that the user set.
+set_repo_ssh_command() {
+  local repo="$1" ssh_command current
+  ssh_command=$(ssh_command_for_key "$2")
+  if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
+    log_info "[dry-run] Would set local core.sshCommand: $ssh_command"
+    return 0
+  fi
+  current=$(git -C "$repo" config --local core.sshCommand || true)
+  if [[ -n "$current" && "$current" != "$ssh_command" &&
+    "$current" != "$(git -C "$repo" config --local gas.sshCommand || true)" ]]; then
+    log_warn "Replacing the local core.sshCommand: $current"
+  fi
+  git -C "$repo" config --replace-all core.sshCommand "$ssh_command"
+  git -C "$repo" config --replace-all gas.sshCommand "$ssh_command"
+  log_success "Set local core.sshCommand: $ssh_command"
+}
+
+# drop_repo_ssh_command <repo> — undoes set_repo_ssh_command for a repository
+# that goes back to the account of its workspace. Without it, the repository
+# would keep offering the key of the account that it no longer uses.
+drop_repo_ssh_command() {
+  local repo="$1" ssh_command
+  if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
+    return 0
+  fi
+  ssh_command=$(git -C "$repo" config --local gas.sshCommand) || return 0
+  if [[ "$(git -C "$repo" config --local core.sshCommand || true)" == "$ssh_command" ]]; then
+    git -C "$repo" config --local --unset-all core.sshCommand || return 0
+    log_info "Removed local core.sshCommand in $repo: $ssh_command"
+  fi
+  git -C "$repo" config --local --unset-all gas.sshCommand || true
+}

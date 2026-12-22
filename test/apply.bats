@@ -1665,3 +1665,107 @@ setup_no_key_path_fixture() {
     [ "$(git -C "$HOME" config --get core.sshCommand)" = "ssh -i ~/.ssh/id_other" ]
   done
 }
+
+# Two accounts with their own key and workspace, applied system-wide, and the
+# repositories $REPO and $SIBLING in the workspace of 'work'.
+setup_override_fixture() {
+  create_test_state
+  add_account "$(account_json \
+    --arg id "work" --arg name "Work" --arg ssh_alias "gh-work" \
+    --arg ssh_key_path "$HOME/.ssh/id_work" \
+    --argjson workspaces '["'"$HOME"'/workspace/work"]' \
+    --arg git_name "John Work" --arg git_email "john@work.com")"
+  save_state
+  export GAS_SCAN_CACHE_TTL=0
+  REPO="$HOME/workspace/work/override"
+  SIBLING="$HOME/workspace/work/sibling"
+  local repo
+  for repo in "$REPO" "$SIBLING"; do
+    setup_test_repo "$repo" "git@github.com:user/repo.git"
+    git config --unset user.email
+  done
+  cd "$REPO"
+  run_gas apply --yes --no-passphrase
+  [ "$status" -eq 0 ]
+}
+
+# first_offered_key <repo> — the first key that the SSH command of <repo>
+# offers to the host of its origin.
+first_offered_key() {
+  local host
+  host=$(git -C "$1" remote get-url origin)
+  host="${host#git@}"
+  sh -c "$(git -C "$1" config core.sshCommand) -F \"\$HOME/.ssh/config\" -G ${host%%:*}" \
+    | awk '$1 == "identityfile" { print $2; exit }'
+}
+
+@test "gas apply <id> offers the account's key inside another account's workspace (issue #258)" {
+  setup_override_fixture
+  [ "$(first_offered_key "$REPO")" = "$HOME/.ssh/id_work" ]
+
+  run_gas apply personal
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$REPO" config core.sshCommand)" = "ssh -i \"$HOME/.ssh/id_personal\"" ]
+  [ "$(first_offered_key "$REPO")" = "$HOME/.ssh/id_personal" ]
+
+  [ "$(git -C "$SIBLING" config core.sshCommand)" = "ssh -i \"$HOME/.ssh/id_work\"" ]
+  [ "$(first_offered_key "$SIBLING")" = "$HOME/.ssh/id_work" ]
+}
+
+@test "gas apply <id> names no key for an account without a key path (issue #258)" {
+  setup_override_fixture
+  STATE_JSON=$(jq 'del(.accounts[0].ssh_key_path)' <<< "$STATE_JSON")
+  save_state
+
+  run_gas apply personal
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$REPO" config core.sshCommand)" = "ssh" ]
+}
+
+@test "gas apply <id> --dry-run previews the SSH command without setting it (issue #258)" {
+  setup_override_fixture
+
+  run_gas apply personal --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output$stderr" == *"[dry-run] Would set local core.sshCommand: ssh -i \"$HOME/.ssh/id_personal\""* ]]
+  [ -z "$(git -C "$REPO" config --local core.sshCommand)" ]
+}
+
+@test "gas apply <id> names the user's own core.sshCommand that it replaces (issue #258)" {
+  setup_override_fixture
+  git -C "$REPO" config core.sshCommand "ssh -v"
+
+  run_gas apply personal
+  [ "$status" -eq 0 ]
+  [[ "$output$stderr" == *"Replacing the local core.sshCommand: ssh -v"* ]]
+
+  # The second run replaces its own value.
+  run_gas apply work
+  [ "$status" -eq 0 ]
+  [[ "$output$stderr" != *"Replacing"* ]]
+  [ "$(first_offered_key "$REPO")" = "$HOME/.ssh/id_work" ]
+}
+
+@test "a system-wide gas apply gives a repository its workspace key back with the remote (issue #258)" {
+  setup_override_fixture
+  run_gas apply personal
+  [ "$status" -eq 0 ]
+
+  run_gas apply --yes --no-passphrase
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$REPO" remote get-url origin)" = "git@gh-work:user/repo.git" ]
+  [ "$(first_offered_key "$REPO")" = "$HOME/.ssh/id_work" ]
+  [ -z "$(git -C "$REPO" config --local --get-regexp 'sshcommand')" ]
+}
+
+@test "a system-wide gas apply keeps the user's own core.sshCommand (issue #258)" {
+  setup_override_fixture
+  run_gas apply personal
+  [ "$status" -eq 0 ]
+  git -C "$REPO" config core.sshCommand "ssh -v"
+
+  run_gas apply --yes --no-passphrase
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$REPO" remote get-url origin)" = "git@gh-work:user/repo.git" ]
+  [ "$(git -C "$REPO" config --local core.sshCommand)" = "ssh -v" ]
+}
