@@ -685,3 +685,26 @@ audit_override() {
   [ "$(git -C "$REPO" config core.sshCommand)" = "ssh -i \"$HOME/.ssh/id_personal\"" ]
   [ -z "$(git -C "$REPO" config --local --get-regexp 'sshcommand')" ]
 }
+
+@test "audit --fix keeps the override's key while the remote stays on its alias (issue #258)" {
+  audit_override "john@work.com"
+  cd "$REPO"
+  run_gas apply work
+  [ "$status" -eq 0 ]
+  touch "$HOME/.ssh/id_personal"
+  seed_known_hosts
+  setup_git_ls_remote_stub
+
+  GAS_REMOTE_ACCESS_CHECK=true GIT_STUB_LS_REMOTE_RC=128 \
+    GIT_STUB_LS_REMOTE_ERR="remote: Repository not found." \
+    PATH="$GIT_STUB_BIN:$PATH" run_gas audit --fix
+  [[ "$stderr" == *"Fixed 1 of 2 issues, 1 not fixed"* ]]
+  [ -z "$(git -C "$REPO" config --local user.email)" ]
+  [ "$(git -C "$REPO" remote get-url origin)" = "git@gh-work:test/repo.git" ]
+  [ "$(git -C "$REPO" config core.sshCommand)" = "ssh -i \"$HOME/.ssh/id_work\"" ]
+
+  # Once the account has access, the remote and the key go back together.
+  run_gas audit --fix
+  [ "$(git -C "$REPO" remote get-url origin)" = "git@gh-personal:test/repo.git" ]
+  [ "$(git -C "$REPO" config core.sshCommand)" = "ssh -i \"$HOME/.ssh/id_personal\"" ]
+}

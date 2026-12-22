@@ -310,7 +310,7 @@ rewrite_workspace_remotes() {
       rewritten)
         ((rewritten++)) || true
         # The remote is back on the account of the workspace: so is the key.
-        drop_repo_ssh_command "$repo"
+        drop_repo_ssh_command "$repo" "$ssh_alias"
         ;;
       skipped)   ((skipped++)) || true ;;
       broken)    ((broken++)) || true ;;

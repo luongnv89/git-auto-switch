@@ -353,7 +353,9 @@ gas audit --fix
 Same scan, but:
 
 - Removes local `user.email` overrides, and the `core.sshCommand` that
-  `gas apply <id>` set, so `includeIf` can take over
+  `gas apply <id>` set, so `includeIf` can take over. The `core.sshCommand`
+  stays while the remote still uses the other account's alias, for example
+  because the workspace's account has no access to the repository
 - Rewrites `git@github.com`, `ssh://git@github.com`, and `https://github.com` remotes to use the correct SSH alias
 
 It then checks each repository again: an issue it could not repair is reported

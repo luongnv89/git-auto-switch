@@ -220,15 +220,19 @@ set_repo_ssh_command() {
   log_success "Set local core.sshCommand: $ssh_command"
 }
 
-# drop_repo_ssh_command <repo> — undoes set_repo_ssh_command for a repository
-# that goes back to the account of its workspace. Without it, the repository
-# would keep offering the key of the account that it no longer uses.
+# drop_repo_ssh_command <repo> <ssh_alias> — undoes set_repo_ssh_command for a
+# repository that goes back to the account of its workspace. Without it, the
+# repository would keep offering the key of the account that it no longer uses.
+# While origin still goes through another account, because gas could not
+# rewrite it, the key stays with it (issue #258).
 drop_repo_ssh_command() {
-  local repo="$1" ssh_command
+  local repo="$1" ssh_alias="$2" ssh_command origin_url
   if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
     return 0
   fi
   ssh_command=$(git -C "$repo" config --local gas.sshCommand) || return 0
+  origin_url=$(git -C "$repo" remote get-url origin 2>/dev/null || true)
+  remote_fits_account "$origin_url" "$ssh_alias" || return 0
   if [[ "$(git -C "$repo" config --local core.sshCommand || true)" == "$ssh_command" ]]; then
     git -C "$repo" config --local --unset-all core.sshCommand || return 0
     log_info "Removed local core.sshCommand in $repo: $ssh_command"

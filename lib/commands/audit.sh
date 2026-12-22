@@ -242,13 +242,13 @@ _audit_fix() {
   fi
 }
 
-# Removes the local user.email, and the SSH command that 'gas apply <id>' set
-# with it, so that the account's includeIf applies.
+# Removes the local user.email, so that the account's includeIf applies. The SSH
+# command of 'gas apply <id>' goes too, unless the remote still needs its key.
 _audit_fix_email() {
   local email result="the email is still"
   if git config --local --unset-all user.email; then
     result="removed local user.email, but the email is now"
-    drop_repo_ssh_command "$PWD"
+    drop_repo_ssh_command "$PWD" "$ACCT_SSH_ALIAS"
   fi
   email=$(git config user.email 2>/dev/null || true)
   if [[ "$email" == "$ACCT_GIT_EMAIL" ]]; then
@@ -267,7 +267,7 @@ _audit_fix_remote() {
   origin_url=$(git remote get-url origin 2>/dev/null || true)
   if remote_fits_account "$origin_url" "$ACCT_SSH_ALIAS"; then
     log_success "  Fixed: Rewrote remote to use $ACCT_SSH_ALIAS"
-    drop_repo_ssh_command "$repo"
+    drop_repo_ssh_command "$repo" "$ACCT_SSH_ALIAS"
     return 0
   fi
   log_warn "  Not fixed: the remote is still $origin_url"
