@@ -71,8 +71,7 @@ cmd_current() {
 # there is one, with the matched account by the same rules as `gas audit`.
 # GAS_CURRENT_HINT = how to repair what it found.
 _current_check_repo() {
-  local email origin_url
-  GAS_CURRENT_HINT="run 'gas audit --fix' to fix these issues"
+  local email origin_url repair="gas audit --fix"
   if ! git rev-parse --git-dir >/dev/null 2>&1; then
     return 0
   fi
@@ -82,18 +81,50 @@ _current_check_repo() {
     if [[ -z "$(git config --local user.email 2>/dev/null || true)" ]]; then
       # audit --fix only removes a local email. Without one, the account's
       # includeIf is not in effect, and apply writes it.
-      GAS_CURRENT_HINT="run 'gas apply' to fix these issues"
+      repair="gas apply"
     fi
   fi
+  GAS_CURRENT_HINT="run '$repair' to fix these issues"
   origin_url=$(git remote get-url origin 2>/dev/null || true)
   if ! remote_fits_account "$origin_url" "$ACCT_SSH_ALIAS"; then
     _current_add_issue remote "$ACCT_SSH_ALIAS" "$origin_url"
+    # audit --fix and apply rewrite only the URLs this classifies as rewrite,
+    # fewer than the check above reports.
+    classify_remote_url "$origin_url" "$ACCT_SSH_ALIAS"
+    if [[ "$GAS_CLASSIFY_KIND" != rewrite ]]; then
+      _current_remote_hint "$origin_url" "$repair"
+    fi
   fi
   # Still reported, because commits here use this identity, but neither
   # command touches the repository.
   if repo_is_excluded "$(git rev-parse --show-toplevel 2>/dev/null || true)"; then
     GAS_CURRENT_HINT="this repository has a .gas-exclude file, so fix it by hand"
   fi
+}
+
+# _current_remote_hint <origin_url> <repair> — GAS_CURRENT_HINT for a remote
+# that no gas command rewrites: the git command that does, then <repair> when
+# there is an email issue too. Only a plain owner/repo or gist id is copied from
+# the URL: the rest can hold a token, or characters that a shell would run.
+_current_remote_hint() {
+  local path="<owner>/<repo>.git"
+  local pattern='^([a-z+]+://)?([^/]*@)?(www\.|ssh\.)?github\.com([-_][A-Za-z0-9._-]*)?(:[0-9]*)?[:/]+([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)/?$'
+  local gist='^([a-z+]+://)?([^/]*@)?gist\.github\.com(:[0-9]*)?[:/]+(.*)$'
+  local gist_id='^([A-Za-z0-9-]+/)?([0-9a-f]+)(\.git)?/?$'
+  if [[ "$1" =~ $pattern ]]; then
+    path="${BASH_REMATCH[6]}"
+  elif [[ "$1" =~ $gist ]]; then
+    # Over SSH GitHub serves a gist as <id>.git, without its owner.
+    path="<gist-id>.git"
+    if [[ "${BASH_REMATCH[4]}" =~ $gist_id ]]; then
+      path="${BASH_REMATCH[2]}.git"
+    fi
+  fi
+  GAS_CURRENT_HINT="run 'git remote set-url origin git@$ACCT_SSH_ALIAS:$path'"
+  if [[ "${GAS_CURRENT_KIND[0]}" == email ]]; then
+    GAS_CURRENT_HINT+=", then '$2',"
+  fi
+  GAS_CURRENT_HINT+=" to fix these issues"
 }
 
 # _current_add_issue <kind> <expected> <actual>

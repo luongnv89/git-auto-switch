@@ -274,8 +274,124 @@ workspace	$HOME/workspace/personal" ]
     run_gas current
     [ "$status" -eq 0 ]
     [[ "$output" == *"issue	remote	gh-personal	$url" ]]
-    [[ "$stderr" == *"hint: run 'gas audit --fix'"* ]]
   done
+
+  # audit --fix rewrites these, so the hint names it (issue #238).
+  for url in "git@gh-work:o/r.git" "git@gh-old:o/r.git" \
+    "git@github.com:o/r.git" "https://github.com/o/r.git" \
+    "ssh://git@github.com/o/r.git"; do
+    git remote set-url origin "$url"
+    run_gas current
+    [[ "$stderr" == *"hint: run 'gas audit --fix' to fix these issues"* ]]
+    [[ "$stderr" != *"set-url"* ]]
+  done
+}
+
+@test "current hints at a repair for a remote audit --fix leaves unchanged (issue #238)" {
+  create_test_state
+  save_state
+  make_repo "john@personal.com" "git@github.com:o/r.git"
+
+  local url fix="git remote set-url origin git@gh-personal:o/r.git"
+  for url in "https://me@github.com/o/r.git" \
+    "https://user:t@ken@github.com/o/r.git" \
+    "git@github.com-work:o/r.git" \
+    "ssh://git@ssh.github.com:443/o/r.git" \
+    "https://www.github.com/o/r.git/" \
+    "github.com:/o/r.git"; do
+    git remote set-url origin "$url"
+    run_gas audit --fix
+    [ "$(git remote get-url origin)" = "$url" ]
+
+    run_gas current
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"issue	remote	gh-personal	$url" ]]
+    # The whole line: nothing of the user part, which can hold a token.
+    [ "$stderr" = "hint: run '$fix' to fix these issues" ]
+
+    # What the hint says repairs the remote.
+    $fix
+    run_gas current
+    [[ "$output" == *"status	ok"* ]]
+    [ -z "$stderr" ]
+  done
+}
+
+@test "current hints with a placeholder when the URL names no plain owner/repo (issue #238)" {
+  create_test_state
+  save_state
+  make_repo "john@personal.com" "git@github.com:o/r.git"
+
+  # These cannot be copied into a command as they are.
+  local url
+  for url in "https://me@github.com/t0ken/o/r.git" \
+    "https://me@github.com/o/r.git?t0ken" \
+    "git@github.com-work:o/r';t0ken;'.git"; do
+    git remote set-url origin "$url"
+    run_gas current
+    [ "$status" -eq 0 ]
+    [ "$stderr" = "hint: run 'git remote set-url origin git@gh-personal:<owner>/<repo>.git' to fix these issues" ]
+  done
+}
+
+@test "current hints at the gist path for a gist remote (issue #238)" {
+  create_test_state
+  save_state
+  make_repo "john@personal.com" "git@github.com:o/r.git"
+
+  # Over SSH GitHub serves a gist as <id>.git, without its owner.
+  local url id="0123456789abcdef0123456789abcdef"
+  local fix="git remote set-url origin git@gh-personal:$id.git"
+  for url in "https://gist.github.com/o/$id.git" \
+    "https://gist.github.com/$id.git" \
+    "https://user:t0ken@gist.github.com/o/$id" \
+    "git@gist.github.com:$id.git" \
+    "ssh://git@gist.github.com/$id.git"; do
+    git remote set-url origin "$url"
+    run_gas audit --fix
+    [ "$(git remote get-url origin)" = "$url" ]
+
+    run_gas current
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"issue	remote	gh-personal	$url" ]]
+    [ "$stderr" = "hint: run '$fix' to fix these issues" ]
+
+    $fix
+    run_gas current
+    [[ "$output" == *"status	ok"* ]]
+    [ -z "$stderr" ]
+  done
+
+  # Anything but a plain id is not copied.
+  for url in "https://gist.github.com/o/$id.git?t0ken" \
+    "https://gist.github.com/t0ken/o/$id.git" \
+    "git@gist.github.com:$id';t0ken;'.git"; do
+    git remote set-url origin "$url"
+    run_gas current
+    [ "$status" -eq 0 ]
+    [ "$stderr" = "hint: run 'git remote set-url origin git@gh-personal:<gist-id>.git' to fix these issues" ]
+  done
+}
+
+@test "current hints at both repairs when the email needs another one (issue #238)" {
+  create_test_state
+  save_state
+  local fix="run 'git remote set-url origin git@gh-personal:o/r.git'"
+
+  # A local email, which audit --fix removes.
+  make_repo "wrong@example.com" "git@github.com-work:o/r.git"
+  run_gas current
+  [ "$stderr" = "hint: $fix, then 'gas audit --fix', to fix these issues" ]
+
+  # No local email: only apply writes the account's identity.
+  git config --unset user.email
+  run_gas current
+  [ "$stderr" = "hint: $fix, then 'gas apply', to fix these issues" ]
+
+  touch .gas-exclude
+  run_gas current
+  [[ "$stderr" == *"hint: this repository has a .gas-exclude file"* ]]
+  [[ "$stderr" != *"set-url"* ]]
 }
 
 @test "current --json reports the account and its issues (issue #217)" {
