@@ -104,6 +104,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rewrite a remote that uses another account's alias, because the account has no
   access or the repository has a `.gas-exclude`: the URL stays as it was
   (issue #227)
+- Bash completion for `gas update` offers the account ids again after an unquoted
+  value with an `@`, such as `--git-email john@x.com` (issue #268)
 - `gas init` and `gas add` no longer repeat a question forever when their input
   ends, for example with piped answers or `</dev/null`: they stop with an error
   and exit 1, and do not save the unfinished account. Accounts that `gas init`
