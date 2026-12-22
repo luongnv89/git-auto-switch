@@ -671,3 +671,17 @@ audit_override() {
     [ -z "$(git -C "$REPO" config --local --get-regexp 'sshcommand')" ]
   done
 }
+
+@test "audit --fix gives the workspace key back when only the email is wrong (issue #258)" {
+  audit_override "john@work.com"
+  git -C "$REPO" remote set-url origin "git@gitlab.com:o/r.git"
+  cd "$REPO"
+  run_gas apply work
+  [ "$status" -eq 0 ]
+
+  run_gas audit --fix
+  [[ "$stderr" == *"Fixed 1 issue"* ]]
+  [[ "$stderr" == *"Removed local core.sshCommand in $REPO: "* ]]
+  [ "$(git -C "$REPO" config core.sshCommand)" = "ssh -i \"$HOME/.ssh/id_personal\"" ]
+  [ -z "$(git -C "$REPO" config --local --get-regexp 'sshcommand')" ]
+}

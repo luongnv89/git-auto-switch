@@ -1769,3 +1769,16 @@ first_offered_key() {
   [ "$(git -C "$REPO" remote get-url origin)" = "git@gh-work:user/repo.git" ]
   [ "$(git -C "$REPO" config --local core.sshCommand)" = "ssh -v" ]
 }
+
+@test "a system-wide gas apply --dry-run keeps the SSH command of an override (issue #258)" {
+  setup_override_fixture
+  run_gas apply personal
+  [ "$status" -eq 0 ]
+  # Only a github.com remote counts as rewritten in a dry run.
+  git -C "$REPO" remote set-url origin "git@github.com:user/repo.git"
+
+  run_gas apply --dry-run --yes --no-passphrase
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$REPO" config --local core.sshCommand)" = "ssh -i \"$HOME/.ssh/id_personal\"" ]
+  [ "$(git -C "$REPO" config --local gas.sshCommand)" = "ssh -i \"$HOME/.ssh/id_personal\"" ]
+}
