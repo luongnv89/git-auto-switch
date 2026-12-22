@@ -48,7 +48,7 @@ _render_env() {
   fi
   tier="$(style_color_tier 1)"
   if [[ "$tier" != "$GAS_R_TIER" ]]; then
-    for role in text title dim border low mid high; do
+    for role in text title accent dim border low mid high; do
       params="$(style_sgr_params "$role" "$tier")"
       [[ -n "$params" ]] && params="${GAS_ESC}[${params}m"
       printf -v "GAS_R_SGR_$role" '%s' "$params"

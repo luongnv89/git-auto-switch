@@ -42,6 +42,7 @@ render_table_row $(printf '%q ' "${OLD[@]}")
 render_table \${1:-}
 render_box_divider "notes"
 render_box_line "A sentence that is too long for one line of any of the tested widths, so it wraps." mid
+render_box_line "gas list" accent
 render_box_bottom "3 accounts" "4 workspaces"
 EOF
 }
@@ -87,7 +88,7 @@ assert_every_field() {
   accounts_box
   local width loc
   for loc in C.UTF-8 C; do
-    for width in 80 60 40 24; do
+    for width in 80 60 40 24 20; do
       run env LC_ALL="$loc" FORCE_COLOR=1 COLUMNS="$width" bash "$BOX"
       [ "$status" -eq 0 ]
       [[ "$output" == *"$ESC["* ]]
@@ -117,6 +118,15 @@ assert_every_field() {
   run env LC_ALL=C.UTF-8 COLUMNS=24 bash "$BOX"
   [ "$status" -eq 0 ]
   [[ "$output" != *[╭│├╰]* ]]
+  assert_every_field
+}
+
+@test "headers wider than half the line go above their values" {
+  accounts_box
+  run env LC_ALL=C.UTF-8 COLUMNS=20 bash "$BOX"
+  [ "$status" -eq 0 ]
+  [ "${lines[1]}" = "id" ]
+  [ "${lines[2]}" = "  work" ]
   assert_every_field
 }
 
@@ -245,6 +255,7 @@ EOF
   [[ "$output" == *"${ESC}[32m● ok${ESC}[0m"* ]]
   [[ "$output" == *"${ESC}[33m▲ warning${ESC}[0m"* ]]
   [[ "$output" == *"${ESC}[31m✗ error${ESC}[0m"* ]]
+  [[ "$output" == *"${ESC}[34mgas list${ESC}[0m"* ]]
 
   run env NO_COLOR=1 FORCE_COLOR=1 LC_ALL=C.UTF-8 COLUMNS=80 bash "$BOX"
   [[ "$output" == *"● ok"* ]]
@@ -284,6 +295,21 @@ EOF
     [[ "$output" != *[$'\t'"$ESC"]* ]]
     [ -z "$(lines_wider_than "$width")" ]
   done
+}
+
+@test "bidi controls and malformed UTF-8 are escaped" {
+  write_box_script <<'EOF'
+render_box_line $'a\xe2\x80\xaeb\xe2\x81\xa6c'
+render_box_line $'d\xe2\x80\xa8e\xe0\x80\xaff'
+render_box_line $'g\xed\xa0\x80h\xe2\x82'
+render_box_line $'\xe2\x82\xac'
+EOF
+  run env LC_ALL=C.UTF-8 COLUMNS=60 bash "$BOX"
+  [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == *'a\xE2\x80\xAEb\xE2\x81\xA6c '* ]]
+  [[ "${lines[1]}" == *'d\xE2\x80\xA8e\xE0\x80\xAFf '* ]]
+  [[ "${lines[2]}" == *'g\xED\xA0\x80h\xE2\x82 '* ]]
+  [[ "${lines[3]}" == *$' \xe2\x82\xac '* ]]
 }
 
 @test "plain records keep their field count and do not depend on width or locale" {
