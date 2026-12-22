@@ -104,6 +104,7 @@ the `make security-scan` secret-scan gate and state-file permissions.
 | `gas current` | Show which account is active in the current directory, and any email or remote mismatch (alias: `whoami`) |
 | `gas list --json` / `gas current --json` / `gas audit --json` | Same, as one JSON document for scripts |
 | `gas apply` | Re-sync all configs (SSH, git, hooks, remotes) system-wide |
+| `gas apply --dry-run` | Preview the SSH key, SSH-config, Git-config, hook, and remote changes without writing them |
 | `gas apply <id\|alias>` | Apply one account to the current repo only |
 | `gas apply <id\|alias> --dry-run` | Preview that repo's SSH-config, local Git identity, SSH command, and origin changes without writing them |
 | `gas apply --yes` / `--no-prompt` | Same, never pausing for confirmation (CI/scripts) |
@@ -246,9 +247,9 @@ environment, and the CLI flags set the same global for a single run.
 |---|---|---|---|
 | `GAS_NO_PROMPT` | `false` | Never pause for confirmation | `--yes`, `-y`, `--no-prompt` |
 | `GAS_NO_PASSPHRASE` | `false` | Allow generating an unencrypted SSH key | `--no-passphrase` |
-| `GAS_DRY_RUN` | `false` | Preview remote changes; per-repo apply also previews SSH-config, Git-identity, and SSH-command changes | `--dry-run` |
+| `GAS_DRY_RUN` | `false` | Preview every change without writing any, system-wide and per repo | `--dry-run` |
 
-For example, `GAS_DRY_RUN=true gas apply` previews the remote rewrite with no
+For example, `GAS_DRY_RUN=true gas apply` previews the changes with no
 flag, and `gas apply --dry-run` sets the same global for one run.
 
 ## Recipes

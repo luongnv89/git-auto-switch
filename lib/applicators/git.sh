@@ -66,6 +66,10 @@ gas_git_managed_block_precheck() {
     echo "$unknown_ws" | while IFS= read -r w; do
       if [[ -n "$w" ]]; then echo "  - $w"; fi
     done
+    if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
+      log_info "[dry-run] Would remove these workspaces from the managed block (asks first on a terminal without --yes)"
+      return 0
+    fi
     if [[ "$no_prompt" != "true" && -t 0 ]]; then
       local confirm=""
       read -rp "Remove these workspaces from the managed Git includeIf block? [y/N] " confirm
@@ -123,11 +127,38 @@ _create_git_config_file_from_fields() {
   log_info "Created Git config: $config_path"
 }
 
+# _preview_git_config — apply_git_config under GAS_DRY_RUN: the same generators
+# and precheck, no write (issue #227).
+_preview_git_config() {
+  local account_count config_path content include_block
+  account_count=$(get_account_count)
+  for ((i=0; i<account_count; i++)); do
+    read_account_fields "$i"
+    config_path="$HOME/.gitconfig-$ACCT_ID"
+    content=$(_generate_git_config_file_from_fields) || return 1
+    if file_has_content "$config_path" "$content"; then
+      log_info "[dry-run] No change to $config_path"
+    else
+      log_info "[dry-run] Would write $config_path:"
+      preview_block "$content"
+    fi
+  done
+
+  include_block=$(generate_git_include_block) || return 1
+  gas_git_managed_block_precheck
+  preview_managed_block "$GIT_CONFIG" "$include_block"
+}
+
 # Apply Git configuration for all accounts
 # Non-interactive behavior comes from GAS_NO_PROMPT (issue #110), read by the
 # precheck directly.
 apply_git_config() {
   require_jq
+
+  if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
+    _preview_git_config
+    return $?
+  fi
 
   # Backup existing configs
   backup_git_config

@@ -123,7 +123,7 @@ parse_flags() {
       #                    keys generated during this run (logged by ensure_ssh_key)
       #   --yes, -y        non-interactive: never pause for confirmation
       #   --no-prompt      never prompt (same effect as --yes for apply)
-      #   --dry-run        preview remote changes without applying them (issue #74)
+      #   --dry-run        preview every change without writing any (issue #227)
       # The first non-flag argument remains the account id/alias.
       # Issue #110 (F-CLEAN-003): the flags are the named globals declared in
       # lib/core/constants.sh — set once here, read by the applicators, never

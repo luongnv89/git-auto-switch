@@ -82,6 +82,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   #72); `--yes`/`--no-prompt` and non-interactive runs still skip it
 
 ### Fixed
+- `gas apply --dry-run` without an account no longer writes the SSH config, Git
+  config, hooks, SSH keys, `known_hosts`, backups or the repository scan cache:
+  it prints the change to each of them and writes nothing, as it already did for
+  the remotes. Its count of remotes to rewrite now includes HTTPS, `ssh://` and
+  stale-alias remotes, and `gas apply <id> --dry-run` no longer deletes the
+  legacy `.bak` copies (issue #227)
+- `gas apply` now also rewrites a remote whose SSH alias was renamed or removed
+  in `config.json`. It removed the alias from `~/.ssh/config` first and then left
+  the remote on it, so Git could no longer reach the repository. An alias that
+  the managed block or a `Host` entry of your own maps to another host than
+  github.com is left alone (issue #227)
+- `gas apply <id>` no longer leaves `origin` on `git@github.com:` when it does not
+  rewrite a remote that uses another account's alias, because the account has no
+  access or the repository has a `.gas-exclude`: the URL stays as it was
+  (issue #227)
 - `gas apply <id>` in a repository inside another account's workspace now also
   sets the local `core.sshCommand`, so SSH offers the key of that account and
   not the key of the workspace. `gas audit --fix`, and a system-wide `gas apply`

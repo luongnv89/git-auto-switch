@@ -55,6 +55,15 @@ ensure_ssh_key() {
   local no_passphrase="${GAS_NO_PASSPHRASE:-false}"
   local no_prompt="${GAS_NO_PROMPT:-false}"
 
+  if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
+    log_info "[dry-run] Would generate an SSH key for account '$acct_id': $expanded_path"
+    if [[ "$no_passphrase" != "true" && -z "${GAS_SSH_PASSPHRASE:-}" ]] &&
+      [[ "$no_prompt" == "true" || ! -t 0 ]]; then
+      log_warn "Without a prompt for the passphrase, 'gas apply' stops here: set GAS_SSH_PASSPHRASE or use --no-passphrase"
+    fi
+    return 0
+  fi
+
   local passphrase=""
   # Set only once the user has confirmed this exact key path interactively,
   # so the issue #72 generate confirm below is not asked twice.

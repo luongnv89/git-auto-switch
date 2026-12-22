@@ -212,11 +212,50 @@ cleanup_legacy_config_backups() {
   local legacy
   for legacy in "$GIT_CONFIG.bak" "$SSH_CONFIG.bak"; do
     [[ -f "$legacy" ]] || continue
+    if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
+      log_info "[dry-run] Would remove legacy world-readable backup copy: $legacy"
+      continue
+    fi
     if rm -f "$legacy" 2>/dev/null; then
       log_info "Removed legacy world-readable backup copy: $legacy"
     fi
   done
   return 0
+}
+
+# file_has_content <file> <content> — is <content> what the file holds already?
+# Trailing newlines do not count: the content comes from a $(...) capture.
+file_has_content() {
+  [[ -f "$1" && "$(cat "$1")" == "$2" ]]
+}
+
+# preview_block <text> — the lines a dry run would write, indented under the
+# "[dry-run] Would ..." line that names the file (issue #227).
+preview_block() {
+  local line
+  while IFS= read -r line; do
+    printf '    %s\n' "$(style_escape "$line")"
+  done <<< "$1"
+}
+
+# preview_managed_block <file> <new_block> — the dry-run side of
+# atomic_write_managed_block. Only the block is compared: git writes its own
+# settings after it, so its position in the file changes without a gas change.
+preview_managed_block() {
+  local file="$1" new_block="$2" old_block=""
+  if [[ -f "$file" ]]; then
+    old_block=$(sed -n "/$MARKER_START/,/$MARKER_END/p" "$file")
+  fi
+  if [[ "$old_block" == "$new_block" ]]; then
+    log_info "[dry-run] No change to the managed block in $file"
+    return 0
+  fi
+  if [[ -n "$old_block" ]]; then
+    log_info "[dry-run] Would replace the managed block in $file with:"
+  else
+    log_info "[dry-run] Would add this managed block to $file:"
+  fi
+  preview_block "$new_block"
 }
 
 # Resolve a file path through its symlink chain to the final target, so a
