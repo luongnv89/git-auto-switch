@@ -261,44 +261,26 @@ _apply_repo_git_identity() {
 }
 
 # _apply_repo_origin_remote <repo_root> <ssh_alias> — apply_to_current_repo's
-# Step 3/3 origin-remote normalization plus rewrite (issue #183), moved
-# verbatim.
+# Step 3/3 origin-remote rewrite (issue #183).
 _apply_repo_origin_remote() {
   local repo_root="$1" ssh_alias="$2"
-  local dry_run="${GAS_DRY_RUN:-false}"
 
-  # Rewrite the origin remote to use the SSH host alias. If the remote
-  # currently points at a different GitHub alias (e.g. user is switching from
-  # 'personal' to 'work'), normalize it back to github.com first so the
-  # shared rewriter can process it. The character class excludes '.', so
-  # genuine github.com URLs never match this branch — they are passed
-  # through to rewrite_repo_remotes which handles them directly. A dotless
-  # host that is neither a configured gas alias nor mapped to github.com in
-  # ~/.ssh/config may be a non-GitHub host and is left alone (issue #71
-  # criterion 4).
+  # The shared rewriter also handles a remote on a different GitHub alias (e.g.
+  # user is switching from 'personal' to 'work'). It probes the access before
+  # its only write, so nothing here may touch origin: a refused rewrite has to
+  # leave the URL as it was (issue #227). A dotless host that is neither a
+  # configured gas alias nor mapped to github.com in ~/.ssh/config may be a
+  # non-GitHub host and is left alone (issue #71 criterion 4).
   log_info "Step 3/3: Rewriting origin remote..."
-  local origin_url
-  origin_url=$(git -C "$repo_root" remote get-url origin 2>/dev/null || echo "")
-  if [[ -n "$origin_url" && "$origin_url" =~ ^git@([a-zA-Z0-9_-]+):(.*)$ ]]; then
-    local current_host="${BASH_REMATCH[1]}"
-    if [[ "$current_host" != "$ssh_alias" ]] && host_is_github_alias "$current_host"; then
-      if [[ "$dry_run" == "true" ]]; then
+  if [[ "${GAS_DRY_RUN:-false}" == "true" ]] && ! repo_is_excluded "$repo_root"; then
+    # The preview also names the github.com form of an aliased URL, which is the
+    # one that a real run probes. The host class excludes '.', so a genuine
+    # github.com URL never matches.
+    local origin_url
+    origin_url=$(git -C "$repo_root" remote get-url origin 2>/dev/null || echo "")
+    if [[ "$origin_url" =~ ^git@([a-zA-Z0-9_-]+):(.*)$ || "$origin_url" =~ ^ssh://git@([a-zA-Z0-9_-]+)/(.*)$ ]]; then
+      if [[ "${BASH_REMATCH[1]}" != "$ssh_alias" ]] && host_is_github_alias "${BASH_REMATCH[1]}"; then
         log_info "[dry-run] Would normalize origin remote to git@github.com:${BASH_REMATCH[2]}"
-      else
-        git -C "$repo_root" remote set-url origin "git@github.com:${BASH_REMATCH[2]}"
-      fi
-    fi
-  elif [[ -n "$origin_url" && "$origin_url" =~ ^ssh://git@([a-zA-Z0-9_-]+)/(.*)$ ]]; then
-    # Same normalization for ssh:// remotes already pointing at some GitHub
-    # alias: ssh://git@<alias>/path -> git@github.com:path so the shared
-    # rewriter emits the canonical scp-style form. The host class excludes
-    # '.', so ssh://git@github.com/... never matches and is handled by the
-    # rewriter. Non-GitHub dotless hosts are left alone (issue #71).
-    if [[ "${BASH_REMATCH[1]}" != "$ssh_alias" ]] && host_is_github_alias "${BASH_REMATCH[1]}"; then
-      if [[ "$dry_run" == "true" ]]; then
-        log_info "[dry-run] Would normalize origin remote to git@github.com:${BASH_REMATCH[2]}"
-      else
-        git -C "$repo_root" remote set-url origin "git@github.com:${BASH_REMATCH[2]}"
       fi
     fi
   fi

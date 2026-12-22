@@ -2049,3 +2049,47 @@ setup_removed_aliases_fixture() {
     fi
   done
 }
+
+@test "gas apply <id> keeps an aliased origin when the account has no access to it (issue #227)" {
+  setup_override_fixture
+  touch "$HOME/.ssh/id_personal"
+  seed_known_hosts
+  setup_git_ls_remote_stub
+  export GAS_REMOTE_ACCESS_CHECK=true
+  local url key="ssh -i \"$HOME/.ssh/id_personal\""
+
+  for url in "git@gh-work:user/repo.git" "ssh://git@gh-work/user/repo.git"; do
+    git -C "$REPO" remote set-url origin "$url"
+    GIT_STUB_LS_REMOTE_RC=128 GIT_STUB_LS_REMOTE_ERR="ERROR: Repository not found." \
+      PATH="$GIT_STUB_BIN:$PATH" run_gas apply personal
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"has no access to git@gh-personal:user/repo.git"*"left unchanged"* ]]
+    [ "$(git -C "$REPO" remote get-url origin)" = "$url" ] || { echo "$url became $(git -C "$REPO" remote get-url origin)"; return 1; }
+    [ "$(git -C "$REPO" config --local core.sshCommand)" = "$key" ]
+
+    # With access, the same URL is rewritten. The denial is cached per account.
+    rm -rf "$CONFIG_DIR/cache"
+    PATH="$GIT_STUB_BIN:$PATH" run_gas apply personal
+    [ "$status" -eq 0 ]
+    [ "$(git -C "$REPO" remote get-url origin)" = "git@gh-personal:user/repo.git" ]
+    rm -rf "$CONFIG_DIR/cache"
+  done
+  [ "$(ls_remote_call_count)" -eq 4 ]
+}
+
+@test "gas apply <id> keeps an aliased origin in an excluded repository (issue #227)" {
+  setup_override_fixture
+  touch "$REPO/.gas-exclude"
+  local url mode
+
+  for url in "git@gh-work:user/repo.git" "ssh://git@gh-work/user/repo.git"; do
+    git -C "$REPO" remote set-url origin "$url"
+    for mode in --dry-run --yes; do
+      run_gas apply personal "$mode"
+      [ "$status" -eq 0 ]
+      [[ "$output" == *"Skipped excluded repository: $REPO"* ]]
+      [[ "$output" != *"normalize origin"* ]]
+      [ "$(git -C "$REPO" remote get-url origin)" = "$url" ]
+    done
+  done
+}
