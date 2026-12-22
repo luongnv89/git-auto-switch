@@ -111,6 +111,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it, but a default key file of `ssh` can still belong to another account. The
   SSH connection test through the host alias now shows the GitHub login
   (issue #245)
+- `make test-docker` passes again: the container now also gets `curl`, `python3`
+  and GNU `tar`, so the installer and coverage tests no longer fail there and the
+  tests that need a terminal are no longer skipped (issue #235)
 
 ## [0.4.0] - 2026-12-20
 
