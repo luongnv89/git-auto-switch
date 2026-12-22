@@ -96,16 +96,7 @@ _update_workspaces() {
 
   for ((i=0; i<${#GAS_UPDATE_ADD_WORKSPACES[@]}; i++)); do
     workspace="${GAS_UPDATE_ADD_WORKSPACES[i]}"
-    # Git compares includeIf "gitdir:" as text with the absolute path of the
-    # repository, so a path in another spelling is saved but never matches.
-    # shellcheck disable=SC2088  # ~ is stored as typed; expand_path expands it
-    case "$workspace" in
-      *//*|*/./*|*/.|*/../*|*/..)
-        die "Workspace '$workspace' contains '//', '/.' or '/..'" "give the plain path of the folder"
-        ;;
-      /*|"~"|"~/"*) ;;
-      *) die "Workspace '$workspace' is not an absolute path" "start it with / or ~/" ;;
-    esac
+    check_new_workspace_path "$workspace" || die "$WORKSPACE_PROBLEM" "$WORKSPACE_HINT"
     if [[ ! -d "$(expand_path "$workspace")" ]]; then
       log_warn "Workspace does not exist yet: $workspace"
     fi

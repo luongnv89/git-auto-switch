@@ -196,3 +196,10 @@ setup_init_command() {
     cmp "$CONFIG_FILE" "$TEST_TEMP_DIR/before.json"
   done
 }
+
+@test "init asks again for a relative workspace (issue #267)" {
+  run_gas_input "first\nclients\n~/clients\n\n\n\nJane\njane@example.com\nn\nn\n" init
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"Workspace 'clients' is not an absolute path"* ]]
+  [ "$(jq -c '.accounts[0].workspaces' "$CONFIG_FILE")" = '["~/clients"]' ]
+}

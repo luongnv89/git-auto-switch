@@ -34,13 +34,9 @@ fix_menu_edit_field() {
 fix_menu_workspace_add() {
   local new_ws
   prompt_line new_ws "New workspace folder: " || return
-  if [[ -n "$new_ws" ]]; then
-    if validate_workspace_path "$new_ws"; then
-      PROMPT_WORKSPACES+=("$new_ws")
-      log_success "Added workspace: $new_ws"
-    else
-      log_warn "Invalid workspace path (no quotes, backslashes or control characters)."
-    fi
+  if [[ -n "$new_ws" ]] && prompt_workspace_ok "$new_ws"; then
+    PROMPT_WORKSPACES+=("$new_ws")
+    log_success "Added workspace: $new_ws"
   fi
 }
 

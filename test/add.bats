@@ -174,3 +174,16 @@ assert_add_help_exits() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"Cannot add account 'x': The SSH alias 'personal' is already the id of another account"* ]]
 }
+
+@test "add asks again for a relative workspace and applies the corrected one (issue #267)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal" "$HOME/.ssh/id_second"
+
+  run_gas_input "second\nclients\n~/clients\n\n\n$HOME/.ssh/id_second\nJane\njane@example.com\nn\n" add
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"Workspace 'clients' is not an absolute path"* ]]
+  [ "$(jq -c '.accounts[1].workspaces' "$CONFIG_FILE")" = '["~/clients"]' ]
+  git init -q "$HOME/clients/repo"
+  [ "$(git -C "$HOME/clients/repo" config user.email)" = "jane@example.com" ]
+}
