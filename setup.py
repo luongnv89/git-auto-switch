@@ -25,12 +25,12 @@ class BuildPyCommand(build_py):
         # Copy main script
         shutil.copy2(src_dir / "git-auto-switch", dest_dir / "git-auto-switch")
 
-        # Copy lib directory
-        src_lib = src_dir / "lib"
-        dest_lib = dest_dir / "lib"
-        if dest_lib.exists():
-            shutil.rmtree(dest_lib)
-        shutil.copytree(src_lib, dest_lib)
+        # Copy the directories the main script reads
+        for name in ("lib", "completions"):
+            dest = dest_dir / name
+            if dest.exists():
+                shutil.rmtree(dest)
+            shutil.copytree(src_dir / name, dest)
 
         # Make scripts executable
         for script in dest_dir.rglob("*.sh"):

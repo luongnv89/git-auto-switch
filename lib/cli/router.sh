@@ -30,6 +30,9 @@ route_command() {
     current)
       cmd_current "$@"
       ;;
+    completion)
+      cmd_completion "$@"
+      ;;
     version)
       parse_flags version "$@"
       if [[ "$GAS_HELP_SHOWN" != true ]]; then
@@ -72,7 +75,7 @@ _route_help() {
     "")
       show_help
       ;;
-    init|add|remove|list|apply|validate|audit|current|version|help)
+    init|add|remove|list|apply|validate|audit|current|completion|version|help)
       show_command_help "$GAS_COMMAND"
       ;;
     *)

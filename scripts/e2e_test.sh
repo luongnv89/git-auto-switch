@@ -73,7 +73,7 @@ check "pip launcher"                 0 "version $version" \
 
 echo "== Before init"
 check "list is refused"              1 "Not initialized"  gas list < /dev/null
-for cmd in init add remove list apply validate audit current version help; do
+for cmd in init add remove list apply validate audit current completion version help; do
   check "$cmd --help"                0 "^  gas $cmd"      gas "$cmd" --help < /dev/null
 done
 check "audit rejects an unknown flag" 2 "Unknown option"  gas audit --bogus < /dev/null
@@ -190,6 +190,22 @@ check "apply rejects unknown id"     1 "not found"             in_dir "$repo" ga
 check "remove <id>"                  0 "removed successfully"  gas remove work <<< $'y\ny'
 check "remove prompts without an id" 0 "removed successfully"  gas remove <<< $'1\ny\nn'
 check "removed account is gone"      1 "No accounts configured" gas remove work < /dev/null
+
+echo "== Shell completion"
+# complete_line <word...>: what bash offers for the last word once it has
+# evaluated the output of `gas completion bash`.
+complete_line() {
+  eval "$(gas completion bash)"
+  # Read by the completion function.
+  # shellcheck disable=SC2034
+  local COMP_WORDS=("$@") COMP_CWORD=$(($# - 1))
+  _gas
+  printf '%s\n' "${COMPREPLY[@]:-}"
+}
+check "completion bash completes a command" 0 "^apply$"        complete_line gas ap < /dev/null
+check "completion zsh"               0 "^#compdef gas git-auto-switch$" gas completion zsh < /dev/null
+check "completion fish"              0 "^complete -c gas "     gas completion fish < /dev/null
+check "completion rejects an unknown shell" 2 "Unknown shell"  gas completion tcsh < /dev/null
 
 echo
 echo "e2e: $passed passed, $failed failed"

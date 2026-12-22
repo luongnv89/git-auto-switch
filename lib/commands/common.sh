@@ -42,9 +42,10 @@ parse_flags() {
         shift
       done
       ;;
-    remove|help)
-      # One optional argument: the account id, or the command to explain. An
-      # empty one counts as given but selects the no-argument behavior.
+    remove|help|completion)
+      # One optional argument: the account id, the command to explain, or the
+      # shell. An empty one counts as given but selects the no-argument
+      # behavior.
       local target=""
       while [[ $# -gt 0 ]]; do
         if [[ "$1" == -* || $positionals -gt 0 ]]; then
@@ -55,11 +56,11 @@ parse_flags() {
         positionals=1
         shift
       done
-      if [[ "$cmd" == "remove" ]]; then
-        GAS_REMOVE_TARGET="$target"
-      else
-        GAS_HELP_TARGET="$target"
-      fi
+      case "$cmd" in
+        remove) GAS_REMOVE_TARGET="$target" ;;
+        help) GAS_HELP_TARGET="$target" ;;
+        completion) GAS_COMPLETION_SHELL="$target" ;;
+      esac
       ;;
     audit)
       #   --fix, -f    also fix the issues found

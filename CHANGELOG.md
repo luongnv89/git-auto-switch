@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   command, and how `NO_COLOR` and `FORCE_COLOR` affect the boxes. The end-to-end
   script and the verify feature map now cover `--json`, piped records and color
   (issue #221)
+- `gas completion <bash|zsh|fish>` prints a script that completes commands,
+  options and account ids. The scripts are in `completions/`, and the npm and
+  Python packages include them (issue #222)
 
 ### Changed
 - `gas validate` draws one box with a section for the state, each account and

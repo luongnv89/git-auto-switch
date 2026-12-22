@@ -7,7 +7,7 @@ setup_router() {
   source "$PROJECT_ROOT/lib/cli/help.sh"
   source "$PROJECT_ROOT/lib/cli/router.sh"
   local cmd
-  for cmd in init add remove list apply validate audit current; do
+  for cmd in init add remove list apply validate audit current completion; do
     source "$PROJECT_ROOT/lib/commands/$cmd.sh"
   done
 }
@@ -79,7 +79,7 @@ setup_router() {
 
 @test "gas help <cmd> prints the same text as gas <cmd> --help (issue #214)" {
   local cmd from_help
-  for cmd in init add remove list apply validate audit current version help ls check whoami; do
+  for cmd in init add remove list apply validate audit current completion version help ls check whoami; do
     run_gas help "$cmd"
     [ "$status" -eq 0 ]
     from_help="$output"
