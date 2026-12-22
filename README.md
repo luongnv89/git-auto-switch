@@ -404,7 +404,11 @@ State lives in `~/.git-auto-switch/config.json`:
       "git_name": "John Doe",
       "git_email": "john@company.com"
     }
-  ]
+  ],
+  "metadata": {
+    "created_at": "2026-01-15T09:30:00Z",
+    "last_applied": null
+  }
 }
 ```
 
