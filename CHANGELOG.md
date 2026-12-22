@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pipes
 - `gas list --json`, `gas current --json` and `gas audit --json` print one JSON
   document for scripts (issues #216, #217, #218)
+- README documents the exit codes 0, 1 and 2, what `--json` prints when a
+  command fails, the field names of piped `gas current`, the help of one
+  command, and how `NO_COLOR` and `FORCE_COLOR` affect the boxes. The end-to-end
+  script and the verify feature map now cover `--json`, piped records and color
+  (issue #221)
 
 ### Changed
 - `gas validate` draws one box with a section for the state, each account and

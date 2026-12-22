@@ -119,6 +119,13 @@ the `make security-scan` secret-scan gate and state-file permissions.
 | `gas version` | Self-explanatory |
 | `gas --no-color <command>` | Run any command without color escape codes |
 
+### Help for one command
+
+`gas <command> --help` (or `-h`) and `gas help <command>` print the same page:
+the usage, every option and the alias (`ls` for `list`, `check` for `validate`,
+`whoami` for `current`). Help works before `gas init`, and a command that is
+asked for help does nothing else.
+
 ### Output and color
 
 `gas` writes color only to a terminal. Output that is piped or redirected,
@@ -128,11 +135,11 @@ terminal while the piped list stays plain.
 
 | Input | Effect |
 |---|---|
-| `--no-color` (before the command) or `NO_COLOR=1` | Never color; wins over `FORCE_COLOR` |
-| `FORCE_COLOR=1` | Color even when piped or under `TERM=dumb` (`2` = 256 colors, `3` = 24-bit) |
+| `--no-color` (before the command) or `NO_COLOR=1` (any non-empty value) | Never color; wins over `FORCE_COLOR`. A terminal still gets the boxes |
+| `FORCE_COLOR=1` | Color even when piped or under `TERM=dumb` (`2` = 256 colors, `3` = 24-bit, `0` or `false` = not forced). A pipe then gets the boxes too, not the records below; `--json` output stays plain |
 | `COLORTERM=truecolor` / `TERM=*-256color` | 24-bit / 256-color palette; otherwise 16 colors |
 | A non-UTF-8 locale (`LC_ALL` > `LC_CTYPE` > `LANG`) | ASCII glyphs (`+`, `x`, `!`) instead of `✓`, `✗`, `⚠` |
-| `COLUMNS` | Output width when it is all digits; else the terminal width, else 80; never below 20 |
+| `COLUMNS` | Width of the boxes and the help text when it is all digits; else the terminal width, else 80; never below 20 |
 
 Errors print as `✗ error: <message>` on stderr, followed by a `hint:` line
 when there is a next step to suggest. An unknown command, an unknown flag or
@@ -140,15 +147,25 @@ an extra argument is a usage error: `gas` exits 2 and prints nothing on stdout.
 
 ### Output for scripts
 
-On a terminal, `gas list`, `gas current` and `gas audit` draw a box that fits its width.
-Piped, they print tab-separated text, the same at every width; with `--json`,
-one JSON document.
+On a terminal, `gas list`, `gas current`, `gas audit` and `gas validate` draw a
+box that fits its width. Piped, they print tab-separated text, the same at every
+width; with `--json`, one JSON document.
 
 | Command | Piped output | `--json` |
 |---|---|---|
 | `gas list` | One record per account: id, name, git name, git email, SSH alias, comma-joined workspaces. No header | `{"accounts": [{"id", "name", "git_name", "git_email", "ssh_alias", "ssh_key_path", "workspaces": []}]}` |
 | `gas current` | One `field value` line per field, and one `issue kind expected actual` line per mismatch | `{"directory", "account", "global": {"name", "email"}, "issues": [{"kind", "expected", "actual"}]}` |
 | `gas audit` | One record per repository: account id, path, status, detail. No header; the counts are on stderr | `{"repos": [{"account", "path", "status", "issues": [{"kind", "expected", "actual", "fixed"}]}], "summary": {"total", "issues", "failed", "fixed"}}` |
+| `gas validate` | One record per check: section, status, check, detail. No header; the verdict is on stderr | `{"checks": [{"section", "status", "check", "detail"}], "errors", "warnings"}` |
+
+The fields of piped `gas current` are `id`, `name`, `status` (`ok` or
+`warning`), `git_name`, `git_email`, `ssh_alias`, `directory` and `workspace`;
+outside every workspace they are `status`, `global_name`, `global_email` and
+`directory`. In piped output, a tab, a newline or another control character
+inside a value is printed as `\x09`, `\x0A` and so on, so it never splits a record.
+
+In `gas list --json`, `git_name` and `ssh_key_path` are empty strings when
+`config.json` does not set them.
 
 In `gas current --json`, `account` has the fields of `gas list --json` plus the
 matched `workspace`. It is `null` outside every workspace, where `gas current`
@@ -172,18 +189,26 @@ gas current --json | jq -r '.issues[].kind'  # what is wrong here, if anything
 gas audit --json 2>/dev/null | jq -r '.repos[] | select(.status == "warning").path'
 ```
 
-`gas validate` works the same way. Piped, it prints one record per check:
-section, status, check, detail. With `--json`, it prints
-`{"checks": [{"section", "status", "check", "detail"}], "errors", "warnings"}`.
-The `section` is `state`, `account:<id>` or `hook`. The `status` is `ok`,
-`warning`, `error` or `skipped` (the SSH test, unless you ask for it), and
-`errors` and `warnings` count the checks with that status. It exits 1 when there
-is an error; warnings alone exit 0. A closing `Validation passed` or
-`Validation failed` line goes to stderr, except with `--json`.
+In `gas validate`, the `section` is `state`, `account:<id>` or `hook`. The
+`status` is `ok`, `warning`, `error` or `skipped` (the SSH test, unless you ask
+for it), and `errors` and `warnings` count the checks with that status. A closing
+`Validation passed` or `Validation failed` line goes to stderr, except with
+`--json`.
 
 ```bash
 gas validate --json | jq -r '.checks[] | select(.status == "error").detail'
 ```
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success. Also `gas current` in a workspace whose repository has a mismatch, and `gas validate` with warnings but no error |
+| `1` | The command failed: for example there is no configuration yet, `config.json` is invalid, or the account does not exist. Also a completed check that found a problem: `gas audit` found an issue (even if `--fix` repaired it) or could not audit a repository, `gas validate` found an error, or `gas current` ran outside every workspace |
+| `2` | Usage error: an unknown command or flag, an extra argument, or an empty account for `gas apply`. The error and a `hint:` are on stderr |
+
+With exit 1, `--json` still prints its document when the check completed. When the
+command could not run, stdout is empty, so test for that before you parse it.
 
 ### Environment hooks
 
