@@ -15,7 +15,7 @@ set -euo pipefail
 # below act on the temporary repositories, never on this one.
 # shellcheck disable=SC2046  # one variable name per line, split on purpose
 unset $(git rev-parse --local-env-vars)
-unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM XDG_CONFIG_HOME GAS_SSH_KNOWN_HOSTS
+unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM XDG_CONFIG_HOME GAS_SSH_KNOWN_HOSTS NO_COLOR FORCE_COLOR
 unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -101,6 +101,81 @@ check "audit reports the mismatch"   1 "1 repo, 2 issues, 0 failed" gas audit < 
 check "audit --fix repairs it"       1 "Fixed 2 issues"        gas audit --fix < /dev/null
 check "audit is clean afterwards"    0 "1 repo, 0 issues, 0 failed" gas audit < /dev/null
 check "hook allows the right email"  0 "right"                 git -C "$repo" commit --allow-empty -m right
+
+echo "== Output for scripts"
+# json <jq filter> <command...>: prints "json ok" when stdout is exactly one
+# JSON document for which the filter holds, else that stdout. Keeps the exit
+# code of the command.
+json() {
+  local filter="$1" out rc=0
+  shift
+  out="$("$@" 2>/dev/null)" || rc=$?
+  if jq -es "length == 1 and (.[0] | $filter)" <<< "$out" > /dev/null 2>&1; then
+    echo "json ok"
+  else
+    printf '%s\n' "$out"
+  fi
+  return "$rc"
+}
+# color_of <command...>: prints "colored" when the output has an escape code,
+# else "plain".
+color_of() {
+  local out rc=0
+  out="$("$@" 2>&1)" || rc=$?
+  if [[ "$out" == *$'\033['* ]]; then echo "colored"; else echo "plain"; fi
+  return "$rc"
+}
+stdout_of() { "$@" 2>/dev/null; }
+exe="$ROOT/git-auto-switch"
+tab=$'\t'
+# The wrong email again; the remote already uses the alias.
+git -C "$repo" config user.email wrong@example.com
+account_keys='["git_email", "git_name", "id", "name", "ssh_alias", "ssh_key_path", "workspaces"]'
+check "list --json"                  0 "^json ok$"             json \
+  "keys == [\"accounts\"] and (.accounts | length) == 1 and (.accounts[0] | keys == $account_keys
+    and .id == \"personal\" and .git_email == \"pat@personal.example\")" \
+  gas list --json < /dev/null
+check "current --json names the mismatch" 0 "^json ok$"        json \
+  'keys == ["account", "directory", "global", "issues"] and .account.id == "personal"
+    and (.account.workspace | endswith("/workspace/personal")) and (.global | keys == ["email", "name"])
+    and .issues == [{kind: "email", expected: "pat@personal.example", actual: "wrong@example.com"}]' \
+  in_dir "$repo" gas current --json < /dev/null
+check "current --json outside a workspace" 1 "^json ok$"       json \
+  '.account == null and .issues == []' in_dir "$TMP" gas current --json < /dev/null
+check "validate --json"              0 "^json ok$"             json \
+  'keys == ["checks", "errors", "warnings"] and .errors == 0 and .warnings == 0
+    and (.checks | all(keys == ["check", "detail", "section", "status"]))
+    and (.checks | map(.section) | unique) == ["account:personal", "hook", "state"]' \
+  gas validate --json < /dev/null
+check "list prints a record in a pipe" 0 \
+  "^personal${tab}personal${tab}Pat Doe${tab}pat@personal.example${tab}gh-personal${tab}[^${tab}]*/workspace/personal$" \
+  stdout_of gas list < /dev/null
+check "current prints field lines in a pipe" 0 \
+  "^issue${tab}email${tab}pat@personal.example${tab}wrong@example.com$" \
+  stdout_of in_dir "$repo" gas current < /dev/null
+check "validate prints records in a pipe" 0 "^account:personal${tab}ok${tab}ssh config${tab}Host gh-personal$" \
+  stdout_of gas validate < /dev/null
+check "audit prints a record in a pipe" 1 \
+  "^personal${tab}[^${tab}]*/workspace/personal/demo${tab}warning${tab}email: expected pat@personal.example, actual wrong@example.com$" \
+  stdout_of gas audit < /dev/null
+check "audit --json reports the mismatch" 1 "^json ok$"        json \
+  'keys == ["repos", "summary"] and .summary == {total: 1, issues: 1, failed: 0, fixed: 0}
+    and (.repos[0] | keys == ["account", "issues", "path", "status"] and .status == "warning")
+    and .repos[0].issues == [{kind: "email", expected: "pat@personal.example",
+      actual: "wrong@example.com", fixed: false}]' \
+  gas audit --json < /dev/null
+check "audit --fix --json repairs it" 1 "^json ok$"            json \
+  '.summary.fixed == 1 and .repos[0].status == "fixed" and .repos[0].issues[0].fixed' \
+  gas audit --fix --json < /dev/null
+check "audit --json is clean afterwards" 0 "^json ok$"         json \
+  '.summary.issues == 0 and .repos[0].status == "ok"' gas audit --json < /dev/null
+check "a pipe gets no color"         0 "^plain$"               color_of gas list < /dev/null
+check "FORCE_COLOR colors a pipe"    0 "^colored$"             color_of env FORCE_COLOR=1 "$exe" list < /dev/null
+check "--no-color wins over FORCE_COLOR" 0 "^plain$"           color_of env FORCE_COLOR=1 "$exe" --no-color list < /dev/null
+check "NO_COLOR wins over FORCE_COLOR" 0 "^plain$"             color_of env FORCE_COLOR=1 NO_COLOR=1 "$exe" list < /dev/null
+check "--json ignores FORCE_COLOR"   0 "^json ok$"             json '.accounts | length == 1' \
+  env FORCE_COLOR=1 "$exe" list --json < /dev/null
+check "help <command>"               0 "^  gas list \\[--json\\]" gas help list < /dev/null
 
 echo "== add, apply, remove"
 mkdir -p "$HOME/workspace/work"
