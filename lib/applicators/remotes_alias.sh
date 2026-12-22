@@ -27,9 +27,17 @@ ssh_config_hostname_for_set() {
     fi
   done <<< "$GAS_SSH_HOSTNAME_MEMO"
   local config_file="${SSH_CONFIG:-$HOME/.ssh/config}"
-  local mapped=""
+  local mapped="" skip_managed=0
+  # A dry run leaves the managed block in the file, so skip the entry that a
+  # real run has removed by now: only the user's own one counts (issue #227).
+  if gas_alias_list_contains "${GAS_REMOVED_SSH_ALIASES:-}" "$host"; then
+    skip_managed=1
+  fi
   if [[ -f "$config_file" ]]; then
-    mapped=$(awk -v host="$host" '
+    mapped=$(awk -v host="$host" -v skip="$skip_managed" \
+      -v start="$MARKER_START" -v end="$MARKER_END" '
+      skip && index($0, start) { managed = 1 }
+      managed { if (index($0, end)) managed = 0; next }
       tolower($1) == "host" {
         inblock = 0
         for (i = 2; i <= NF; i++) {
@@ -119,22 +127,17 @@ host_is_github_alias() {
   if gas_alias_is_known "$host"; then
     return 0
   fi
-  # An alias that this run took out of the managed SSH block was one of gas's
-  # own, so a remote that uses it is stale, not on an internal host. Without
-  # this, a dry run, which leaves the block in place, would list a rewrite that
-  # the real run skips (issue #227).
-  if gas_alias_list_contains "${GAS_REMOVED_SSH_ALIASES:-}" "$host"; then
-    return 0
-  fi
   ssh_config_hostname_for_set "$host"
   local mapped="$SSH_CONFIG_HOSTNAME_RESULT"
   if [[ -n "$mapped" ]]; then
     [[ "$mapped" == "github.com" ]]
     return
   fi
-  # No ssh-config entry and dotless: not known from state or mapped to
-  # github.com — may be an internal host, never rewrite (issue #107)
-  return 1
+  # An alias that this run removes from the managed SSH block was one of gas's
+  # own, so a remote that uses it is stale (issue #227).
+  # Any other dotless host without an ssh-config entry is not known from state
+  # or mapped to github.com — may be an internal host, never rewrite (issue #107)
+  gas_alias_list_contains "${GAS_REMOVED_SSH_ALIASES:-}" "$host"
 }
 
 # SSH key path configured for an alias in config.json; assigns

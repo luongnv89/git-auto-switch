@@ -1948,3 +1948,29 @@ setup_dry_run_fixture() {
   [[ "$output" == *"in $HOME/workspace/work (rewritten: 1, skipped: 0, broken: 0)"* ]]
   [ "$(git -C "$HOME/workspace/work/https" remote get-url origin)" = "git@gh-new:user/https.git" ]
 }
+
+@test "gas apply leaves a remote whose removed alias the user maps to another host (issue #227)" {
+  setup_dry_run_fixture
+  touch "$HOME/.ssh/id_work"
+  export GAS_SCAN_CACHE_TTL=0
+  run_gas apply --yes
+  [ "$status" -eq 0 ]
+  STATE_JSON=$(jq '.accounts[1].ssh_alias = "gh-new"' <<< "$STATE_JSON")
+  save_state
+  local own=$'Host gh-work\n  HostName gitlab.internal' block place mode
+  block=$(cat "$SSH_CONFIG")
+
+  for place in above below; do
+    for mode in --dry-run --yes; do
+      if [[ "$place" == above ]]; then
+        printf '%s\n\n%s\n' "$own" "$block" > "$SSH_CONFIG"
+      else
+        printf '%s\n\n%s\n' "$block" "$own" > "$SSH_CONFIG"
+      fi
+      run_gas apply "$mode"
+      [ "$status" -eq 0 ]
+      [[ "$output" == *"Leaving non-GitHub host 'gh-work' unchanged"* ]] || { echo "$place $mode: $output"; return 1; }
+      [ "$(git -C "$HOME/workspace/work/https" remote get-url origin)" = "git@gh-work:user/https.git" ]
+    done
+  done
+}
