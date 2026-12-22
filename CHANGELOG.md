@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--git-email`. It saves only a valid result, then applies it. A new name also
   changes the id and moves `~/.gitconfig-<id>`; the SSH alias and the key path
   stay (issue #224)
+- `make lint` and the pre-commit ShellCheck hook also check the Bash completion
+  script (issue #257)
 
 ### Changed
 - `gas validate` draws one box with a section for the state, each account and
@@ -141,6 +143,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it, but a default key file of `ssh` can still belong to another account. The
   SSH connection test through the host alias now shows the GitHub login
   (issue #245)
+- `make test-docker` passes again: the container now also gets `curl`, `python3`
+  and GNU `tar`, so the installer and coverage tests no longer fail there and the
+  tests that need a terminal are no longer skipped (issue #235)
 
 ## [0.4.0] - 2026-12-20
 
