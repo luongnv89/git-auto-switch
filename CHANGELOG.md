@@ -146,6 +146,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `make test-docker` passes again: the container now also gets `curl`, `python3`
   and GNU `tar`, so the installer and coverage tests no longer fail there and the
   tests that need a terminal are no longer skipped (issue #235)
+- The CI job that re-runs the pre-commit hooks installs the pinned bats v1.14.0
+  from its Git tag, like the other CI jobs. It no longer fails when GitHub refuses
+  a lookup of the latest bats release (issue #261)
 
 ## [0.4.0] - 2026-12-20
 

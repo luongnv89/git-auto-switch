@@ -70,9 +70,9 @@ cd git-auto-switch
 make check-deps && bats test/
 ```
 
-Toolchain pin: **bats-core v1.14.0** everywhere — local install, CI
-(`bats-core/bats-action`), and the `bats/bats:1.14.0` image used by
-`make test-docker` below. Install the pin exactly with:
+Toolchain pin: **bats-core v1.14.0** everywhere — local install, CI, and
+the `bats/bats:1.14.0` image used by `make test-docker` below. Install the
+pin exactly with:
 
 ```bash
 git clone --branch v1.14.0 --depth 1 https://github.com/bats-core/bats-core.git /tmp/bats-core
