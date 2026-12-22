@@ -18,9 +18,10 @@ _init_cleanup() {
     log_warn "Interrupted! Saving $account_count account(s) configured so far..."
     save_state
     log_success "Progress saved to: $CONFIG_FILE"
-    echo "Run 'gas add' to add more accounts, or 'gas apply' to apply configuration."
+    log_hint "run 'gas add' to add more accounts, or 'gas apply' to apply the configuration"
   else
     log_warn "Interrupted! No accounts were configured."
+    log_hint "run 'gas init' to start again"
   fi
 
   # Remove trap and exit
@@ -41,12 +42,10 @@ cmd_init() {
     fi
   fi
 
-  print_summary banner "Git Auto Switch - Initial Setup"
-  echo "This wizard will help you configure multiple GitHub accounts"
-  echo "with automatic identity switching based on workspace folders."
-  echo
-  log_info "Tip: Press Ctrl+C anytime to save progress and quit."
-  echo
+  print_box "Git Auto Switch - Initial Setup" \
+    "This wizard will help you configure multiple GitHub accounts" \
+    "with automatic identity switching based on workspace folders." \
+    --section "" "Tip: Press Ctrl+C anytime to save progress and quit."
 
   # Initialize empty state
   init_state
@@ -68,7 +67,8 @@ cmd_init() {
       echo
       read -rp "Would you like to try again? [Y/n] " retry
       if [[ "$retry" == "n" || "$retry" == "N" ]]; then
-        log_warn "At least one account is required. Initialization cancelled."
+        log_error "At least one account is required. Initialization cancelled."
+        log_hint "run 'gas init' to start again"
         trap - INT
         return 1
       fi

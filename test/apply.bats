@@ -116,7 +116,8 @@ setup_test_repo() {
 
   run apply_to_current_repo "nonexistent"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"not found"* ]]
+  [[ "$output" == *"error: Account 'nonexistent' not found"* ]]
+  [[ "$output" == *"hint: run 'gas list' to see the available accounts"* ]]
 
   # Local config should not have been touched.
   local local_email
@@ -134,7 +135,8 @@ setup_test_repo() {
 
   run apply_to_current_repo "personal"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"Not in a git repository"* ]]
+  [[ "$output" == *"error: Not in a git repository"* ]]
+  [[ "$output" == *"hint: run this command from inside the repository"* ]]
 }
 
 @test "apply --dry-run <id> previews without changing remotes or identity (issue #179)" {
@@ -867,6 +869,58 @@ GITEOF
   [[ "$output" == *"gh-stale"* ]]
   [[ "$output" == *"Removed workspaces"* ]]
   [[ "$output" == *"$HOME/workspace/stale"* ]]
+}
+
+# apply_summary — print_summary apply for two accounts, on a terminal when
+# GAS_TTY_1=true.
+apply_summary() {
+  STATE_JSON='{"accounts": [{"ssh_alias": "gh-one"}, {"ssh_alias": "gh-two"}]}'
+  print_summary apply 2
+}
+
+@test "apply draws its summary as a box, with the commands to copy under it (issue #220)" {
+  setup_apply_command
+  GAS_GIT_BLOCK_KEPT=true
+  GAS_REMOVED_SSH_ALIASES="gh-stale"
+  GAS_REMOVED_GIT_WORKSPACES="$HOME/workspace/stale"
+
+  # The probe style_init caches when stdout is a terminal.
+  GAS_TTY_1=true NO_COLOR=1 TERM=xterm LC_ALL=C COLUMNS=160 run apply_summary
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"+-[Summary]-"* ]]
+  [[ "$output" == *"| SSH config updated with 2 host alias(es) "*"|"* ]]
+  [[ "$output" == *"| Git includeIf block kept: existing managed block preserved "*"|"* ]]
+  [[ "$output" == *"| Pre-commit hook installed at $HOOKS_DIR/pre-commit "*"|"* ]]
+  [[ "$output" == *"+-[Removed SSH aliases no longer in config.json]-"*"| - gh-stale "* ]]
+  [[ "$output" == *"+-[Removed workspaces no longer in config.json]-"*"| - $HOME/workspace/stale "* ]]
+  [[ "$output" == *$'+\n\nTest SSH connections with:\n  ssh -T git@gh-one\n  ssh -T git@gh-two'* ]]
+
+  # A narrow box wraps a long path and never cuts it.
+  local wrapped
+  GAS_TTY_1=true NO_COLOR=1 TERM=xterm LC_ALL=C COLUMNS=40 run apply_summary
+  [ "$status" -eq 0 ]
+  wrapped="$(tr -d ' |\n' <<< "$output")"
+  [[ "$wrapped" == *"Pre-commithookinstalledat$HOOKS_DIR/pre-commit"* ]]
+}
+
+@test "apply <id> summarizes the repository in a box (issue #220)" {
+  create_test_state
+  save_state
+  setup_apply_command
+  setup_test_repo "$HOME/some/repo" "git@github.com:user/repo.git"
+
+  GAS_TTY_1=true NO_COLOR=1 TERM=xterm LC_ALL=C COLUMNS=160 run cmd_apply personal
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Applied 'personal' to $HOME/some/repo"* ]]
+  [[ "$output" == *"+-[Summary]-"* ]]
+  [[ "$output" == *"| SSH alias: gh-personal "*"|"* ]]
+  [[ "$output" == *"| Git identity: John Doe <john@personal.com> "*"|"* ]]
+  [[ "$output" == *$'\n  git -C "'"$HOME/some/repo"$'" remote get-url origin\n'* ]]
+
+  # A preview changed nothing, so it has nothing to summarize.
+  GAS_TTY_1=true NO_COLOR=1 TERM=xterm LC_ALL=C COLUMNS=160 run cmd_apply personal --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"[Summary]"* ]]
 }
 
 @test "apply <id> leaves a dotless non-GitHub alias remote unchanged (issue #71 criterion 4)" {

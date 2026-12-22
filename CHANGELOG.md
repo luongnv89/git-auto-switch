@@ -48,6 +48,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without fixing. `--no-color` after the command is now rejected: put it first
 - Errors now print as `✗ error: <message>` on stderr, and an unknown command
   adds a `hint:` line
+- `gas init`, `add`, `remove` and `apply` draw their headers, the account to
+  remove and the final summary as boxes on a terminal, instead of the `====`
+  banners, and print the same text without a frame when piped. Their errors
+  say what to do next on a `hint:` line, and `gas apply <id|alias>` ends with
+  a summary of the repository (issue #220)
 - `gas apply ""`, for example from an unset script variable, is now a usage
   error (exit 2) instead of a system-wide apply (issue #214)
 - `gas audit` accepts a remote only when its SSH host is exactly the account's

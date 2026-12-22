@@ -297,7 +297,7 @@ run_pty() {
   shift
   command -v python3 >/dev/null 2>&1 || return 127
   python3 - "$input_file" "$@" <<'PTY_EOF'
-import os, pty, sys
+import os, pty, signal, sys
 
 input_path = sys.argv[1]
 cmd = sys.argv[2:]
@@ -308,6 +308,8 @@ pid, fd = pty.fork()
 if pid == 0:
     os.execvp(cmd[0], cmd)
 
+# A prompt without an answer waits forever: a terminal has no end of input.
+signal.alarm(60)
 os.write(fd, data)
 out = b""
 while True:

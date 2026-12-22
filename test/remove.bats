@@ -12,7 +12,8 @@ setup_remove_command() {
 
   run cmd_remove personal <<< ""
   [ "$status" -ne 0 ]
-  [[ "$output" == *"Not initialized"* ]]
+  [[ "$output" == *"error: Not initialized"* ]]
+  [[ "$output" == *"hint: run 'gas init' first"* ]]
 }
 
 @test "remove fails when no accounts are configured" {
@@ -23,6 +24,7 @@ setup_remove_command() {
   run cmd_remove personal <<< ""
   [ "$status" -ne 0 ]
   [[ "$output" == *"No accounts configured"* ]]
+  [[ "$output" == *"hint: run 'gas add' to add an account"* ]]
 }
 
 @test "remove fails for an unknown account id" {
@@ -32,7 +34,8 @@ setup_remove_command() {
 
   run cmd_remove ghost <<< ""
   [ "$status" -ne 0 ]
-  [[ "$output" == *"not found"* ]]
+  [[ "$output" == *"error: Account 'ghost' not found"* ]]
+  [[ "$output" == *"hint: run 'gas list' to see the account ids"* ]]
 
   # State is untouched.
   [ "$(jq '.accounts | length' "$CONFIG_FILE")" -eq 1 ]
@@ -45,6 +48,7 @@ setup_remove_command() {
 
   run cmd_remove personal <<< "n"
   [ "$status" -eq 0 ]
+  [[ "$output" == *$'Account to remove\n  ID: personal\n  Name: Personal\n  Email: john@personal.com\n'* ]]
   [[ "$output" == *"cancelled"* ]]
 
   [ "$(jq '.accounts | length' "$CONFIG_FILE")" -eq 1 ]
@@ -143,4 +147,16 @@ setup_remove_command() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"Select account to remove"* ]]
   [[ "$output" == *"cancelled"* ]]
+}
+
+@test "remove draws the account to remove as a box on a terminal (issue #220)" {
+  create_test_state
+  save_state
+  setup_remove_command
+
+  # The probe style_init caches when stdout is a terminal.
+  GAS_TTY_1=true NO_COLOR=1 TERM=xterm LC_ALL=C COLUMNS=80 run cmd_remove personal <<< "n"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"+-[Account to remove]-"* ]]
+  [[ "$output" == *"| Email: john@personal.com "*"|"* ]]
 }

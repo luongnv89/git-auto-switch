@@ -16,16 +16,13 @@ cmd_add() {
 
   # Check if initialized
   if ! load_state; then
-    die "Not initialized. Run 'git-auto-switch init' first."
+    die "Not initialized" "run 'gas init' first"
   fi
 
   # Loop to allow adding multiple accounts
   while true; do
-    echo
-    echo "========================================"
-    echo "  Add New Account"
-    echo "========================================"
-    echo
+    print_box "Add New Account" \
+      "The account is saved and applied once every question is answered."
 
     # Prompt for account info
     if ! prompt_account_info; then
@@ -46,9 +43,7 @@ cmd_add() {
 
     # Show success message
     echo
-    echo "========================================"
     log_success "Account '$ACCOUNT_NAME' has been validated and added successfully!"
-    echo "========================================"
 
     # Ask if user wants to add another account
     echo
