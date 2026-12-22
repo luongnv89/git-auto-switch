@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--git-email`. It saves only a valid result, then applies it. A new name also
   changes the id and moves `~/.gitconfig-<id>`; the SSH alias and the key path
   stay (issue #224)
+- `make lint` and the pre-commit ShellCheck hook also check the Bash completion
+  script (issue #257)
 
 ### Changed
 - `gas validate` draws one box with a section for the state, each account and
