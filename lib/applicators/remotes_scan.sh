@@ -6,7 +6,8 @@
 # caller (apply's rewrite_all_remotes, audit's cmd_audit) through a short-lived
 # file under $CONFIG_DIR/cache/repo-scans/ (F-PERF-002). A cache hit younger
 # than GAS_SCAN_CACHE_TTL seconds (default 300; 0 disables) reuses the
-# previous list instead of re-walking the workspace.
+# previous list instead of re-walking the workspace. A dry run reads the cache,
+# so it previews the list a real run would use, but never changes it.
 
 # Path of the per-workspace scan cache file, keyed on the expanded workspace
 # path. cksum keeps the name filesystem-safe; the recorded workspace inside the
@@ -129,7 +130,9 @@ find_git_repos() {
   if [[ "$ttl" =~ ^[0-9]+$ ]] && (( ttl > 0 )); then
     # Evict scan files older than the TTL so the cache directory stays
     # bounded (F-PERF-005, issue #125).
-    repo_scan_cache_prune "$ttl"
+    if [[ "${GAS_DRY_RUN:-false}" != "true" ]]; then
+      repo_scan_cache_prune "$ttl"
+    fi
     cache_file=$(repo_scan_cache_path "$expanded_dir")
     if repo_scan_cache_read "$cache_file" "$expanded_dir" "$ttl"; then
       return 0
@@ -169,7 +172,7 @@ find_git_repos() {
   fi
   rm -f "$find_stderr"
 
-  if [[ -n "$cache_file" ]] && (( degraded == 0 )); then
+  if [[ -n "$cache_file" && "${GAS_DRY_RUN:-false}" != "true" ]] && (( degraded == 0 )); then
     repo_scan_cache_write "$cache_file" "$expanded_dir" "$repos"
   fi
 

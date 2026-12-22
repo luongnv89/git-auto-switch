@@ -62,6 +62,9 @@ parse_flags() {
         completion) GAS_COMPLETION_SHELL="$target" ;;
       esac
       ;;
+    update)
+      _parse_update_flags "$@"
+      ;;
     audit)
       #   --fix, -f    also fix the issues found
       #   --json       print one JSON document instead of the table or records
@@ -123,7 +126,7 @@ parse_flags() {
       #                    keys generated during this run (logged by ensure_ssh_key)
       #   --yes, -y        non-interactive: never pause for confirmation
       #   --no-prompt      never prompt (same effect as --yes for apply)
-      #   --dry-run        preview remote changes without applying them (issue #74)
+      #   --dry-run        preview every change without writing any (issue #227)
       # The first non-flag argument remains the account id/alias.
       # Issue #110 (F-CLEAN-003): the flags are the named globals declared in
       # lib/core/constants.sh — set once here, read by the applicators, never
@@ -163,6 +166,56 @@ parse_flags() {
       fi
       ;;
   esac
+}
+
+# _parse_update_flags "$@" — parse_flags for `gas update` (issue #224), the one
+# command whose options take a value. An empty value is refused like a missing
+# one: it comes from an unset script variable, not from a wish to clear a field.
+_parse_update_flags() {
+  local option positionals=0
+  GAS_UPDATE_TARGET=""
+  GAS_UPDATE_NAME=""
+  GAS_UPDATE_GIT_NAME=""
+  GAS_UPDATE_GIT_EMAIL=""
+  GAS_UPDATE_ADD_WORKSPACES=()
+  GAS_UPDATE_REMOVE_WORKSPACES=()
+  local changes=0
+
+  while [[ $# -gt 0 ]]; do
+    option="$1"
+    case "$option" in
+      --name|--git-name|--git-email|--add-workspace|--remove-workspace)
+        if [[ -z "${2:-}" || "$2" == -* ]]; then
+          die_usage "Missing value for '$option'" "run 'gas update --help' for usage"
+        fi
+        case "$option" in
+          --name) GAS_UPDATE_NAME="$2" ;;
+          --git-name) GAS_UPDATE_GIT_NAME="$2" ;;
+          --git-email) GAS_UPDATE_GIT_EMAIL="$2" ;;
+          --add-workspace) GAS_UPDATE_ADD_WORKSPACES+=("$2") ;;
+          --remove-workspace) GAS_UPDATE_REMOVE_WORKSPACES+=("$2") ;;
+        esac
+        changes=1
+        shift
+        ;;
+      *)
+        if [[ "$option" == -* || $positionals -gt 0 ]]; then
+          _parse_other_arg update "$option" "--name, --git-name, --git-email, --add-workspace, --remove-workspace, --help"
+          return 0
+        fi
+        GAS_UPDATE_TARGET="$option"
+        positionals=1
+        ;;
+    esac
+    shift
+  done
+
+  if [[ -z "$GAS_UPDATE_TARGET" ]]; then
+    die_usage "Missing account for 'update': give an account id or SSH alias" "run 'gas update --help' for usage"
+  fi
+  if [[ $changes -eq 0 ]]; then
+    die_usage "Nothing to update for '$GAS_UPDATE_TARGET': give at least one option" "run 'gas update --help' for usage"
+  fi
 }
 
 # _parse_other_arg <command> <argument> <supported flags> — an argument the
@@ -316,6 +369,7 @@ print_summary() {
       print_box "Quick reference" \
         "gas list      - Show all accounts" \
         "gas add       - Add a new account" \
+        "gas update    - Change an account" \
         "gas remove    - Remove an account" \
         "gas audit     - Check for identity issues" \
         "gas validate  - Validate configuration" \

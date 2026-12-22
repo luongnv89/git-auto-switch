@@ -19,6 +19,20 @@ github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+V
 EOF
 }
 
+# github_host_key_is_pinned <known_hosts_file> — is one of the published key
+# lines above in the file verbatim? A hostname-only match without a published
+# key does not count.
+github_host_key_is_pinned() {
+  local pin_entry
+  while IFS= read -r pin_entry; do
+    [[ -z "$pin_entry" ]] && continue
+    if grep -qFx "$pin_entry" "$1" 2>/dev/null; then
+      return 0
+    fi
+  done <<< "$(gas_github_known_host_keys)"
+  return 1
+}
+
 # Verify github.com host keys against the published fingerprints above and
 # record the verified keys in known_hosts. Aborts (non-zero) on mismatch.
 # Never prompts — safe to call headless in CI. Honors GAS_SSH_KNOWN_HOSTS
@@ -29,19 +43,11 @@ ensure_github_known_hosts() {
   # Issue #127 (F-PERF-006): return early when any published key line is
   # already pinned verbatim, including after a partial verified scan. A
   # hostname-only match without a published key still needs verification.
-  local allowed pin_entry any_pinned
-  allowed=$(gas_github_known_host_keys)
-  any_pinned=false
-  while IFS= read -r pin_entry; do
-    [[ -z "$pin_entry" ]] && continue
-    if grep -qFx "$pin_entry" "$known_hosts_file" 2>/dev/null; then
-      any_pinned=true
-      break
-    fi
-  done <<< "$allowed"
-  if [[ "$any_pinned" == true ]]; then
+  if github_host_key_is_pinned "$known_hosts_file"; then
     return 0
   fi
+  local allowed
+  allowed=$(gas_github_known_host_keys)
 
   local scan_output
   if ! scan_output=$(ssh-keyscan -t rsa,ecdsa,ed25519 github.com 2>/dev/null); then

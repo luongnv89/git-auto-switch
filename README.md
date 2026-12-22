@@ -17,7 +17,7 @@ hit `origin`.
 
 ```bash
 cd ~/some/repo
-gas apply work          # local user.email + SSH alias + remote, all set
+gas apply work          # local user.email + SSH key + alias + remote, all set
 ```
 
 [**Install ->**](#install) · [**Commands ->**](#commands) · [**Recipes ->**](#recipes)
@@ -104,8 +104,9 @@ the `make security-scan` secret-scan gate and state-file permissions.
 | `gas current` | Show which account is active in the current directory, and any email or remote mismatch (alias: `whoami`) |
 | `gas list --json` / `gas current --json` / `gas audit --json` | Same, as one JSON document for scripts |
 | `gas apply` | Re-sync all configs (SSH, git, hooks, remotes) system-wide |
+| `gas apply --dry-run` | Preview the SSH key, SSH-config, Git-config, hook, and remote changes without writing them |
 | `gas apply <id\|alias>` | Apply one account to the current repo only |
-| `gas apply <id\|alias> --dry-run` | Preview that repo's SSH-config, local Git identity, and origin changes without writing them |
+| `gas apply <id\|alias> --dry-run` | Preview that repo's SSH-config, local Git identity, SSH command, and origin changes without writing them |
 | `gas apply --yes` / `--no-prompt` | Same, never pausing for confirmation (CI/scripts) |
 | `gas apply --no-passphrase` | Allow generating an unencrypted SSH key (default prompts for a passphrase; an empty answer asks you to confirm an unencrypted key) |
 | `gas audit` | Scan repos for identity mismatches (exits 1 when it finds any, or cannot audit a repo) |
@@ -114,6 +115,8 @@ the `make security-scan` secret-scan gate and state-file permissions.
 | `gas validate --check-ssh` | Same, also testing SSH connections without prompting |
 | `gas validate --yes` / `--no-prompt` | Assume yes / skip optional checks (CI/scripts) |
 | `gas validate --json` | Same, as one JSON document for scripts; never prompts |
+| `gas update <id\|alias> --add-workspace <folder>` / `--remove-workspace <folder>` | Add a workspace to an account, or remove one ([details](#change-an-account)) |
+| `gas update <id\|alias> --name <name>` / `--git-name <name>` / `--git-email <email>` | Rename an account, or change its Git identity |
 | `gas remove [id]` | Drop an account; prompts for a selection when no ID is given |
 | `gas completion <bash\|zsh\|fish>` | Print a script that completes commands, options and account ids ([setup](#shell-completion)) |
 | `gas help [command]` / `gas <command> --help` | List the commands, or show one command's usage and options |
@@ -130,7 +133,7 @@ asked for help does nothing else.
 ### Shell completion
 
 `gas completion <shell>` prints a script that completes commands, options and,
-for `gas apply` and `gas remove`, account ids. Add one line to the startup file
+for `gas apply`, `gas update` and `gas remove`, account ids. Add one line to the startup file
 of your shell, then open a new terminal:
 
 ```bash
@@ -231,7 +234,7 @@ gas validate --json | jq -r '.checks[] | select(.status == "error").detail'
 |---|---|
 | `0` | Success. Also `gas current` in a workspace whose repository has a mismatch, and `gas validate` with warnings but no error |
 | `1` | The command failed: for example there is no configuration yet, `config.json` is invalid, or the account does not exist. Also a completed check that found a problem: `gas audit` found an issue (even if `--fix` repaired it) or could not audit a repository, `gas validate` found an error, or `gas current` ran outside every workspace or without any account configured |
-| `2` | Usage error: an unknown command or flag, an extra argument, a missing or unknown shell for `gas completion`, or an empty account for `gas apply`. The error and a `hint:` are on stderr |
+| `2` | Usage error: an unknown command or flag, an extra argument, a missing or unknown shell for `gas completion`, an empty account for `gas apply`, or a missing account, option or value for `gas update`. The error and a `hint:` are on stderr |
 
 With exit 1, `--json` still prints its document when the check completed. When the
 command could not run, stdout is empty, so test for that before you parse it.
@@ -246,9 +249,9 @@ environment, and the CLI flags set the same global for a single run.
 |---|---|---|---|
 | `GAS_NO_PROMPT` | `false` | Never pause for confirmation | `--yes`, `-y`, `--no-prompt` |
 | `GAS_NO_PASSPHRASE` | `false` | Allow generating an unencrypted SSH key | `--no-passphrase` |
-| `GAS_DRY_RUN` | `false` | Preview remote changes; per-repo apply also previews SSH-config and Git-identity changes | `--dry-run` |
+| `GAS_DRY_RUN` | `false` | Preview every change without writing any, system-wide and per repo | `--dry-run` |
 
-For example, `GAS_DRY_RUN=true gas apply` previews the remote rewrite with no
+For example, `GAS_DRY_RUN=true gas apply` previews the changes with no
 flag, and `gas apply --dry-run` sets the same global for one run.
 
 ## Recipes
@@ -272,6 +275,28 @@ gas add
 
 Same prompts for the second account. After this, every repo inside a
 configured workspace uses that account's identity automatically.
+
+### Change an account
+
+```bash
+gas update work --add-workspace ~/clients
+gas update work --remove-workspace ~/projects/company
+gas update work --name acme --git-email john@acme.com
+```
+
+One call can change several settings, and both workspace options can be
+repeated. `gas` checks the result, saves it and runs `gas apply`; if a value is
+refused, it saves nothing. Every other setting stays as it is.
+
+- `--name` also changes the id, which is the name in lowercase without
+  underscores. The SSH alias and the key path stay, so remotes keep working.
+- `--remove-workspace` deletes no files. An account keeps at least one workspace.
+- `--git-name` and `--git-email` change the workspaces of the account. The
+  default identity in `~/.gitconfig` and repositories where you ran
+  `gas apply <id>` keep their values.
+
+To change the SSH alias or the key path, edit `~/.git-auto-switch/config.json`,
+then run `gas apply`.
 
 ### "Which account am I committing as right now?"
 
@@ -317,6 +342,10 @@ gas apply gh-work
 What it does:
 
 - Sets local `user.name` / `user.email` (no `--global`)
+- Sets local `core.sshCommand` to the account's key, so the key of the
+  workspace the repo is in is not offered. A `core.sshCommand` you set in the
+  repo yourself is replaced, with a warning. When the account's `ssh_key_path`
+  changes later, run the command in the repo again
 - Adds the SSH alias to `~/.ssh/config` if it's missing
 - Rewrites `origin` from `git@github.com:` -> `git@gh-work:`
 - Switches the alias if `origin` was already pointing at a different one
@@ -325,7 +354,8 @@ Local config wins over `includeIf`, so this works inside or outside any
 workspace.
 
 Append `--dry-run` (for example, `gas apply work --dry-run`) to print the
-SSH-config, local-identity, and origin previews without changing them.
+SSH-config, local-identity, SSH-command, and origin previews without changing
+them.
 
 ### Find and fix wrong-identity repos
 
@@ -347,7 +377,10 @@ gas audit --fix
 
 Same scan, but:
 
-- Removes local `user.email` overrides so `includeIf` can take over
+- Removes local `user.email` overrides, and the `core.sshCommand` that
+  `gas apply <id>` set, so `includeIf` can take over. The `core.sshCommand`
+  stays while the remote still uses the other account's alias, for example
+  because the workspace's account has no access to the repository
 - Rewrites `git@github.com`, `ssh://git@github.com`, and `https://github.com` remotes to use the correct SSH alias
 
 It then checks each repository again: an issue it could not repair is reported
@@ -491,9 +524,8 @@ Add another workspace? (leave empty to continue): ~/projects/company
 Add another workspace? (leave empty to continue):
 ```
 
-Edit later by adding to the account's `workspaces` list in
-`~/.git-auto-switch/config.json`, then run `gas apply`. `gas list`
-shows the full set:
+Add or remove one later with
+[`gas update`](#change-an-account). `gas list` shows the full set:
 
 ```
 ╭─┐accounts┌───────────────────────────────────────────────────────────────────────────────────────────────────────────╮

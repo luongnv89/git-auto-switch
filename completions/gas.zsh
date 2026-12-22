@@ -20,6 +20,7 @@ _gas_commands() {
   commands=(
     'init:First-time setup'
     'add:Add a new account'
+    'update:Change an account'
     'remove:Remove an account'
     'list:List all configured accounts'
     'apply:Apply the configuration, or one account to this repository'
@@ -53,6 +54,15 @@ _gas() {
       ;;
     remove)
       _arguments $help '1: :_gas_accounts'
+      ;;
+    update)
+      _arguments $help \
+        '--name[Rename the account]:name:' \
+        '--git-name[Set the Git user.name]:Git user.name:' \
+        '--git-email[Set the Git user.email]:Git user.email:' \
+        '*--add-workspace[Add a workspace]:folder:_files -/' \
+        '*--remove-workspace[Remove a workspace]:folder:_files -/' \
+        '1: :_gas_accounts'
       ;;
     list|ls|current|whoami)
       _arguments $help '--json[Print one JSON document]'
