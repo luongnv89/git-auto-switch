@@ -200,17 +200,20 @@ gas_flags() {
   [ "$output" = "--name" ]
 }
 
-@test "zsh and fish complete the values of gas update (issue #224)" {
+@test "fish completes the values of gas update (issue #224)" {
   write_config '[{id: "work"}]'
   mkdir -p "$TEST_TEMP_DIR/clients"
-  if command -v fish > /dev/null; then
-    complete_fish "gas update --name x "
-    [ "$output" = "work" ]
-    complete_fish "gas update work --name "
-    [ -z "$output" ]
-    complete_fish "gas update work --add-workspace $TEST_TEMP_DIR/cl"
-    [ "$output" = "$TEST_TEMP_DIR/clients/" ]
-  fi
+  complete_fish "gas update --name x "
+  [ "$output" = "work" ]
+  complete_fish "gas update work --name "
+  [ -z "$output" ]
+  complete_fish "gas update work --add-workspace $TEST_TEMP_DIR/cl"
+  [ "$output" = "$TEST_TEMP_DIR/clients/" ]
+}
+
+@test "zsh completes the values of gas update (issue #224)" {
+  write_config '[{id: "work"}]'
+  mkdir -p "$TEST_TEMP_DIR/clients"
   complete_zsh "$ZSH_EVAL_RC" "gas update --name x w" "gas update work --name w" \
     "gas update work --add-workspace $TEST_TEMP_DIR/cl"
   [ "$output" = "gas update --name x work |

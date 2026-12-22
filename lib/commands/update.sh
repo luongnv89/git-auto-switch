@@ -52,7 +52,7 @@ cmd_update() {
   cmd_apply
 
   if [[ "$id" != "$old_id" ]]; then
-    _remove_old_git_config "$old_id"
+    _remove_old_git_config "$old_id" "$id"
     log_info "Account '$old_id' now has the id '$id'"
   fi
   log_success "Account '$id' updated successfully!"
@@ -106,9 +106,13 @@ _update_workspaces() {
 
   for ((i=0; i<${#GAS_UPDATE_ADD_WORKSPACES[@]}; i++)); do
     workspace="${GAS_UPDATE_ADD_WORKSPACES[i]}"
-    # Git matches includeIf "gitdir:" against absolute paths.
+    # Git compares includeIf "gitdir:" as text with the absolute path of the
+    # repository, so a path in another spelling is saved but never matches.
     # shellcheck disable=SC2088  # ~ is stored as typed; expand_path expands it
     case "$workspace" in
+      *//*|*/./*|*/.|*/../*|*/..)
+        die "Workspace '$workspace' contains '//', '/.' or '/..'" "give the plain path of the folder"
+        ;;
       /*|"~"|"~/"*) ;;
       *) die "Workspace '$workspace' is not an absolute path" "start it with / or ~/" ;;
     esac
@@ -124,14 +128,15 @@ _update_workspaces() {
   update_account "$id" workspaces "$(jq -nc '$ARGS.positional' --args -- "${kept[@]}")" >/dev/null
 }
 
-# _remove_old_git_config <old_id> — deletes the file that a renamed account
+# _remove_old_git_config <old_id> <id> — deletes the file that a renamed account
 # left behind, unless ~/.gitconfig still includes it: a kept managed block or a
 # dry run leaves the old include in place, and without the file the workspace
 # would lose its identity.
 _remove_old_git_config() {
   local old_id="$1"
   local config_file="$HOME/.gitconfig-$old_id"
-  if [[ ! -f "$config_file" ]]; then
+  # One file under both names: ids that differ only in case, on macOS.
+  if [[ ! -f "$config_file" || "$config_file" -ef "$HOME/.gitconfig-$2" ]]; then
     return 0
   fi
   if grep -qE "/\.gitconfig-$old_id\"?[[:space:]]*\$" "$GIT_CONFIG" 2>/dev/null; then

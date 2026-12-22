@@ -117,6 +117,16 @@ assert_refused() {
   [ "$(email_in "$HOME/workspace/personal/repo")" = "john@personal.com" ]
 }
 
+@test "a rename keeps a Git config that both ids share (issue #224)" {
+  setup_applied_accounts
+  # Stands in for Work -> work on a file system that ignores case.
+  ln -s .gitconfig-personal "$HOME/.gitconfig-home"
+
+  run_gas update personal --name home
+  [ "$status" -eq 0 ]
+  [ "$(email_in "$HOME/workspace/personal/repo")" = "john@personal.com" ]
+}
+
 @test "update --git-name and --git-email change the identity (issue #224)" {
   setup_applied_accounts
 
@@ -163,6 +173,11 @@ assert_refused() {
   assert_refused "Overlapping workspaces"
   run_gas update personal --add-workspace clients
   assert_refused "Workspace 'clients' is not an absolute path"
+  local path
+  for path in "$HOME//x" "$HOME/a/../x" "$HOME/x/.." "$HOME/./x" "~/x/."; do
+    run_gas update personal --add-workspace "$path"
+    assert_refused "Workspace '$path' contains"
+  done
   run_gas update personal --add-workspace '/a"b'
   assert_refused "Invalid workspace path"
   run_gas update personal --name "two words"
