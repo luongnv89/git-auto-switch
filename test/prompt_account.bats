@@ -333,6 +333,51 @@ EOF
   [ "$ACCOUNT_GIT_EMAIL" = "jane@example.com" ]
 }
 
+# --- Issue #267: workspace paths that Git never matches ---
+
+@test "both workspace prompts ask again until the path is one Git can match (issue #267)" {
+  init_state
+  PROMPT_NAME="acct"
+  local bad reason
+  for bad in clients ./clients ../clients '~other/x' '/a//b' '/a/./b' '/a/.' '/a/../b' '~/x/..' '/a"b'; do
+    case "$bad" in
+      *'"'*) reason="Invalid workspace path" ;;
+      /*|'~/'*) reason="Workspace '$bad' contains '//', '/.' or '/..'" ;;
+      *) reason="Workspace '$bad' is not an absolute path" ;;
+    esac
+
+    PROMPT_WORKSPACES=()
+    prompt_account_workspaces < <(printf '%s\n' "$bad" "~/first" "$bad" "/srv/.hidden/a..b/" "") \
+      > /dev/null 2> "$TEST_TEMP_DIR/err"
+    [ "${#PROMPT_WORKSPACES[@]}" -eq 2 ]
+    [ "${PROMPT_WORKSPACES[0]}" = "~/first" ]
+    [ "${PROMPT_WORKSPACES[1]}" = "/srv/.hidden/a..b/" ]
+    [ "$(grep -cF "$reason" "$TEST_TEMP_DIR/err")" -eq 2 ]
+  done
+}
+
+@test "the workspace prompts still end with the input after a refused path (issue #267)" {
+  init_state
+  ulimit -t 5
+  PROMPT_NAME="acct"
+  local answers
+  for answers in 'clients\n' '\nclients\n'; do
+    PROMPT_WORKSPACES=()
+    # shellcheck disable=SC2059 # the answers are the format
+    run prompt_account_workspaces < <(printf "$answers")
+    [ "$status" -eq 2 ]
+  done
+}
+
+@test "the fix menu refuses a workspace path that Git never matches (issue #267)" {
+  init_state
+  PROMPT_WORKSPACES=("~/a")
+  fix_menu_workspaces < <(printf '%s\n' a clients a '~/x/../y' a '~/x//y' a '~/b' d) \
+    > /dev/null 2> "$TEST_TEMP_DIR/err"
+  [ "${PROMPT_WORKSPACES[*]}" = "~/a ~/b" ]
+  [[ "$(< "$TEST_TEMP_DIR/err")" == *"Workspace 'clients' is not an absolute path"*"hint: start it with / or ~/"* ]]
+}
+
 # --- Issue #72: wrong key path detection ---
 
 @test "ensure_ssh_key non-interactive fails when key missing for existing account (issue #72)" {

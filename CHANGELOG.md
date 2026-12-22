@@ -89,6 +89,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   #72); `--yes`/`--no-prompt` and non-interactive runs still skip it
 
 ### Fixed
+- `gas apply <id>` no longer applies another account whose SSH alias is the same
+  text as the id. `gas init` and `gas add` refuse such a pair of accounts, and
+  `gas validate` reports it. If your configuration already has one, `gas apply`
+  now stops until you rename the account with `gas update <id> --name <name>` or
+  change the alias in `config.json` (issue #266)
+- `gas init` and `gas add` refuse a workspace folder that is not an absolute path,
+  or that contains `//`, `/.` or `/..`, and ask again, by the same rule as
+  `gas update`. They saved it before, and Git then never used the account in that
+  folder, or used it in every folder with that name (issue #267)
 - `gas apply --dry-run` without an account no longer writes the SSH config, Git
   config, hooks, SSH keys, `known_hosts`, backups or the repository scan cache:
   it prints the change to each of them and writes nothing, as it already did for
@@ -104,6 +113,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rewrite a remote that uses another account's alias, because the account has no
   access or the repository has a `.gas-exclude`: the URL stays as it was
   (issue #227)
+- Bash completion for `gas update` offers the account ids again after an unquoted
+  value with an `@`, such as `--git-email john@x.com` (issue #268)
 - `gas init` and `gas add` no longer repeat a question forever when their input
   ends, for example with piped answers or `</dev/null`: they stop with an error
   and exit 1, and do not save the unfinished account. Accounts that `gas init`

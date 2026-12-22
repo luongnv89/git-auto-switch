@@ -187,6 +187,14 @@ _state_log_duplicates() {
   return "$found"
 }
 
+# _state_log_ambiguous <alias_owner> <ssh_alias> <id> — log an error when the
+# SSH alias of one account is the id of another: 'gas apply <id|alias>' then
+# names two accounts (issue #266). Returns 0 when it logged one.
+_state_log_ambiguous() {
+  [[ "$2" == "$3" ]] || return 1
+  log_error "SSH alias '$2' of account '$1' is also the id of account '$3'; run 'gas update $3 --name <new-name>', or change the alias in $CONFIG_FILE"
+}
+
 # _state_workspaces_overlap <expanded_a> <expanded_b> — do two expanded
 # workspace paths overlap (one inside the other)? Both sides must already be
 # canonicalized through expand_path, the single canonicalizer every workspace
@@ -307,6 +315,12 @@ validate_state() {
     done
 
     [[ ${#seen_aliases[@]} -gt 0 ]] && _state_log_duplicates "SSH alias" "$ssh_alias" "${seen_aliases[@]}" && ((errors++))
+    # The two lists have one entry per earlier account, so an account whose
+    # alias is its own id is fine.
+    for ((j=0; j<${#seen_aliases[@]}; j++)); do
+      _state_log_ambiguous "$id" "$ssh_alias" "${seen_ids[$j]}" && ((errors++))
+      _state_log_ambiguous "${seen_ids[$j]}" "${seen_aliases[$j]}" "$id" && ((errors++))
+    done
     seen_aliases+=("$ssh_alias")
   done
 

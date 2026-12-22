@@ -200,6 +200,34 @@ gas_flags() {
   [ "$output" = "--name" ]
 }
 
+# Bash 4 and later split an unquoted value at `@`, which is in the default
+# COMP_WORDBREAKS: john@x.com arrives as the words john, @ and x.com.
+@test "bash offers the account ids after a value it split at @ (issue #268)" {
+  write_config '[{id: "work"}, {id: "personal"}]'
+  complete_bash gas update --git-email john @ x.com ""
+  [ "$output" = $'work\npersonal' ]
+  complete_bash gas update --git-email john @ x.com wo
+  [ "$output" = "work" ]
+  complete_bash gas update --add-workspace /src/a @ b --git-email john @ x.com ""
+  [ "$output" = $'work\npersonal' ]
+  complete_bash gas update --git-name @ john ""
+  [ "$output" = $'work\npersonal' ]
+  complete_bash gas update --git-email john @ x.com work ""
+  [ -z "$output" ]
+  complete_bash gas update --git-email john @ x.com --na
+  [ "$output" = "--name" ]
+}
+
+@test "bash offers nothing inside a value it split at @ (issue #268)" {
+  write_config '[{id: "work"}]'
+  complete_bash gas update --git-email john @
+  [ -z "$output" ]
+  complete_bash gas update --git-email john @ ""
+  [ -z "$output" ]
+  complete_bash gas update --git-email john @ wo
+  [ -z "$output" ]
+}
+
 @test "fish completes the values of gas update (issue #224)" {
   write_config '[{id: "work"}]'
   mkdir -p "$TEST_TEMP_DIR/clients"

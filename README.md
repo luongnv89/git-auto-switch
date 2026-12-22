@@ -339,6 +339,9 @@ Or by SSH alias — both forms work:
 gas apply gh-work
 ```
 
+So an id cannot be the SSH alias of another account: `gas add` refuses such a
+pair, and `gas validate` reports it.
+
 What it does:
 
 - Sets local `user.name` / `user.email` (no `--global`)

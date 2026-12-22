@@ -357,3 +357,26 @@ EOF
   run cmd_validate --no-prompt
   [[ "$output" == *"ok${TAB}includeIf${TAB}gitdir:$HOME/work[1]/"* ]]
 }
+
+@test "validate reports an id that is another account's SSH alias (issue #266)" {
+  local accounts detail="SSH alias 'b' of account 'a' is also the id of account 'b'; run 'gas update b --name <new-name>', or change the alias in $CONFIG_FILE"
+  accounts='[{"id": "a", "name": "A", "ssh_alias": "b", "git_email": "a@example.com", "workspaces": ["~/a"]},
+    {"id": "b", "name": "B", "ssh_alias": "gh-b", "git_email": "b@example.com", "workspaces": ["~/b"]}]'
+  init_state
+  local order
+  for order in . reverse; do
+    STATE_JSON=$(jq --argjson accounts "$accounts" ".accounts = (\$accounts | $order)" <<< "$STATE_JSON")
+    save_state
+    run_gas validate --json
+    [ "$status" -eq 1 ]
+    [ "$(jq -r '.checks[] | select(.section == "state") | .status + " " + .detail' <<< "$output")" = "error $detail" ]
+  done
+}
+
+@test "validate accepts an account whose SSH alias is its own id (issue #266)" {
+  create_test_state
+  STATE_JSON=$(jq '.accounts[0].ssh_alias = "personal"' <<< "$STATE_JSON")
+  run validate_state
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}

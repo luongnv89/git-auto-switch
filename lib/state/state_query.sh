@@ -20,11 +20,14 @@ get_account() {
   echo "$STATE_JSON" | jq --arg id "$id" '.accounts[] | select(.id == $id)'
 }
 
-# Get account by ID or SSH alias (matches whichever the user passed in)
+# Get the one account with this ID, or else the one with this SSH alias. An ID
+# wins over the same text used as another account's alias, whichever comes
+# first in the file, so 'gas apply <id>' never applies that other account
+# (issue #266).
 get_account_by_id_or_alias() {
   local key="$1"
   echo "$STATE_JSON" | jq --arg key "$key" \
-    '.accounts[] | select(.id == $key or .ssh_alias == $key)'
+    'first((.accounts[] | select(.id == $key)), (.accounts[] | select(.ssh_alias == $key)))'
 }
 
 # Get account by index
@@ -204,6 +207,19 @@ find_account_by_workspace() {
   idx=$(find_account_index_by_workspace "$1")
   [[ -n "$idx" ]] || return 0
   get_account_by_index "$idx"
+}
+
+# id_alias_conflict <id> <ssh_alias> — prints why a new account with these two
+# values would give 'gas apply <id|alias>' two accounts to choose from, or
+# nothing (issue #266).
+id_alias_conflict() {
+  local id="$1" ssh_alias="$2" owner
+  owner=$(echo "$STATE_JSON" | jq -r --arg id "$id" 'first(.accounts[] | select(.ssh_alias == $id) | .id)')
+  if [[ -n "$owner" ]]; then
+    printf '%s\n' "The id '$id' is already the SSH alias of account '$owner'"
+  elif account_exists "$ssh_alias"; then
+    printf '%s\n' "The SSH alias '$ssh_alias' is already the id of another account"
+  fi
 }
 
 # Check if account ID exists

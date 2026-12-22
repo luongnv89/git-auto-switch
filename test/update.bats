@@ -46,6 +46,7 @@ assert_refused() {
   run_gas update personal --add-workspace "$HOME/my clients"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Account 'personal' updated successfully!"* ]]
+  [[ "$stderr" != *"does not exist yet"* ]]
   [ "$(email_in "$HOME/my clients/repo")" = "john@personal.com" ]
   [ "$(email_in "$HOME/workspace/personal/repo")" = "john@personal.com" ]
   # Everything else in the account is as it was.
@@ -53,10 +54,20 @@ assert_refused() {
   [ "$(jq '.accounts | length' "$CONFIG_FILE")" -eq 2 ]
 }
 
+@test "update --add-workspace warns about a missing folder and still adds it (issue #269)" {
+  setup_applied_accounts
+
+  run_gas update personal --add-workspace "$HOME/later"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"Workspace does not exist yet: $HOME/later"* ]]
+  [ "$(account_of personal | jq -c .workspaces)" = "[\"$HOME/workspace/personal\",\"$HOME/later\"]" ]
+}
+
 @test "update --remove-workspace takes the folder out and keeps its files (issue #224)" {
   setup_applied_accounts
   git init -q "$HOME/clients/repo"
   run_gas update personal --add-workspace "~/clients"
+  [[ "$stderr" != *"does not exist yet"* ]]
   [ "$(email_in "$HOME/clients/repo")" = "john@personal.com" ]
 
   # Written differently from the stored ~/clients.
@@ -215,4 +226,16 @@ assert_refused() {
   run_gas update personal --name x
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"error: Not initialized"* ]]
+}
+
+@test "update --name repairs an id that is another account's SSH alias (issue #266)" {
+  setup_applied_accounts
+  # An edited config.json: the lookup takes the id, whichever account is first.
+  STATE_JSON=$(jq '.accounts[0].ssh_alias = "work"' "$CONFIG_FILE")
+  save_state
+
+  run_gas update work --name job
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.accounts[].id]' "$CONFIG_FILE")" = '["personal","job"]' ]
+  [ "$(account_of job | jq -r .git_email)" = "john@work.com" ]
 }
