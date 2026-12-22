@@ -39,6 +39,7 @@
   ],
   "files": [
     "bin/",
+    "completions/",
     "git-auto-switch",
     "lib/",
     "LICENSE",

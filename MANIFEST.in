@@ -3,4 +3,5 @@ include README.md
 include VERSION
 include git-auto-switch
 include gas
+recursive-include completions gas.*
 recursive-include lib *.sh

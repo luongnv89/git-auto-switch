@@ -89,6 +89,7 @@ show_help() {
   _help_row "$c" "validate" "Validate configuration and check for issues. Options: --check-ssh (run SSH tests without prompting), --yes (assume yes), --no-prompt (skip optional checks), --json (for scripts)"
   _help_row "$c" "audit" "Audit repositories for identity mismatches (--fix to auto-fix, --json for scripts)"
   _help_row "$c" "current" "Show current active account for this directory (--json for scripts)"
+  _help_row "$c" "completion <shell>" "Print a completion script for bash, zsh or fish"
   _help_row "$c" "help [command]" "Show this help message, or the help of one command"
   _help_row "$c" "version" "Show version information"
   echo
@@ -170,6 +171,9 @@ show_command_help() {
       _help_command_head "gas current [--json]" "Show which account is active in the current directory, and whether the repository's email and origin remote match it. Piped output is one tab-separated 'field value' line per field. Exits 1 outside every workspace."
       _help_row "$c" "--json" "Print one JSON document: {directory, account, global, issues}"
       ;;
+    completion)
+      _help_command_head "gas completion <bash|zsh|fish>" "Print a script that completes commands, options and account ids in your shell. Needs no configuration; account ids appear once there is one and jq is installed."
+      ;;
     version)
       alias="--version, -v"
       _help_command_head "gas version" "Show the version of git-auto-switch."
@@ -184,6 +188,16 @@ show_command_help() {
     echo
     _help_title "ALIASES:"
     _help_row 4 "gas ${alias//, /, gas }"
+  fi
+  if [[ "$cmd" == "completion" ]]; then
+    echo
+    _help_title "SETUP:"
+    # shellcheck disable=SC2016  # printed for the user to copy
+    {
+      _help_row 8 "bash" 'Add to ~/.bashrc: eval "$(gas completion bash)"'
+      _help_row 8 "zsh" 'Add to ~/.zshrc, after compinit: eval "$(gas completion zsh)"'
+      _help_row 8 "fish" 'Add to ~/.config/fish/config.fish: gas completion fish | source'
+    }
   fi
   echo
   _help_title "GLOBAL OPTIONS:"

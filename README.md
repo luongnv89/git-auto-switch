@@ -115,6 +115,7 @@ the `make security-scan` secret-scan gate and state-file permissions.
 | `gas validate --yes` / `--no-prompt` | Assume yes / skip optional checks (CI/scripts) |
 | `gas validate --json` | Same, as one JSON document for scripts; never prompts |
 | `gas remove [id]` | Drop an account; prompts for a selection when no ID is given |
+| `gas completion <bash\|zsh\|fish>` | Print a script that completes commands, options and account ids ([setup](#shell-completion)) |
 | `gas help [command]` / `gas <command> --help` | List the commands, or show one command's usage and options |
 | `gas version` | Self-explanatory |
 | `gas --no-color <command>` | Run any command without color escape codes |
@@ -125,6 +126,30 @@ the `make security-scan` secret-scan gate and state-file permissions.
 the usage, every option and the alias (`ls` for `list`, `check` for `validate`,
 `whoami` for `current`). Help works before `gas init`, and a command that is
 asked for help does nothing else.
+
+### Shell completion
+
+`gas completion <shell>` prints a script that completes commands, options and,
+for `gas apply` and `gas remove`, account ids. Add one line to the startup file
+of your shell, then open a new terminal:
+
+```bash
+eval "$(gas completion bash)"    # bash: ~/.bashrc
+```
+
+```zsh
+eval "$(gas completion zsh)"     # zsh: ~/.zshrc, after the line that runs compinit
+```
+
+```fish
+gas completion fish | source     # fish: ~/.config/fish/config.fish
+```
+
+In bash, use `eval` as shown: `source <(gas completion bash)` loads nothing in
+the Bash 3.2 of macOS. The command needs no configuration. The ids are read from
+`~/.git-auto-switch/config.json` when you press Tab; without that file or `jq`,
+none are offered. The scripts are also in the `completions/` folder of the
+repository and of the npm and Python packages.
 
 ### Output and color
 
@@ -206,7 +231,7 @@ gas validate --json | jq -r '.checks[] | select(.status == "error").detail'
 |---|---|
 | `0` | Success. Also `gas current` in a workspace whose repository has a mismatch, and `gas validate` with warnings but no error |
 | `1` | The command failed: for example there is no configuration yet, `config.json` is invalid, or the account does not exist. Also a completed check that found a problem: `gas audit` found an issue (even if `--fix` repaired it) or could not audit a repository, `gas validate` found an error, or `gas current` ran outside every workspace or without any account configured |
-| `2` | Usage error: an unknown command or flag, an extra argument, or an empty account for `gas apply`. The error and a `hint:` are on stderr |
+| `2` | Usage error: an unknown command or flag, an extra argument, a missing or unknown shell for `gas completion`, or an empty account for `gas apply`. The error and a `hint:` are on stderr |
 
 With exit 1, `--json` still prints its document when the check completed. When the
 command could not run, stdout is empty, so test for that before you parse it.

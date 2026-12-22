@@ -178,6 +178,13 @@ main() {
         print_error "git-auto-switch script not found: $target"
         exit 1
       fi
+      # `completion` only prints a file and usually runs from a shell startup
+      # file, which would evaluate the install plan and stop at its prompt.
+      local command="${1:-}"
+      if [[ "$command" == "--no-color" ]]; then command="${2:-}"; fi
+      if [[ "$command" == "completion" ]]; then
+        exec bash "$target" "$@"
+      fi
       local rc=0
       ensure_dependencies launcher || rc=$?
       case "$rc" in
