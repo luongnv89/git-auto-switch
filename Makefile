@@ -35,12 +35,13 @@ version-check:
 	@bash scripts/check-version.sh
 
 ## Testing without a local bats install (containerized fallback).
-## Uses the pinned bats/bats image and adds git, jq, and an ssh client
+## Uses the pinned bats/bats image and adds git, jq, an ssh client, curl,
+## python3 (the PTY tests need it) and GNU tar (BusyBox tar has no -P)
 ## inside the container, so this works from a clean checkout with only
 ## Docker installed.
 test-docker:
 	@echo "Running tests in container (bats/bats:$(BATS_VERSION))..."
-	@docker run --rm --entrypoint sh -v "$(CURDIR):/code" -w /code bats/bats:$(BATS_VERSION) -c "apk add --no-cache git jq openssh-client >/dev/null && git config --global --add safe.directory /code && bats test/"
+	@docker run --rm --entrypoint sh -v "$(CURDIR):/code" -w /code bats/bats:$(BATS_VERSION) -c "apk add --no-cache git jq openssh-client curl python3 tar >/dev/null && git config --global --add safe.directory /code && bats test/"
 
 ## Check dependencies
 check-deps:

@@ -82,8 +82,8 @@ sudo /tmp/bats-core/install.sh /usr/local
 ```
 
 No bats and can't install? Run the same suite containerized — only
-Docker is needed (git, jq, and an ssh client are added inside the
-container for you):
+Docker is needed (git, jq, an ssh client, curl, python3, and GNU tar are
+added inside the container for you):
 
 ```bash
 make test-docker
