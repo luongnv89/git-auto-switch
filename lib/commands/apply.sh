@@ -206,6 +206,14 @@ _apply_repo_ssh_alias() {
     log_info "SSH alias '$ssh_alias' already present in $SSH_CONFIG"
   elif [[ "$dry_run" == "true" ]]; then
     log_info "[dry-run] Would refresh $SSH_CONFIG (SSH alias '$ssh_alias' missing)"
+    # The refresh drops the old aliases from the managed block, and step 3 needs
+    # to know which (issue #227). Same precheck as the real branch, but with its
+    # own text: this path never asks.
+    GAS_NO_PROMPT=true gas_ssh_managed_block_precheck >/dev/null 2>&1
+    local removed
+    while IFS= read -r removed; do
+      [[ -z "$removed" ]] || log_info "[dry-run] Would remove alias '$removed' from the managed block (not in config.json)"
+    done <<< "$GAS_REMOVED_SSH_ALIASES"
   else
     log_info "SSH alias '$ssh_alias' missing — refreshing $SSH_CONFIG"
     # Issue #110: this path is deliberately non-interactive (the historical

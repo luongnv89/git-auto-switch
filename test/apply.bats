@@ -2027,3 +2027,25 @@ setup_removed_aliases_fixture() {
   [ "$status" -eq 0 ]
   [ "$(git remote get-url origin)" = "git@gh-personal:user/old.git" ]
 }
+
+@test "gas apply <id> --dry-run agrees with the real run when the user maps a removed alias to another host (issue #227)" {
+  setup_removed_aliases_fixture
+  # The user's own entry is below the managed one, so ssh used that one so far.
+  printf '\nHost gh-old\n  HostName gitlab.corp.net\n' >> "$SSH_CONFIG"
+  cd "$OLD_REPO"
+  local before mode
+  before=$(home_snapshot)
+
+  for mode in --dry-run --yes; do
+    run_gas apply personal "$mode"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Leaving non-GitHub host 'gh-old' unchanged in $OLD_REPO"* ]] || { echo "$mode: $output"; return 1; }
+    [[ "$output" != *"normalize origin"* ]]
+    [ "$(git remote get-url origin)" = "git@gh-old:user/old.git" ]
+    if [[ "$mode" == --dry-run ]]; then
+      [ "$(home_snapshot)" = "$before" ]
+      [[ "$output" == *"[dry-run] Would remove alias 'internal' from the managed block"* ]]
+      [[ "$output" == *"[dry-run] Would remove alias 'gh-old' from the managed block"* ]]
+    fi
+  done
+}
