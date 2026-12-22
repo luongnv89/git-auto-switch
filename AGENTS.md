@@ -26,7 +26,7 @@ Agent instructions: this file is the cross-agent source of truth;
 - Never: `--no-verify` on commit or push (CI re-runs both hook stages), commit secrets, push to `main`
 - Never run `gas init`, `gas apply`, `gas add` or `make install` with your real `HOME`: they rewrite `~/.ssh/config`, `~/.gitconfig` and the global `core.hooksPath`. Use `scripts/e2e_test.sh` or a bats test
 - `set -euo pipefail` lives only in scripts that run as a process (`git-auto-switch`, `lib/bootstrap.sh`, `scripts/*.sh`) and in the hook `lib/generators/hooks.sh` emits; other modules under `lib/` never call `set`, and use `return` for errors (`exit` only for fatal top-level paths). `install-curl.sh` handles errors per command, with no global `set -e`
-- Keep Bash 3.2 compatible (macOS system bash): no `declare -A`, `mapfile` or `${var,,}`; guard empty arrays under `set -u` (`lib/bootstrap_detect.sh` shows the `:-` form)
+- Keep Bash 3.2 compatible (macOS system bash): no `declare -A`, `mapfile` or `${var,,}`; guard empty arrays under `set -u` (`lib/bootstrap_detect.sh` shows the `:-` form). CI runs Linux only, so check shell changes on a Mac (`CONTRIBUTING.md`, "macOS check") or say in the PR that nobody did
 - Ask first: a new runtime dependency (the packages declare none), renaming a `gas` subcommand or flag (see `README.md`)
 
 ## Done when
