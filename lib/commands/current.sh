@@ -44,7 +44,12 @@ cmd_current() {
     _current_json
   else
     if [[ -z "$index" ]]; then
-      log_warn "No account configured for this directory: the global Git identity applies"
+      if [[ $(get_account_count) -eq 0 ]]; then
+        log_warn "No accounts configured: the global Git identity applies"
+        log_hint "run 'gas add' to add an account"
+      else
+        log_warn "No account configured for this directory: the global Git identity applies"
+      fi
     fi
     if style_is_boxed; then
       _current_boxed
