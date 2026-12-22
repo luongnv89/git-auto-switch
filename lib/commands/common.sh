@@ -82,9 +82,12 @@ parse_flags() {
       #   --check-ssh  run the SSH connection test without prompting
       #   --yes, -y    assume "yes" for optional prompts (runs the SSH test)
       #   --no-prompt  never prompt; skip optional interactive checks
+      #   --json       print one JSON document instead of the box or records;
+      #                never prompts either
       GAS_VALIDATE_CHECK_SSH=false
       GAS_VALIDATE_ASSUME_YES=false
       GAS_VALIDATE_NO_PROMPT=false
+      GAS_JSON=false
 
       while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -97,8 +100,11 @@ parse_flags() {
           --no-prompt)
             GAS_VALIDATE_NO_PROMPT=true
             ;;
+          --json)
+            GAS_JSON=true
+            ;;
           *)
-            _parse_other_arg validate "$1" "--check-ssh, --yes, --no-prompt, --help"
+            _parse_other_arg validate "$1" "--check-ssh, --yes, --no-prompt, --json, --help"
             return 0
             ;;
         esac
@@ -244,18 +250,16 @@ print_summary() {
       ;;
     validate)
       local errors="$1" warnings="$2"
-      echo
-      echo "========================================"
+      # On stderr: stdout holds only the checks.
+      local counts
+      counts="$(count_label "$errors" error), $(count_label "$warnings" warning)"
       if [[ $errors -eq 0 ]]; then
-        log_success "Validation passed: $errors errors, $warnings warnings"
-      else
-        log_error "Validation failed: $errors errors, $warnings warnings"
-        echo
-        echo "Run 'git-auto-switch apply' to fix configuration issues"
-        return 1
+        _log_line 2 low "$(style_glyph ok)" "" "Validation passed: $counts"
+        return 0
       fi
-
-      return 0
+      log_error "Validation failed: $counts"
+      log_hint "run 'gas apply' to fix configuration issues"
+      return 1
       ;;
     apply)
       local account_count="$1"

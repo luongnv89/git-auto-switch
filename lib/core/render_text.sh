@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Text layer of the render primitives (issue #215): escapes untrusted text,
-# measures it in terminal cells, and wraps or cuts it to a width.
+# measures it in terminal cells, and wraps or cuts it to a width. Also prints
+# the plain records for pipes.
 #
 # Results come back in GAS_R_LINES / GAS_R_LINEW (wrapped lines and their
 # widths) and GAS_R_OUT / GAS_R_CELLS (one cut line), without a subshell.
@@ -173,4 +174,18 @@ _render_cut() {
     fi
   fi
   GAS_R_OUT+="$GAS_R_MORE" GAS_R_CELLS=$((GAS_R_CELLS + 1))
+}
+
+# render_plain_row <value>... — prints one tab-separated record for a pipe.
+# The bytes do not depend on the width or the locale; a tab or newline in a
+# value becomes \x09 or \x0A, so the field count is always the argument count.
+render_plain_row() {
+  local value out="" sep="" tab='\x09' newline='\x0A'
+  for value in "$@"; do
+    value=${value//$'\t'/"$tab"}
+    value=${value//$'\n'/"$newline"}
+    out+="$sep$(style_escape "$value")"
+    sep=$'\t'
+  done
+  printf '%s\n' "$out"
 }

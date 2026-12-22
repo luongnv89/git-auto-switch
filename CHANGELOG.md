@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scripts (issues #216, #217)
 
 ### Changed
+- `gas validate` draws one box with a section for the state, each account and
+  the hook, and prints one tab-separated record per check when piped, instead of
+  the log lines and the `====` summary. `--json` prints one JSON document and
+  never prompts. The `Validation passed`/`Validation failed` line is now on
+  stderr. Every problem in the state or the hook counts as its own error, a kept
+  `core.hooksPath` that is not the one of `gas` counts as a warning, and an
+  error without any account now exits 1 (issue #219)
 - `gas list` draws a boxed table on a terminal and prints one tab-separated
   record per account when piped, instead of the indented text. Without
   accounts, its message is now on stderr (issue #216)

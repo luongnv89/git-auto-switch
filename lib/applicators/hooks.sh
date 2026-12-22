@@ -73,7 +73,8 @@ configure_global_hooks() {
   log_info "Configured global hooks path: $HOOKS_DIR"
 }
 
-# Validate hook installation
+# Validate hook installation. Logs one message per problem, because gas validate
+# turns each into a check.
 validate_hook() {
   local errors=0
 
@@ -81,11 +82,8 @@ validate_hook() {
   if [[ ! -f "$HOOKS_DIR/pre-commit" ]]; then
     log_error "Pre-commit hook not found: $HOOKS_DIR/pre-commit"
     ((errors++))
-  fi
-
-  # Check hook is executable
-  if [[ ! -x "$HOOKS_DIR/pre-commit" ]]; then
-    log_error "Pre-commit hook is not executable"
+  elif [[ ! -x "$HOOKS_DIR/pre-commit" ]]; then
+    log_error "Pre-commit hook is not executable: $HOOKS_DIR/pre-commit"
     ((errors++))
   fi
 
@@ -96,12 +94,10 @@ validate_hook() {
   local hooks_path
   hooks_path=$(git config --global core.hooksPath 2>/dev/null || echo "")
   if [[ -z "$hooks_path" ]]; then
-    log_error "Global hooks path not configured"
-    log_error "  Expected: $HOOKS_DIR"
+    log_error "Global hooks path not configured, expected: $HOOKS_DIR"
     ((errors++))
   elif [[ "$hooks_path" != "$HOOKS_DIR" ]]; then
-    log_warn "Global core.hooksPath is '$hooks_path' (preserved), not $HOOKS_DIR"
-    log_info "Managed workspaces still get the gas hook via their includeIf gitconfig."
+    log_warn "Global core.hooksPath is '$hooks_path' (preserved), not $HOOKS_DIR; only managed workspaces get the gas hook, via their includeIf gitconfig"
   fi
 
   return $errors
