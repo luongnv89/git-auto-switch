@@ -116,8 +116,8 @@ _apply_rewrite_remotes() {
 
 # Apply a single account's identity to the current git repository.
 # The argument may be either the account ID or the account's SSH alias.
-# Sets local user.name/user.email and rewrites the origin remote to use
-# the SSH alias. If the alias is missing from ~/.ssh/config it is added,
+# Sets local user.name/user.email and core.sshCommand, and rewrites the origin
+# remote to use the SSH alias. If the alias is missing from ~/.ssh/config it is added,
 # so this works even when the user has never run a system-wide apply.
 apply_to_current_repo() {
   local key="$1"
@@ -159,7 +159,7 @@ apply_to_current_repo() {
   # GAS_DRY_RUN global (issue #110); nothing between parse_flags and these
   # calls mutates it, so it matches the local captured above.
   _apply_repo_ssh_alias "$id" "$ssh_alias" "$ssh_key_path"
-  _apply_repo_git_identity "$repo_root" "$git_name" "$git_email"
+  _apply_repo_git_identity "$repo_root" "$git_name" "$git_email" "$ssh_key_path"
   _apply_repo_origin_remote "$repo_root" "$ssh_alias"
   _apply_repo_summary "$repo_root" "$id" "$ssh_alias" "$git_name <$git_email>"
 }
@@ -206,11 +206,11 @@ _apply_repo_ssh_alias() {
   fi
 }
 
-# _apply_repo_git_identity <repo_root> <git_name> <git_email> —
-# apply_to_current_repo's Step 2/3 local Git identity (issue #183), moved
-# verbatim.
+# _apply_repo_git_identity <repo_root> <git_name> <git_email> <ssh_key_path> —
+# apply_to_current_repo's Step 2/3 local Git identity (issue #183) and the SSH
+# command that goes with it (issue #258).
 _apply_repo_git_identity() {
-  local repo_root="$1" git_name="$2" git_email="$3"
+  local repo_root="$1" git_name="$2" git_email="$3" ssh_key_path="$4"
   local dry_run="${GAS_DRY_RUN:-false}"
 
   # Set local Git identity for this repository.
@@ -222,6 +222,7 @@ _apply_repo_git_identity() {
     git -C "$repo_root" config user.email "$git_email"
     log_success "Set local Git identity: $git_name <$git_email>"
   fi
+  set_repo_ssh_command "$repo_root" "$ssh_key_path"
 }
 
 # _apply_repo_origin_remote <repo_root> <ssh_alias> — apply_to_current_repo's
