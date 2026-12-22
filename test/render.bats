@@ -357,6 +357,27 @@ EOF
   [[ "${lines[3]}" == *$' \xe2\x82\xac '* ]]
 }
 
+@test "combining marks, emoji, symbols and wide characters have the right cell width" {
+  write_box_script <<'EOF'
+_render_env
+# e + U+0301, U+1F389, U+231A, U+26A0
+for text in $'e\xcc\x81' $'\xf0\x9f\x8e\x89' $'\xe2\x8c\x9a' $'\xe2\x9a\xa0'; do
+  _render_split "$text" 10
+  echo "${#GAS_R_LINES[@]} ${GAS_R_LINEW[0]} ${GAS_R_LINES[0]}"
+done
+# Two wide characters in 2 cells: the first leaves no room for the ellipsis.
+_render_cut $'\xe6\x97\xa5\xe6\x9c\xac' 2
+echo "$GAS_R_CELLS $GAS_R_OUT"
+EOF
+  run env LC_ALL=C.UTF-8 bash "$BOX"
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = $'1 1 e\xcc\x81' ]
+  [ "${lines[1]}" = $'1 2 \xf0\x9f\x8e\x89' ]
+  [ "${lines[2]}" = $'1 2 \xe2\x8c\x9a' ]
+  [ "${lines[3]}" = $'1 2 \xe2\x9a\xa0' ]
+  [ "${lines[4]}" = $'1 \xe2\x80\xa6' ]
+}
+
 @test "plain records keep their field count and do not depend on width or locale" {
   write_box_script <<'EOF'
 render_plain_row "id" $'a\tb' "" $'line\nbreak\n' $'\033[31mred' "José" ""
