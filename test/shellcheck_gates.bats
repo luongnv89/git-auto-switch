@@ -6,14 +6,26 @@ load test_helper
 
 # shellcheck_hooks - one line per pre-commit hook with the id shellcheck: its
 # `files` pattern without the quotes, a tab, and its `args`.
+#
+# When a PR changes the hook config, scripts/base-hook-gate.py puts the base
+# branch's copy on disk before pre-commit runs this suite, so read the config
+# under test from HEAD there. pre-commit sets PRE_COMMIT_TO_REF only when it
+# checks a range of commits (that gate, a push); any other run reads the file on
+# disk, so that an uncommitted edit is tested.
 shellcheck_hooks() {
+  local config
+  if [[ -n "${PRE_COMMIT_TO_REF:-}" ]]; then
+    config="$(git -C "$PROJECT_ROOT" show HEAD:.pre-commit-config.yaml)" || return 1
+  else
+    config="$(< "$PROJECT_ROOT/.pre-commit-config.yaml")" || return 1
+  fi
   awk '
     function flush() { if (files != "") print files "\t" args; files = args = "" }
     $1 == "-" { flush(); in_hook = ($2 == "id:" && $3 == "shellcheck") }
     in_hook && $1 == "files:" { files = $2; gsub(/^\047|\047$/, "", files) }
     in_hook && $1 == "args:" { args = $0 }
     END { flush() }
-  ' "$PROJECT_ROOT/.pre-commit-config.yaml"
+  ' <<< "$config"
 }
 
 @test "make lint fails when the Bash completion script has a ShellCheck finding" {
@@ -36,12 +48,13 @@ shellcheck_hooks() {
 
 @test "the pre-commit ShellCheck hooks check the same files as make lint" {
   command -v make > /dev/null || skip "make is not installed"
-  local linted hooked
+  local linted hooks hooked
   linted="$(cd "$PROJECT_ROOT" && printf '%s\n' 'include Makefile' \
     'print-scripts: ; @printf "%s\n" $(SCRIPTS)' \
     | make -s --no-print-directory -f - print-scripts | sort)"
+  hooks="$(shellcheck_hooks)"
   hooked="$(git -C "$PROJECT_ROOT" ls-files \
-    | grep -E -f <(shellcheck_hooks | cut -f 1) | sort)"
+    | grep -E -f <(cut -f 1 <<< "$hooks") | sort)"
 
   [[ $'\n'"$hooked"$'\n' == *$'\n'"completions/gas.bash"$'\n'* ]]
   diff <(printf '%s\n' "$linted") <(printf '%s\n' "$hooked")
@@ -50,12 +63,13 @@ shellcheck_hooks() {
 # make lint fails on every severity, so a filter on this hook would let through
 # findings that make lint rejects, such as an unquoted variable (info).
 @test "the ShellCheck hook for the Bash completion script has no severity filter" {
-  local pattern args matched=0
+  local hooks pattern args matched=0
+  hooks="$(shellcheck_hooks)"
   while IFS=$'\t' read -r pattern args; do
     if grep -q -E "$pattern" <<< "completions/gas.bash"; then
       matched=$((matched + 1))
       [[ "$args" != *severity* && "$args" != *"-S"* ]]
     fi
-  done < <(shellcheck_hooks)
+  done <<< "$hooks"
   [ "$matched" -eq 1 ]
 }
