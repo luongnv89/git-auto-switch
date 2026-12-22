@@ -19,6 +19,7 @@ _gas() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
   local commands="init add update remove list apply validate audit current completion help version"
   local command="" argument="" flags="" values="" option="" i candidate
+  COMPREPLY=()
 
   # The first word that is not the global flag is the command; the first
   # non-flag word after it is its argument. `option` is the last word when it is
@@ -30,6 +31,14 @@ _gas() {
       fi
     elif [[ -n "$option" ]]; then
       option=""
+      # Bash 4+ splits an unquoted value at '@' (COMP_WORDBREAKS): name, @,
+      # domain. With the cursor still in that value there is nothing to offer.
+      while [[ "${COMP_WORDS[i]}" == "@" || "${COMP_WORDS[i + 1]}" == "@" ]]; do
+        i=$((i + 1))
+        if ((i == COMP_CWORD)); then
+          return 0
+        fi
+      done
     else
       case "$command ${COMP_WORDS[i]}" in
         "update --name"|"update --git-name"|"update --git-email"|"update --add-workspace"|"update --remove-workspace")
@@ -41,7 +50,6 @@ _gas() {
     fi
   done
 
-  COMPREPLY=()
   if [[ -n "$option" ]]; then
     if [[ "$option" == *-workspace ]]; then
       # Bash 3.2 has no compopt; there, a folder gets no trailing slash.
