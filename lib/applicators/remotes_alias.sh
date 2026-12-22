@@ -146,3 +146,50 @@ ssh_key_path_for_alias() {
   ssh_key_path_for_alias_set "$1"
   printf '%s\n' "$SSH_KEY_PATH_RESULT"
 }
+
+# _remote_host_is_github <url> — true when the host part of a remote URL is
+# github.com, one of its subdomains, or a name like github.com-work (a common
+# ssh-config alias). The path never counts: gitlab.com:o/github.com-tools is
+# not a GitHub remote, and neither is github.company.com.
+_remote_host_is_github() {
+  local host="$1"
+  if [[ "$host" == *"://"* ]]; then
+    host="${host#*://}"
+    host="${host%%/*}"
+    host="${host##*@}"
+  fi
+  # scp-style user@host:path, or the port of a URL host.
+  host="${host%%:*}"
+  host="${host##*@}"
+  case "$host" in
+    */*) return 1 ;;
+    github.com|*.github.com|github.com[-_]*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# remote_fits_account <origin_url> <ssh_alias> — the remote check `gas audit`
+# and `gas current` share: fails when origin is a GitHub remote that does not
+# go through the account's SSH alias. An empty URL and a non-GitHub host pass.
+# GAS_REMOTE_OTHER_ALIAS = the other GitHub alias the URL uses, if any.
+remote_fits_account() {
+  local origin_url="$1" ssh_alias="$2"
+  GAS_REMOTE_OTHER_ALIAS=""
+  if [[ -z "$origin_url" ]]; then
+    return 0
+  fi
+  # Same exact-host match as rewrite_repo_remotes: an alias that only appears
+  # inside another host or in the path is not this account's remote.
+  if [[ "$origin_url" == "git@$ssh_alias:"* || "$origin_url" == "ssh://git@$ssh_alias/"* ]]; then
+    return 0
+  fi
+  if _remote_host_is_github "$origin_url"; then
+    return 1
+  fi
+  # Issue #71: detect remotes using any other GitHub alias. Only this
+  # account's alias counts as known here, so another account's is reported too.
+  # The helper returns 1 when there is none; || true keeps set -e from ending
+  # the command there.
+  GAS_REMOTE_OTHER_ALIAS=$(unknown_alias_in_remote "$origin_url" "$ssh_alias" || true)
+  [[ -z "$GAS_REMOTE_OTHER_ALIAS" ]]
+}
