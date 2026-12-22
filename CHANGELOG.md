@@ -94,6 +94,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Git could not write the repository's configuration, for example because it is
   locked: they warn that the remote is left unchanged, and the `gas apply`
   summary counts the repository as broken (issue #242)
+- The hint of `gas current` for a GitHub remote that `gas audit --fix` leaves
+  unchanged, such as `https://me@github.com/o/r.git` or
+  `git@github.com-work:o/r.git`, is now the `git remote set-url` command that
+  repairs it (issue #238)
 
 ## [0.4.0] - 2026-12-20
 

@@ -327,7 +327,9 @@ Same scan, but:
 
 It then checks each repository again: an issue it could not repair is reported
 as not fixed, and is not counted as fixed. When the wrong email comes from your
-global Git config, `gas apply` is what repairs it.
+global Git config, `gas apply` is what repairs it. Other ways to write a GitHub
+address, such as `https://me@github.com/org/repo.git`, are reported but left
+unchanged: run `gas current` in that repository for the command that repairs it.
 
 ### Clone a new repo under the right account
 
