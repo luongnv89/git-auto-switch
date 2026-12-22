@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gas completion <bash|zsh|fish>` prints a script that completes commands,
   options and account ids. The scripts are in `completions/`, and the npm and
   Python packages include them (issue #222)
+- `make lint` and the pre-commit ShellCheck hook also check the Bash completion
+  script (issue #257)
 
 ### Changed
 - `gas validate` draws one box with a section for the state, each account and

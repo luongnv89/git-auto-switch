@@ -25,9 +25,11 @@ repos:
     hooks:
       - id: ruff
 
-  # Shell lint gate: same file set and baseline as `make lint`
-  # (Makefile SCRIPTS: entry point, install-curl.sh, lib/**/*.sh,
-  # scripts/*.sh).
+  # Shell lint gate: together, the two hooks check the same files as
+  # `make lint` (Makefile SCRIPTS); test/shellcheck_gates.bats compares them.
+  # The first needs --severity=warning: pre-commit passes only the changed
+  # files, and ShellCheck reports a sourced file it was not given as info
+  # (SC1091). The completion script sources nothing, so it has no such filter.
   # test/*.bats is intentionally excluded — shellcheck's bats-aware rules
   # (e.g. SC2314) disagree with the suite's established style.
   - repo: https://github.com/shellcheck-py/shellcheck-py
@@ -36,6 +38,9 @@ repos:
       - id: shellcheck
         files: '^(git-auto-switch|install-curl\.sh|lib/.+\.sh|scripts/.+\.sh)$'
         args: ["--source-path=lib", "--severity=warning"]
+      - id: shellcheck
+        name: shellcheck (Bash completion)
+        files: '^completions/.+\.bash$'
 
   # Secret scan gate: staged changes only. The CI security job scans the
   # full git history.

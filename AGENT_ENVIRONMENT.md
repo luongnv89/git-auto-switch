@@ -45,7 +45,7 @@ gitignored). Runtime state lives under `~/.git-auto-switch/`.
 
 ## Recorded build/test commands
 
-- `make lint` — ShellCheck over `git-auto-switch`, `install-curl.sh`, `lib/**/*.sh`, `scripts/*.sh`, plus `scripts/check-module-lines.sh` (400-line ceiling across `lib/**/*.sh`); the `node --check` gate for the npm launcher runs in the pre-commit/CI hook stage
+- `make lint` — ShellCheck over `git-auto-switch`, `install-curl.sh`, `completions/gas.bash`, `lib/**/*.sh`, `scripts/*.sh`, plus `scripts/check-module-lines.sh` (400-line ceiling across `lib/**/*.sh`); the `node --check` gate for the npm launcher runs in the pre-commit/CI hook stage
 - `bash scripts/run-bats.sh` — full bats suite, files in parallel (~45 s)
 - `make test` — same suite serially (`bats test/`); one file: `bats test/<command>.bats`
 - `pre-commit run pytest --all-files` — Python launcher tests (pytest is not installed system-wide)

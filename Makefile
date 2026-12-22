@@ -1,7 +1,7 @@
 .PHONY: all lint test test-docker clean check-deps help install coverage version-check security-scan security-setup
 
 SHELL := /bin/bash
-SCRIPTS := git-auto-switch install-curl.sh lib/bootstrap.sh lib/bootstrap_output.sh lib/bootstrap_detect.sh lib/bootstrap_install.sh $(wildcard lib/**/*.sh) $(wildcard scripts/*.sh)
+SCRIPTS := git-auto-switch install-curl.sh completions/gas.bash lib/bootstrap.sh lib/bootstrap_output.sh lib/bootstrap_detect.sh lib/bootstrap_install.sh $(wildcard lib/**/*.sh) $(wildcard scripts/*.sh)
 
 # Pinned bats version (F-TEST-004): local installs, CI, and the
 # bats/bats image used by `make test-docker` must all agree on this.
