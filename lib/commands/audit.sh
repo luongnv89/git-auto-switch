@@ -8,6 +8,15 @@
 _GAS_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$_GAS_REPO_ROOT/lib/commands/common.sh"
 
+# The scan collects its result in these globals, reset per invocation, and one
+# renderer prints them at the end (issue #218). One entry per repository:
+#   GAS_AUDIT_ACCOUNT, GAS_AUDIT_PATH, GAS_AUDIT_STATUS (ok, warning, fixed,
+#   excluded or error), GAS_AUDIT_NOTE (why it was not checked) and
+#   GAS_AUDIT_END (the number of issues found up to and including it).
+# One entry per issue, in repository order:
+#   GAS_AUDIT_KIND (email or remote), GAS_AUDIT_EXPECTED, GAS_AUDIT_ACTUAL,
+#   GAS_AUDIT_UNKNOWN (the unconfigured alias a remote uses, if any) and
+#   GAS_AUDIT_REPAIRED (true or false).
 cmd_audit() {
   parse_flags audit "$@"
   if [[ "$GAS_HELP_SHOWN" == true ]]; then
@@ -19,48 +28,51 @@ cmd_audit() {
     die "Not initialized. Run 'git-auto-switch init' first."
   fi
 
-  local account_count
+  # stdout carries only the report; progress goes to stderr.
+  local GAS_LOG_FD=2
+  local account_count i j
   account_count=$(get_account_count)
+
+  GAS_AUDIT_FAILED=0 GAS_AUDIT_FIXED=0
+  GAS_AUDIT_ACCOUNT=() GAS_AUDIT_PATH=() GAS_AUDIT_STATUS=() GAS_AUDIT_NOTE=()
+  GAS_AUDIT_END=() GAS_AUDIT_KIND=() GAS_AUDIT_EXPECTED=() GAS_AUDIT_ACTUAL=()
+  GAS_AUDIT_UNKNOWN=() GAS_AUDIT_REPAIRED=()
 
   if [[ $account_count -eq 0 ]]; then
     log_warn "No accounts configured"
+    log_hint "run 'gas add' to add an account"
+    if [[ "$GAS_JSON" == true ]]; then
+      _audit_json
+    fi
     return 0
   fi
-
-  print_summary banner "Repository Audit"
-
-  # Counters the per-repo step increments: named globals reset per invocation
-  # (issue #112), the same collector pattern as GAS_REMOVED_* in cmd_apply.
-  GAS_AUDIT_TOTAL=0
-  GAS_AUDIT_ISSUES=0
-  GAS_AUDIT_FAILED=0
 
   _audit_collect_aliases "$account_count"
 
   for ((i=0; i<account_count; i++)); do
     # Single jq projection: all fields + workspaces in one call (F-PERF-003)
     read_account_fields "$i"
-    local name="$ACCT_NAME" ssh_alias="$ACCT_SSH_ALIAS" git_email="$ACCT_GIT_EMAIL"
-
-    echo
-    log_info "Auditing account: $name"
-
-    # Process all workspaces for this account
-    local workspaces_count=${#ACCT_WORKSPACES[@]}
-
-    for ((j=0; j<workspaces_count; j++)); do
-      _audit_workspace "${ACCT_WORKSPACES[$j]}" "$ssh_alias" "$git_email"
+    log_info "Auditing account: $ACCT_NAME"
+    for ((j=0; j<${#ACCT_WORKSPACES[@]}; j++)); do
+      _audit_workspace "${ACCT_WORKSPACES[$j]}"
     done
   done
 
-  print_summary audit "$GAS_AUDIT_TOTAL" "$GAS_AUDIT_ISSUES" "$GAS_AUDIT_FAILED" "${GAS_AUDIT_FIX:-false}"
+  if [[ "$GAS_JSON" == true ]]; then
+    _audit_json
+  elif style_is_boxed; then
+    _audit_boxed
+  else
+    _audit_plain
+  fi
+  _audit_close
 }
 
 # _audit_collect_aliases <account_count> — build the list of all configured
 # SSH aliases for unknown-alias detection (issue #71) into
-# GAS_AUDIT_ALL_ALIASES (issue #112): moved out of cmd_audit verbatim, from
-# the cached account projections — no per-account jq fork (issue #121);
-# load_state has already warmed the projection cache.
+# GAS_AUDIT_ALL_ALIASES (issue #112), from the cached account projections —
+# no per-account jq fork (issue #121); load_state has already warmed the
+# projection cache.
 _audit_collect_aliases() {
   local account_count="$1" a
   GAS_AUDIT_ALL_ALIASES=""
@@ -70,12 +82,10 @@ _audit_collect_aliases() {
   done
 }
 
-# _audit_workspace <workspace> <ssh_alias> <git_email> — audit every repository
-# inside one workspace (issue #113): the per-workspace body of cmd_audit's
-# loop, moved so the command stays at nesting ≤ 3 (loop `continue` becomes
-# `return 0`, the same transformation issue #112 applied to _audit_repo).
+# _audit_workspace <workspace> — audit every repository inside one workspace
+# of the account in ACCT_*.
 _audit_workspace() {
-  local workspace="$1" ssh_alias="$2" git_email="$3"
+  local workspace="$1"
 
   local expanded_workspace
   expanded_workspace=$(expand_path "$workspace")
@@ -99,28 +109,25 @@ _audit_workspace() {
   # Issue #116: in fix mode, pre-compute this workspace's access-probe
   # verdicts in bounded parallel batches so the per-repo fixes below
   # never block on serial ls-remote round trips.
-  if [[ "${GAS_AUDIT_FIX:-false}" == true ]]; then
-    gas_prime_probe_verdicts "$repos" "$ssh_alias"
+  if [[ "$GAS_AUDIT_FIX" == true ]]; then
+    gas_prime_probe_verdicts "$repos" "$ACCT_SSH_ALIAS"
   fi
 
   local repo
   while IFS= read -r repo; do
-    _audit_repo "$repo" "$ssh_alias" "$git_email" "${GAS_AUDIT_ALL_ALIASES:-}"
+    _audit_repo "$repo"
   done <<< "$repos"
 }
 
-# _audit_repo <repo> <ssh_alias> <git_email> <all_aliases> — one repository's
-# audit step (issue #112): the per-repo body of cmd_audit's repo loop, moved
-# verbatim (loop `continue` becomes `return 0`). The counters are the
-# GAS_AUDIT_* globals cmd_audit resets per invocation.
+# _audit_repo <repo> — check one repository, fix it in fix mode, and record
+# the result.
 _audit_repo() {
-  local repo="$1" ssh_alias="$2" git_email="$3" all_aliases="$4"
-
-  ((GAS_AUDIT_TOTAL++)) || true
+  local repo="$1" first=${#GAS_AUDIT_KIND[@]} state=ok
 
   # Issue #74: respect .gas-exclude — skip excluded repos entirely
   if repo_is_excluded "$repo"; then
     log_info "Skipped excluded repository: $repo (.gas-exclude present)"
+    _audit_add_repo "$repo" excluded ".gas-exclude present"
     return 0
   fi
 
@@ -129,110 +136,261 @@ _audit_repo() {
 
   if ! cd "$repo"; then
     log_warn "Cannot access repository: $repo (skipping)"
-    ((GAS_AUDIT_FAILED++)) || true
+    _audit_add_repo "$repo" error "cannot access the repository"
     return 0
   fi
 
-  # Check email configuration
-  local repo_email
-  repo_email=$(git config user.email 2>/dev/null || echo "")
-
-  # Check remote URL
-  local origin_url
-  origin_url=$(git remote get-url origin 2>/dev/null || echo "")
-
-  local email_ok=true
-
-  # Validate email
-  if [[ -z "$repo_email" ]]; then
-    email_ok=false
-  elif [[ "$repo_email" != "$git_email" ]]; then
-    email_ok=false
-  fi
-
-  # Validate remote (should use SSH alias)
-  _audit_check_remote "$origin_url" "$ssh_alias" "$all_aliases"
-  local remote_ok="$GAS_AUDIT_REMOTE_OK"
-  origin_url="$GAS_AUDIT_ORIGIN_URL"
-
-  # Report and optionally fix issues
-  if [[ "$email_ok" == false || "$remote_ok" == false ]]; then
-    ((GAS_AUDIT_ISSUES++)) || true
-    echo
+  _audit_check_repo
+  if [[ ${#GAS_AUDIT_KIND[@]} -gt $first ]]; then
     log_warn "Issues in: $repo"
-
-    if [[ "$email_ok" == false ]]; then
-      _audit_report_email "$repo_email" "$git_email"
-    fi
-
-    if [[ "$remote_ok" == false ]]; then
-      _audit_report_remote "$repo" "$ssh_alias" "$origin_url"
-    fi
+    state=fixed
+    _audit_handle_issues "$repo" "$first" || state=warning
   fi
 
   if ! cd "$current_dir"; then
     log_warn "Failed to return to directory: $current_dir after auditing $repo"
-    ((GAS_AUDIT_FAILED++)) || true
+    _audit_add_repo "$repo" error "cannot return to $current_dir"
     return 0
+  fi
+  _audit_add_repo "$repo" "$state" ""
+}
+
+# _audit_add_repo <repo> <status> <note> — records one repository, after its
+# issues.
+_audit_add_repo() {
+  local n=${#GAS_AUDIT_PATH[@]}
+  GAS_AUDIT_ACCOUNT[n]="$ACCT_ID"
+  GAS_AUDIT_PATH[n]="$1"
+  GAS_AUDIT_STATUS[n]="$2"
+  GAS_AUDIT_NOTE[n]="$3"
+  GAS_AUDIT_END[n]=${#GAS_AUDIT_KIND[@]}
+  if [[ "$2" == error ]]; then
+    GAS_AUDIT_FAILED=$((GAS_AUDIT_FAILED + 1))
   fi
 }
 
-# _audit_check_remote <origin_url> <ssh_alias> <all_aliases> — validate one
-# repo's origin URL against the account's SSH alias (issue #113: moved out of
-# _audit_repo's nested branches, early-return guards). Bash returns one status,
-# so the two results ride the named globals the same way GAS_REWRITE_RESULT
-# does: GAS_AUDIT_REMOTE_OK (true/false) and GAS_AUDIT_ORIGIN_URL (the URL,
-# carrying the "[unknown alias: X]" stash when issue #71 detected one).
-_audit_check_remote() {
-  local origin_url="$1" ssh_alias="$2" all_aliases="$3"
-  GAS_AUDIT_REMOTE_OK=true
-  GAS_AUDIT_ORIGIN_URL="$origin_url"
+# _audit_add_issue <kind> <expected> <actual> <unknown alias>
+_audit_add_issue() {
+  local n=${#GAS_AUDIT_KIND[@]}
+  GAS_AUDIT_KIND[n]="$1"
+  GAS_AUDIT_EXPECTED[n]="$2"
+  GAS_AUDIT_ACTUAL[n]="$3"
+  GAS_AUDIT_UNKNOWN[n]="$4"
+  GAS_AUDIT_REPAIRED[n]=false
+}
 
-  if remote_fits_account "$origin_url" "$ssh_alias"; then
-    return 0
+# _audit_check_repo — records the issues of the repository in the current
+# directory. Two git reads, whatever it finds (issue #121).
+_audit_check_repo() {
+  local email origin_url unknown=""
+  email=$(git config user.email 2>/dev/null || true)
+  origin_url=$(git remote get-url origin 2>/dev/null || true)
+
+  if [[ "$email" != "$ACCT_GIT_EMAIL" ]]; then
+    _audit_add_issue email "$ACCT_GIT_EMAIL" "$email" ""
   fi
-  GAS_AUDIT_REMOTE_OK=false
-  local other_alias="$GAS_REMOTE_OTHER_ALIAS"
-  if [[ -n "$other_alias" ]] && ! gas_alias_list_contains "$all_aliases" "$other_alias"; then
-    # Stash for reporting
-    GAS_AUDIT_ORIGIN_URL="$origin_url [unknown alias: $other_alias]"
+  if ! remote_fits_account "$origin_url" "$ACCT_SSH_ALIAS"; then
+    # Issue #71: name an alias that no account is configured for.
+    if [[ -n "$GAS_REMOTE_OTHER_ALIAS" ]] &&
+      ! gas_alias_list_contains "$GAS_AUDIT_ALL_ALIASES" "$GAS_REMOTE_OTHER_ALIAS"; then
+      unknown="$GAS_REMOTE_OTHER_ALIAS"
+    fi
+    _audit_add_issue remote "$ACCT_SSH_ALIAS" "$origin_url" "$unknown"
   fi
 }
 
-# _audit_report_email <repo_email> <git_email> — print one repo's email
-# mismatch report and, in fix mode, remove the local user.email so the global
-# includeIf takes over (issue #113: moved out of _audit_repo verbatim; runs in
-# the repo directory _audit_repo cd'd into).
-_audit_report_email() {
-  local repo_email="$1" git_email="$2"
-  echo "  Email:"
-  echo "    Expected: $git_email"
-  echo "    Actual:   ${repo_email:-<not set>}"
-  if [[ "${GAS_AUDIT_FIX:-false}" == true ]]; then
-    # Remove local user.email to let includeIf take over
-    git config --unset user.email 2>/dev/null || true
-    log_success "  Fixed: Removed local user.email (will use global includeIf)"
+# _audit_handle_issues <repo> <first> — reports the issues from index <first>
+# on and, in fix mode, repairs them. Fails when one of them remains.
+_audit_handle_issues() {
+  local repo="$1" n remaining=0
+  for ((n=$2; n<${#GAS_AUDIT_KIND[@]}; n++)); do
+    _audit_issue_text "$n"
+    log_warn "  $GAS_AUDIT_TEXT"
+    if [[ "$GAS_AUDIT_FIX" == true ]] && _audit_fix "${GAS_AUDIT_KIND[$n]}" "$repo"; then
+      GAS_AUDIT_REPAIRED[n]=true
+      GAS_AUDIT_FIXED=$((GAS_AUDIT_FIXED + 1))
+    else
+      remaining=1
+    fi
+  done
+  return "$remaining"
+}
+
+# _audit_issue_text <n> — GAS_AUDIT_TEXT = issue n with both values,
+# GAS_AUDIT_LABEL = only its kind. Both say when it is fixed.
+_audit_issue_text() {
+  local n="$1"
+  GAS_AUDIT_LABEL="${GAS_AUDIT_KIND[$n]}"
+  GAS_AUDIT_TEXT="$GAS_AUDIT_LABEL: expected ${GAS_AUDIT_EXPECTED[$n]}, actual ${GAS_AUDIT_ACTUAL[$n]:-<not set>}"
+  if [[ -n "${GAS_AUDIT_UNKNOWN[$n]}" ]]; then
+    GAS_AUDIT_TEXT+=" [unknown alias: ${GAS_AUDIT_UNKNOWN[$n]}]"
+  fi
+  if [[ "${GAS_AUDIT_REPAIRED[$n]}" == true ]]; then
+    GAS_AUDIT_LABEL+=" fixed"
+    GAS_AUDIT_TEXT+=" (fixed)"
   fi
 }
 
-# _audit_report_remote <repo> <ssh_alias> <origin_url> — print one repo's
-# remote mismatch report and, in fix mode, rewrite the remote to the SSH alias
-# (issue #113: moved out of _audit_repo verbatim, early-return guard for the
-# report-only path).
-_audit_report_remote() {
-  local repo="$1" ssh_alias="$2" origin_url="$3"
-  echo "  Remote:"
-  echo "    Expected alias: $ssh_alias"
-  echo "    Actual URL:     $origin_url"
-  if [[ "${GAS_AUDIT_FIX:-false}" != true ]]; then
-    return 0
-  fi
-  # Rewrite remote to use SSH alias (leaves non-GitHub hosts and
-  # repos the account cannot access unchanged — issue #71/#74)
-  rewrite_repo_remotes "$repo" "$ssh_alias"
-  if [[ "${GAS_REWRITE_RESULT:-}" == "rewritten" ]]; then
-    log_success "  Fixed: Rewrote remote to use $ssh_alias"
+# _audit_fix <kind> <repo> — repairs one issue of the repository in the
+# current directory. Succeeds only when the check that found it now passes, so
+# the count of fixed issues never includes one the next audit reports again.
+_audit_fix() {
+  if [[ "$1" == email ]]; then
+    _audit_fix_email
   else
-    log_warn "  Not fixed: remote left unchanged (${GAS_REWRITE_RESULT:-unchanged})"
+    _audit_fix_remote "$2"
   fi
+}
+
+# Removes the local user.email, so that the account's includeIf applies.
+_audit_fix_email() {
+  local email result="the email is still"
+  if git config --local --unset-all user.email; then
+    result="removed local user.email, but the email is now"
+  fi
+  email=$(git config user.email 2>/dev/null || true)
+  if [[ "$email" == "$ACCT_GIT_EMAIL" ]]; then
+    log_success "  Fixed: Removed local user.email (will use global includeIf)"
+    return 0
+  fi
+  log_warn "  Not fixed: $result ${email:-<not set>}; run 'gas apply' to write the account's identity"
+  return 1
+}
+
+# Rewrites the remote to the SSH alias. Non-GitHub hosts and repositories the
+# account cannot access are left unchanged (issues #71, #74).
+_audit_fix_remote() {
+  local repo="$1" origin_url
+  rewrite_repo_remotes "$repo" "$ACCT_SSH_ALIAS"
+  origin_url=$(git remote get-url origin 2>/dev/null || true)
+  if remote_fits_account "$origin_url" "$ACCT_SSH_ALIAS"; then
+    log_success "  Fixed: Rewrote remote to use $ACCT_SSH_ALIAS"
+    return 0
+  fi
+  log_warn "  Not fixed: the remote is still $origin_url"
+  return 1
+}
+
+# _audit_counts — GAS_AUDIT_COUNTS = the summary parts, the same for every
+# layout. The fixed count is only there in fix mode.
+_audit_counts() {
+  GAS_AUDIT_COUNTS=(
+    "$(count_label "${#GAS_AUDIT_PATH[@]}" repo)"
+    "$(count_label "${#GAS_AUDIT_KIND[@]}" issue)"
+    "$GAS_AUDIT_FAILED failed"
+  )
+  if [[ "$GAS_AUDIT_FIX" == true ]]; then
+    GAS_AUDIT_COUNTS[3]="$GAS_AUDIT_FIXED fixed"
+  fi
+}
+
+# _audit_boxed — the repository table for a terminal. The detail column only
+# names the issues: their values are in the progress lines above the table.
+_audit_boxed() {
+  local r n=0 path detail
+  render_table_begin
+  render_table_column "repo" 1
+  render_table_column "status" 1 status
+  render_table_column "account" 2
+  render_table_column "detail" 3
+  for ((r=0; r<${#GAS_AUDIT_PATH[@]}; r++)); do
+    path="${GAS_AUDIT_PATH[$r]}" detail="${GAS_AUDIT_NOTE[$r]}"
+    if [[ "$path" == "$HOME/"* ]]; then
+      path='~'"${path#"$HOME"}"
+    fi
+    for ((; n<GAS_AUDIT_END[r]; n++)); do
+      _audit_issue_text "$n"
+      detail+="${detail:+, }$GAS_AUDIT_LABEL"
+    done
+    render_table_row "$path" "${GAS_AUDIT_STATUS[$r]}" "${GAS_AUDIT_ACCOUNT[$r]}" "$detail"
+  done
+  _audit_counts
+  render_box_top "repository audit"
+  if [[ ${#GAS_AUDIT_PATH[@]} -eq 0 ]]; then
+    render_box_line "No repositories found"
+  fi
+  render_table
+  render_box_bottom "${GAS_AUDIT_COUNTS[@]}"
+}
+
+# _audit_plain — one tab-separated record per repository for a pipe, and the
+# counts on stderr. The field order is a contract for scripts (issue #218).
+_audit_plain() {
+  local r n=0 detail counts
+  for ((r=0; r<${#GAS_AUDIT_PATH[@]}; r++)); do
+    detail="${GAS_AUDIT_NOTE[$r]}"
+    for ((; n<GAS_AUDIT_END[r]; n++)); do
+      _audit_issue_text "$n"
+      detail+="${detail:+; }$GAS_AUDIT_TEXT"
+    done
+    render_plain_row "${GAS_AUDIT_ACCOUNT[$r]}" "${GAS_AUDIT_PATH[$r]}" \
+      "${GAS_AUDIT_STATUS[$r]}" "$detail"
+  done
+  _audit_counts
+  printf -v counts '%s, ' "${GAS_AUDIT_COUNTS[@]}"
+  log_info "Summary: ${counts%, }"
+}
+
+# _audit_json — prints {repos[{account,path,status,issues[{kind,expected,
+# actual,fixed}]}],summary{total,issues,failed,fixed}}. A Git value that is not
+# set is null. One jq call builds it, however many repositories there are.
+_audit_json() {
+  local r n=0
+  # shellcheck disable=SC2016  # $f, $failed and $fixed are jq variables
+  local filter='
+    reduce (split("\u001e")[] | select(. != "") | split("\u001f")) as $f ([];
+      if $f[0] == "repo" then
+        . + [{account: $f[1], path: $f[2], status: $f[3], issues: []}]
+      else
+        .[-1].issues += [{kind: $f[1], expected: $f[2],
+          actual: (if $f[3] == "" then null else $f[3] end), fixed: ($f[4] == "true")}]
+      end)
+    | {repos: ., summary: {total: length, issues: (map(.issues | length) | add // 0),
+        failed: $failed, fixed: $fixed}}
+  '
+  for ((r=0; r<${#GAS_AUDIT_PATH[@]}; r++)); do
+    _audit_json_record repo "${GAS_AUDIT_ACCOUNT[$r]}" "${GAS_AUDIT_PATH[$r]}" \
+      "${GAS_AUDIT_STATUS[$r]}"
+    for ((; n<GAS_AUDIT_END[r]; n++)); do
+      _audit_json_record issue "${GAS_AUDIT_KIND[$n]}" "${GAS_AUDIT_EXPECTED[$n]}" "${GAS_AUDIT_ACTUAL[$n]}" "${GAS_AUDIT_REPAIRED[$n]}"
+    done
+  done | jq -RsM --argjson failed "$GAS_AUDIT_FAILED" \
+    --argjson fixed "$GAS_AUDIT_FIXED" "$filter"
+}
+
+# _audit_json_record <field>... — one record for the jq filter above. The two
+# separators are dropped from the fields, so no value can forge a record.
+_audit_json_record() {
+  local field sep=""
+  for field in "$@"; do
+    # Unquoted: Bash 3.2 does not expand $'...' inside double quotes.
+    field=${field//[$'\x1e\x1f']/}
+    printf '%s%s' "$sep" "$field"
+    sep=$'\x1f'
+  done
+  printf '\x1e'
+}
+
+# _audit_close — says what to do next on stderr, and returns the exit status
+# of the audit: 1 when it found issues, also when it fixed them.
+_audit_close() {
+  local issues=${#GAS_AUDIT_KIND[@]}
+  if [[ $GAS_AUDIT_FAILED -gt 0 ]]; then
+    log_warn "Failed to audit $(count_label "$GAS_AUDIT_FAILED" repo)"
+  fi
+  if [[ $issues -eq 0 ]]; then
+    if [[ $GAS_AUDIT_FAILED -gt 0 ]]; then
+      return 1
+    fi
+    log_success "All repositories are correctly configured!"
+    return 0
+  fi
+  if [[ "$GAS_AUDIT_FIX" != true ]]; then
+    log_hint "run 'gas audit --fix' to fix these issues"
+  elif [[ $GAS_AUDIT_FIXED -eq $issues ]]; then
+    log_success "Fixed $(count_label "$issues" issue)"
+  else
+    log_warn "Fixed $GAS_AUDIT_FIXED of $(count_label "$issues" issue), $((issues - GAS_AUDIT_FIXED)) not fixed"
+  fi
+  return 1
 }

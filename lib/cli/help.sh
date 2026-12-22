@@ -87,7 +87,7 @@ show_help() {
   _help_row "$c" "list" "List all configured accounts (--json for scripts)"
   _help_row "$c" "apply [id|alias]" "Apply configuration to system (no id) or a single account to the current repository (id or ssh_alias given). Options: --yes, --no-prompt (never pause for confirmation), --no-passphrase (allow generating unencrypted SSH keys; default prompts for a key passphrase; an empty answer asks to confirm an unencrypted key), --dry-run (preview remote changes without applying them)"
   _help_row "$c" "validate" "Validate configuration and check for issues. Options: --check-ssh (run SSH tests without prompting), --yes (assume yes), --no-prompt (skip optional checks)"
-  _help_row "$c" "audit" "Audit repositories for identity mismatches (--fix to auto-fix)"
+  _help_row "$c" "audit" "Audit repositories for identity mismatches (--fix to auto-fix, --json for scripts)"
   _help_row "$c" "current" "Show current active account for this directory (--json for scripts)"
   _help_row "$c" "help [command]" "Show this help message, or the help of one command"
   _help_row "$c" "version" "Show version information"
@@ -160,8 +160,9 @@ show_command_help() {
       _help_row "$c" "--no-prompt" "Never ask; skip the optional SSH tests"
       ;;
     audit)
-      _help_command_head "gas audit [--fix]" "Check every repository in your workspaces for a Git email or origin remote that does not match its account. Exits 1 when it finds issues, also when --fix repaired them."
+      _help_command_head "gas audit [--fix] [--json]" "Check every repository in your workspaces for a Git email or origin remote that does not match its account. Exits 1 when it finds issues, also when --fix repaired them. Piped output is one tab-separated record per repository: account id, path, status, detail. Progress goes to stderr."
       _help_row "$c" "-f, --fix" "Remove the wrong local email and rewrite the remote to the account's SSH alias"
+      _help_row "$c" "--json" "Print one JSON document: {repos: [...], summary: {total, issues, failed, fixed}}"
       ;;
     current)
       alias="whoami"

@@ -2,7 +2,9 @@
 # Logging utilities, built on lib/core/style.sh (issue #213): color only on
 # a styled stream, ASCII glyphs outside a UTF-8 locale, control characters
 # in messages escaped. Info and success go to stdout; warnings, errors and
-# hints go to stderr.
+# hints go to stderr. A command whose stdout is a result for scripts sets
+# `local GAS_LOG_FD=2`, which sends info and success to stderr as well.
+GAS_LOG_FD=1
 
 # Load the style module when the caller has not (tests source logger.sh on
 # its own).
@@ -30,11 +32,11 @@ _log_line() {
 }
 
 log_info() {
-  _log_line 1 accent "$(style_glyph info)" "" "$*"
+  _log_line "$GAS_LOG_FD" accent "$(style_glyph info)" "" "$*"
 }
 
 log_success() {
-  _log_line 1 low "$(style_glyph ok)" "" "$*"
+  _log_line "$GAS_LOG_FD" low "$(style_glyph ok)" "" "$*"
 }
 
 log_warn() {

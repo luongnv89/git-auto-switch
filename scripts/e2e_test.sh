@@ -97,9 +97,9 @@ git -C "$repo" config user.email wrong@example.com
 check "current names the account"    0 "pat@personal.example"  in_dir "$repo" gas current < /dev/null
 check "whoami outside a workspace"   1 "No account configured" in_dir "$TMP" gas whoami < /dev/null
 check "hook blocks a wrong email"    1 "identity mismatch"     git -C "$repo" commit --allow-empty -m wrong
-check "audit reports the mismatch"   1 "Issues found: 1"       gas audit < /dev/null
-check "audit --fix repairs it"       1 "Fixed 1 issue"         gas audit --fix < /dev/null
-check "audit is clean afterwards"    0 "Issues found: 0"       gas audit < /dev/null
+check "audit reports the mismatch"   1 "1 repo, 2 issues, 0 failed" gas audit < /dev/null
+check "audit --fix repairs it"       1 "Fixed 2 issues"        gas audit --fix < /dev/null
+check "audit is clean afterwards"    0 "1 repo, 0 issues, 0 failed" gas audit < /dev/null
 check "hook allows the right email"  0 "right"                 git -C "$repo" commit --allow-empty -m right
 
 echo "== add, apply, remove"

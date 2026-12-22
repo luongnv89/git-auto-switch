@@ -660,7 +660,7 @@ EOF
   # audit --fix reports (and fixes) the initial email mismatches -> exit 1.
   PATH="$STUB_BIN:$PATH" run cmd_audit --fix
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Audit Summary"* ]]
+  [[ "$output" == *"Fixed "*" issues"* ]]
 
   # One find(1) invocation total: apply's walk is reused by audit --fix.
   [ "$(find_call_count)" -eq 1 ]

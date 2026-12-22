@@ -16,6 +16,17 @@ ESC=$'\033'
   [[ "$output" != *"$ESC"* ]]
 }
 
+@test "GAS_LOG_FD=2 sends info and success to stderr, styled for stderr (issue #218)" {
+  # The probe style_init caches: stdout is a terminal, stderr is a file.
+  GAS_TTY_1=true GAS_TTY_2=false TERM=xterm GAS_LOG_FD=2 run --separate-stderr log_info "hello"
+  [ -z "$output" ]
+  [[ "$stderr" == *" hello" ]]
+  [[ "$stderr" != *"$ESC"* ]]
+  GAS_LOG_FD=2 run --separate-stderr log_success "done"
+  [ -z "$output" ]
+  [[ "$stderr" == *" done" ]]
+}
+
 @test "NO_COLOR=1 wins over FORCE_COLOR=1 (no ESC byte)" {
   export NO_COLOR=1 FORCE_COLOR=1
   run log_info "hello"
