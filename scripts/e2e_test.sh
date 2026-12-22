@@ -73,7 +73,7 @@ check "pip launcher"                 0 "version $version" \
 
 echo "== Before init"
 check "list is refused"              1 "Not initialized"  gas list < /dev/null
-for cmd in init add remove list apply validate audit current completion version help; do
+for cmd in init add update remove list apply validate audit current completion version help; do
   check "$cmd --help"                0 "^  gas $cmd"      gas "$cmd" --help < /dev/null
 done
 check "audit rejects an unknown flag" 2 "Unknown option"  gas audit --bogus < /dev/null
@@ -187,6 +187,12 @@ check "apply <id> to one repo"       0 "Applied 'work'"        in_dir "$repo" ga
 check "origin uses the new alias"    0 "git@gh-work:octo/demo" git -C "$repo" remote get-url origin
 check "apply <alias> switches back"  0 "Applied 'personal'"    in_dir "$repo" gas apply gh-personal < /dev/null
 check "apply rejects unknown id"     1 "not found"             in_dir "$repo" gas apply nobody < /dev/null
+check "update adds a workspace"      0 "updated successfully"  gas update work --add-workspace "$HOME/clients" < /dev/null
+check "update removes a workspace"   0 "- $HOME/clients"       gas update work --remove-workspace "$HOME/clients" < /dev/null
+check "update renames the account"   0 "has the id 'job'"      gas update work --name job < /dev/null
+check "validate passes after update" 0 "Validation passed"     gas validate --no-prompt < /dev/null
+check "update refuses the last workspace" 1 "at least one"     gas update job --remove-workspace "$HOME/workspace/work" < /dev/null
+check "update back to the old name"  0 "has the id 'work'"     gas update job --name work < /dev/null
 check "remove <id>"                  0 "removed successfully"  gas remove work <<< $'y\ny'
 check "remove prompts without an id" 0 "removed successfully"  gas remove <<< $'1\ny\nn'
 check "removed account is gone"      1 "No accounts configured" gas remove work < /dev/null

@@ -1665,3 +1665,431 @@ setup_no_key_path_fixture() {
     [ "$(git -C "$HOME" config --get core.sshCommand)" = "ssh -i ~/.ssh/id_other" ]
   done
 }
+
+# Two accounts with their own key and workspace, applied system-wide, and the
+# repositories $REPO and $SIBLING in the workspace of 'work'.
+setup_override_fixture() {
+  create_test_state
+  add_account "$(account_json \
+    --arg id "work" --arg name "Work" --arg ssh_alias "gh-work" \
+    --arg ssh_key_path "$HOME/.ssh/id_work" \
+    --argjson workspaces '["'"$HOME"'/workspace/work"]' \
+    --arg git_name "John Work" --arg git_email "john@work.com")"
+  save_state
+  export GAS_SCAN_CACHE_TTL=0
+  REPO="$HOME/workspace/work/override"
+  SIBLING="$HOME/workspace/work/sibling"
+  local repo
+  for repo in "$REPO" "$SIBLING"; do
+    setup_test_repo "$repo" "git@github.com:user/repo.git"
+    git config --unset user.email
+  done
+  cd "$REPO"
+  run_gas apply --yes --no-passphrase
+  [ "$status" -eq 0 ]
+}
+
+# first_offered_key <repo> — the first key that the SSH command of <repo>
+# offers to the host of its origin.
+first_offered_key() {
+  local host
+  host=$(git -C "$1" remote get-url origin)
+  host="${host#git@}"
+  sh -c "$(git -C "$1" config core.sshCommand) -F \"\$HOME/.ssh/config\" -G ${host%%:*}" \
+    | awk '$1 == "identityfile" { print $2; exit }'
+}
+
+@test "gas apply <id> offers the account's key inside another account's workspace (issue #258)" {
+  setup_override_fixture
+  [ "$(first_offered_key "$REPO")" = "$HOME/.ssh/id_work" ]
+
+  run_gas apply personal
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$REPO" config core.sshCommand)" = "ssh -i \"$HOME/.ssh/id_personal\"" ]
+  [ "$(first_offered_key "$REPO")" = "$HOME/.ssh/id_personal" ]
+
+  [ "$(git -C "$SIBLING" config core.sshCommand)" = "ssh -i \"$HOME/.ssh/id_work\"" ]
+  [ "$(first_offered_key "$SIBLING")" = "$HOME/.ssh/id_work" ]
+}
+
+@test "gas apply <id> names no key for an account without a key path (issue #258)" {
+  setup_override_fixture
+  STATE_JSON=$(jq 'del(.accounts[0].ssh_key_path)' <<< "$STATE_JSON")
+  save_state
+
+  run_gas apply personal
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$REPO" config core.sshCommand)" = "ssh" ]
+}
+
+@test "gas apply <id> --dry-run previews the SSH command without setting it (issue #258)" {
+  setup_override_fixture
+
+  run_gas apply personal --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output$stderr" == *"[dry-run] Would set local core.sshCommand: ssh -i \"$HOME/.ssh/id_personal\""* ]]
+  [ -z "$(git -C "$REPO" config --local core.sshCommand)" ]
+}
+
+@test "gas apply <id> names the user's own core.sshCommand that it replaces (issue #258)" {
+  setup_override_fixture
+  git -C "$REPO" config core.sshCommand "ssh -v"
+
+  run_gas apply personal
+  [ "$status" -eq 0 ]
+  [[ "$output$stderr" == *"Replacing the local core.sshCommand: ssh -v"* ]]
+
+  # The second run replaces its own value.
+  run_gas apply work
+  [ "$status" -eq 0 ]
+  [[ "$output$stderr" != *"Replacing"* ]]
+  [ "$(first_offered_key "$REPO")" = "$HOME/.ssh/id_work" ]
+}
+
+@test "a system-wide gas apply gives a repository its workspace key back with the remote (issue #258)" {
+  setup_override_fixture
+  run_gas apply personal
+  [ "$status" -eq 0 ]
+
+  run_gas apply --yes --no-passphrase
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$REPO" remote get-url origin)" = "git@gh-work:user/repo.git" ]
+  [ "$(first_offered_key "$REPO")" = "$HOME/.ssh/id_work" ]
+  [ -z "$(git -C "$REPO" config --local --get-regexp 'sshcommand')" ]
+}
+
+@test "a system-wide gas apply keeps the user's own core.sshCommand (issue #258)" {
+  setup_override_fixture
+  run_gas apply personal
+  [ "$status" -eq 0 ]
+  git -C "$REPO" config core.sshCommand "ssh -v"
+
+  run_gas apply --yes --no-passphrase
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$REPO" remote get-url origin)" = "git@gh-work:user/repo.git" ]
+  [ "$(git -C "$REPO" config --local core.sshCommand)" = "ssh -v" ]
+}
+
+@test "a system-wide gas apply --dry-run keeps the SSH command of an override (issue #258)" {
+  setup_override_fixture
+  run_gas apply personal
+  [ "$status" -eq 0 ]
+
+  run_gas apply --dry-run --yes --no-passphrase
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"[dry-run] Would remove local core.sshCommand in $REPO: ssh -i \"$HOME/.ssh/id_personal\""* ]]
+  [ "$(git -C "$REPO" config --local core.sshCommand)" = "ssh -i \"$HOME/.ssh/id_personal\"" ]
+  [ "$(git -C "$REPO" config --local gas.sshCommand)" = "ssh -i \"$HOME/.ssh/id_personal\"" ]
+}
+
+# --- Issue #227: a dry run writes nothing ------------------------------------
+
+# home_snapshot — name, type, mode, size, time and content of everything under
+# HOME, the repositories in the workspaces included.
+home_snapshot() {
+  (
+    cd "$HOME"
+    find . -exec ls -ld {} + | sort
+    find . -type f -exec cksum {} + | sort
+  )
+}
+
+# Two accounts that were never applied. 'personal' has a key, 'work' does not.
+# ssh-keyscan and ssh-keygen fail the test when a dry run starts them.
+setup_dry_run_fixture() {
+  create_test_state
+  add_account "$(account_json \
+    --arg id "work" --arg name "Work" --arg ssh_alias "gh-work" \
+    --arg ssh_key_path "$HOME/.ssh/id_work" \
+    --argjson workspaces '["'"$HOME"'/workspace/work"]' \
+    --arg git_name "John Work" --arg git_email "john@work.com")"
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  printf 'Host example.com\n  User me\n' > "$HOME/.ssh/config"
+  printf '[alias]\n  st = status\n' > "$HOME/.gitconfig"
+  cp "$HOME/.ssh/config" "$HOME/.ssh/config.bak"
+  setup_test_repo "$HOME/workspace/personal/scp" "git@github.com:user/scp.git"
+  setup_test_repo "$HOME/workspace/work/https" "https://github.com/user/https.git"
+  # A cache file that a real run evicts.
+  mkdir -p "$CONFIG_DIR/cache/repo-scans"
+  printf '# gas-repo-scan v1 1\n/gone\n' > "$CONFIG_DIR/cache/repo-scans/scan-1-1"
+
+  local bin="$TEST_TEMP_DIR/no-key-tools" tool
+  mkdir -p "$bin"
+  for tool in ssh-keyscan ssh-keygen; do
+    printf '#!/bin/sh\necho "%s ran" >> "%s"\nexit 1\n' "$tool" "$TEST_TEMP_DIR/tools.log" > "$bin/$tool"
+    chmod +x "$bin/$tool"
+  done
+  KEY_TOOLS_PATH="$bin:$PATH"
+}
+
+@test "gas apply --dry-run changes nothing under HOME before the first apply (issue #227)" {
+  setup_dry_run_fixture
+  local before
+  before=$(home_snapshot)
+
+  PATH="$KEY_TOOLS_PATH" run_gas apply --dry-run
+  [ "$status" -eq 0 ]
+  [ "$(home_snapshot)" = "$before" ]
+  [ ! -e "$TEST_TEMP_DIR/tools.log" ]
+
+  [[ "$output" == *"[dry-run] Would remove legacy world-readable backup copy: $SSH_CONFIG.bak"* ]]
+  [[ "$output" == *"[dry-run] Would generate an SSH key for account 'work': $HOME/.ssh/id_work"* ]]
+  [[ "$output" != *"SSH key for account 'personal'"* ]]
+  [[ "$stderr" == *"set GAS_SSH_PASSPHRASE or use --no-passphrase"* ]]
+  [[ "$output" == *"[dry-run] Would verify the github.com host keys and add them to $HOME/.ssh/known_hosts"* ]]
+  [[ "$output" == *"[dry-run] Would install the pre-commit hook: $HOOKS_DIR/pre-commit"* ]]
+  [[ "$output" == *"[dry-run] Would set the global core.hooksPath: $HOOKS_DIR"* ]]
+  [[ "$output" == *"Old: git@github.com:user/scp.git"*"New: git@gh-personal:user/scp.git"* ]]
+  [[ "$output" == *"Old: https://github.com/user/https.git"*"New: git@gh-work:user/https.git"* ]]
+  [[ "$output" == *"in $HOME/workspace/work (would rewrite: 1, skipped: 0, broken: 0)"* ]]
+  [[ "$output" == *"Dry-run complete"* ]]
+  [[ "$output" != *"applied successfully"* ]]
+}
+
+@test "gas apply --dry-run lists what the real run then writes (issue #227)" {
+  setup_dry_run_fixture
+  touch "$HOME/.ssh/id_work"
+  local file line count=0 preview
+
+  run_gas apply --dry-run
+  [ "$status" -eq 0 ]
+  preview="$output"
+  run_gas apply --yes
+  [ "$status" -eq 0 ]
+
+  for file in "$SSH_CONFIG" "$GIT_CONFIG" "$HOME/.gitconfig-personal" "$HOME/.gitconfig-work"; do
+    [[ "$preview" == *"$file"* ]]
+    while IFS= read -r line; do
+      [[ $'\n'"$preview"$'\n' == *$'\n    '"$line"$'\n'* ]] || { echo "not previewed: $line"; return 1; }
+      count=$((count + 1))
+    done < <(if [[ "$file" == *config ]]; then sed -n "/$MARKER_START/,/$MARKER_END/p" "$file"; else cat "$file"; fi)
+  done
+  [ "$count" -gt 40 ]
+
+  # Applied: a second preview finds nothing left to change.
+  run_gas apply --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No change to the managed block in $SSH_CONFIG"* ]]
+  [[ "$output" == *"No change to the managed block in $GIT_CONFIG"* ]]
+  [[ "$output" == *"No change to $HOME/.gitconfig-work"* ]]
+  [[ "$output" == *"No change to the commit-msg hook"* ]]
+  [[ "$output" == *"No change to the global core.hooksPath"* ]]
+  [[ "$output" != *"Would replace"* && "$output" != *"Would write"* && "$output" != *"Would rewrite"* ]]
+}
+
+@test "gas apply --dry-run previews a changed and a removed account without writing (issue #227)" {
+  setup_dry_run_fixture
+  touch "$HOME/.ssh/id_work"
+  run_gas apply --yes
+  [ "$status" -eq 0 ]
+  STATE_JSON=$(jq 'del(.accounts[1]) | .accounts[0].git_email = "new@personal.com"' <<< "$STATE_JSON")
+  save_state
+  echo "# edited" >> "$HOOKS_DIR/pre-push"
+  local before
+  before=$(home_snapshot)
+
+  run_gas apply --dry-run
+  [ "$status" -eq 0 ]
+  [ "$(home_snapshot)" = "$before" ]
+  [[ "$output" == *"[dry-run] Would write $HOME/.gitconfig-personal:"*"email = new@personal.com"* ]]
+  [[ "$output" == *"  - gh-work"*"[dry-run] Would remove these aliases"* ]]
+  [[ "$output" == *"  - $HOME/workspace/work"*"[dry-run] Would remove these workspaces"* ]]
+  [[ "$output" == *"[dry-run] Would replace the managed block in $SSH_CONFIG with:"* ]]
+  [[ "$output" == *"[dry-run] Would replace the managed block in $GIT_CONFIG with:"* ]]
+  [[ "$output" == *"[dry-run] Would replace the pre-push hook: $HOOKS_DIR/pre-push"* ]]
+}
+
+@test "gas apply --dry-run asks nothing on a terminal (issue #227)" {
+  setup_dry_run_fixture
+  git config --global core.hooksPath "$HOME/my-hooks"
+  printf '%s\nHost gh-gone\n%s\n' "$MARKER_START" "$MARKER_END" >> "$SSH_CONFIG"
+  local before
+  before=$(home_snapshot)
+
+  # A prompt would wait for the answer and end in the alarm of run_pty.
+  run run_pty /dev/null bash "$PROJECT_ROOT/git-auto-switch" apply --dry-run
+  [ "$status" -ne 127 ] || skip "no PTY driver"
+  [ "$status" -eq 0 ]
+  [ "$(home_snapshot)" = "$before" ]
+  [[ "$output" == *"Would remove these aliases"* ]]
+  [[ "$output" == *"Would ask before replacing the global core.hooksPath '$HOME/my-hooks'"* ]]
+  [[ "$output" != *"use --no-passphrase"* ]]
+}
+
+@test "gas apply <id> --dry-run changes nothing under HOME (issue #227)" {
+  setup_dry_run_fixture
+  cd "$HOME/workspace/work/https"
+  local before
+  before=$(home_snapshot)
+
+  run_gas apply personal --dry-run
+  [ "$status" -eq 0 ]
+  [ "$(home_snapshot)" = "$before" ]
+  [[ "$output" == *"[dry-run] Would remove legacy world-readable backup copy: $SSH_CONFIG.bak"* ]]
+}
+
+@test "gas apply --dry-run lists the same remotes as the real run after an alias is renamed (issue #227)" {
+  setup_dry_run_fixture
+  touch "$HOME/.ssh/id_work"
+  export GAS_SCAN_CACHE_TTL=0
+  run_gas apply --yes
+  [ "$status" -eq 0 ]
+  STATE_JSON=$(jq '.accounts[1].ssh_alias = "gh-new"' <<< "$STATE_JSON")
+  save_state
+
+  run_gas apply --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Old: git@gh-work:user/https.git"*"New: git@gh-new:user/https.git"* ]]
+  [[ "$output" == *"in $HOME/workspace/work (would rewrite: 1, skipped: 0, broken: 0)"* ]]
+
+  run_gas apply --yes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"in $HOME/workspace/work (rewritten: 1, skipped: 0, broken: 0)"* ]]
+  [ "$(git -C "$HOME/workspace/work/https" remote get-url origin)" = "git@gh-new:user/https.git" ]
+}
+
+@test "gas apply leaves a remote whose removed alias the user maps to another host (issue #227)" {
+  setup_dry_run_fixture
+  touch "$HOME/.ssh/id_work"
+  export GAS_SCAN_CACHE_TTL=0
+  run_gas apply --yes
+  [ "$status" -eq 0 ]
+  STATE_JSON=$(jq '.accounts[1].ssh_alias = "gh-new"' <<< "$STATE_JSON")
+  save_state
+  local own=$'Host gh-work\n  HostName gitlab.internal' block place mode
+  block=$(cat "$SSH_CONFIG")
+
+  for place in above below; do
+    for mode in --dry-run --yes; do
+      if [[ "$place" == above ]]; then
+        printf '%s\n\n%s\n' "$own" "$block" > "$SSH_CONFIG"
+      else
+        printf '%s\n\n%s\n' "$block" "$own" > "$SSH_CONFIG"
+      fi
+      run_gas apply "$mode"
+      [ "$status" -eq 0 ]
+      [[ "$output" == *"Leaving non-GitHub host 'gh-work' unchanged"* ]] || { echo "$place $mode: $output"; return 1; }
+      [ "$(git -C "$HOME/workspace/work/https" remote get-url origin)" = "git@gh-work:user/https.git" ]
+    done
+  done
+}
+
+# setup_removed_aliases_fixture — a managed block with two aliases that are not
+# in config.json: 'internal' maps to a GitLab host, 'gh-old' to github.com.
+setup_removed_aliases_fixture() {
+  setup_dry_run_fixture
+  touch "$HOME/.ssh/id_work"
+  printf '%s\nHost internal\n  HostName gitlab.corp.net\nHost gh-old\n  HostName github.com\n%s\n' \
+    "$MARKER_START" "$MARKER_END" > "$SSH_CONFIG"
+  INTERNAL_REPO="$HOME/workspace/personal/internal"
+  OLD_REPO="$HOME/workspace/personal/old"
+  setup_test_repo "$INTERNAL_REPO" "git@internal:team/app.git"
+  setup_test_repo "$OLD_REPO" "git@gh-old:user/old.git"
+}
+
+@test "gas apply leaves a remote whose removed alias the managed block maps to another host (issue #227)" {
+  setup_removed_aliases_fixture
+  local mode
+
+  for mode in --dry-run --yes; do
+    run_gas apply "$mode"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"  - internal"* ]]
+    [[ "$output" == *"Leaving non-GitHub host 'internal' unchanged in $INTERNAL_REPO"* ]] || { echo "$mode: $output"; return 1; }
+    [[ "$output" == *"Old: git@gh-old:user/old.git"*"New: git@gh-personal:user/old.git"* ]]
+    [ "$(git -C "$INTERNAL_REPO" remote get-url origin)" = "git@internal:team/app.git" ]
+  done
+  [ "$(git -C "$OLD_REPO" remote get-url origin)" = "git@gh-personal:user/old.git" ]
+}
+
+@test "gas apply <id> leaves a remote whose removed alias the managed block maps to another host (issue #227)" {
+  setup_removed_aliases_fixture
+  local mode url block
+  block=$(cat "$SSH_CONFIG")
+
+  for url in "git@internal:team/app.git" "ssh://git@internal/team/app.git"; do
+    git -C "$INTERNAL_REPO" remote set-url origin "$url"
+    for mode in --dry-run --yes; do
+      # Every real run removes the two aliases again.
+      printf '%s\n' "$block" > "$SSH_CONFIG"
+      cd "$INTERNAL_REPO"
+      run_gas apply personal "$mode"
+      [ "$status" -eq 0 ]
+      [[ "$output" == *"Leaving non-GitHub host 'internal' unchanged"* ]] || { echo "$url $mode: $output"; return 1; }
+      [ "$(git remote get-url origin)" = "$url" ]
+    done
+  done
+
+  printf '%s\n' "$block" > "$SSH_CONFIG"
+  cd "$OLD_REPO"
+  run_gas apply personal --yes
+  [ "$status" -eq 0 ]
+  [ "$(git remote get-url origin)" = "git@gh-personal:user/old.git" ]
+}
+
+@test "gas apply <id> --dry-run agrees with the real run when the user maps a removed alias to another host (issue #227)" {
+  setup_removed_aliases_fixture
+  # The user's own entry is below the managed one, so ssh used that one so far.
+  printf '\nHost gh-old\n  HostName gitlab.corp.net\n' >> "$SSH_CONFIG"
+  cd "$OLD_REPO"
+  local before mode
+  before=$(home_snapshot)
+
+  for mode in --dry-run --yes; do
+    run_gas apply personal "$mode"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Leaving non-GitHub host 'gh-old' unchanged in $OLD_REPO"* ]] || { echo "$mode: $output"; return 1; }
+    [[ "$output" != *"normalize origin"* ]]
+    [ "$(git remote get-url origin)" = "git@gh-old:user/old.git" ]
+    if [[ "$mode" == --dry-run ]]; then
+      [ "$(home_snapshot)" = "$before" ]
+      [[ "$output" == *"[dry-run] Would remove alias 'internal' from the managed block"* ]]
+      [[ "$output" == *"[dry-run] Would remove alias 'gh-old' from the managed block"* ]]
+    fi
+  done
+}
+
+@test "gas apply <id> keeps an aliased origin when the account has no access to it (issue #227)" {
+  setup_override_fixture
+  touch "$HOME/.ssh/id_personal"
+  seed_known_hosts
+  setup_git_ls_remote_stub
+  export GAS_REMOTE_ACCESS_CHECK=true
+  local url key="ssh -i \"$HOME/.ssh/id_personal\""
+
+  for url in "git@gh-work:user/repo.git" "ssh://git@gh-work/user/repo.git"; do
+    git -C "$REPO" remote set-url origin "$url"
+    GIT_STUB_LS_REMOTE_RC=128 GIT_STUB_LS_REMOTE_ERR="ERROR: Repository not found." \
+      PATH="$GIT_STUB_BIN:$PATH" run_gas apply personal
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"has no access to git@gh-personal:user/repo.git"*"left unchanged"* ]]
+    [ "$(git -C "$REPO" remote get-url origin)" = "$url" ] || { echo "$url became $(git -C "$REPO" remote get-url origin)"; return 1; }
+    [ "$(git -C "$REPO" config --local core.sshCommand)" = "$key" ]
+
+    # With access, the same URL is rewritten. The denial is cached per account.
+    rm -rf "$CONFIG_DIR/cache"
+    PATH="$GIT_STUB_BIN:$PATH" run_gas apply personal
+    [ "$status" -eq 0 ]
+    [ "$(git -C "$REPO" remote get-url origin)" = "git@gh-personal:user/repo.git" ]
+    rm -rf "$CONFIG_DIR/cache"
+  done
+  [ "$(ls_remote_call_count)" -eq 4 ]
+}
+
+@test "gas apply <id> keeps an aliased origin in an excluded repository (issue #227)" {
+  setup_override_fixture
+  touch "$REPO/.gas-exclude"
+  local url mode
+
+  for url in "git@gh-work:user/repo.git" "ssh://git@gh-work/user/repo.git"; do
+    git -C "$REPO" remote set-url origin "$url"
+    for mode in --dry-run --yes; do
+      run_gas apply personal "$mode"
+      [ "$status" -eq 0 ]
+      [[ "$output" == *"Skipped excluded repository: $REPO"* ]]
+      [[ "$output" != *"normalize origin"* ]]
+      [ "$(git -C "$REPO" remote get-url origin)" = "$url" ]
+    done
+  done
+}
