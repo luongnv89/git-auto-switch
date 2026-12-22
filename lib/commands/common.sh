@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Shared helpers for the lib/commands/*.sh command functions (issue #112,
-# F-CLEAN-005): parse_flags, run_steps and print_summary.
+# F-CLEAN-005): parse_flags, run_steps, print_box and print_summary.
 #
 # The gas entry point sources every command module into one shell, so these
-# three helpers exist exactly once, here. Each command file sources this
+# helpers exist exactly once, here. Each command file sources this
 # module itself, resolving its own directory, so the helpers also load when
 # a bats test sources a command file directly. This file only defines
 # functions — re-sourcing it is a no-op.
@@ -199,6 +199,41 @@ run_steps() {
   "$@"
 }
 
+# print_box <title> [<line> | --section <title>]... — a titled box on a
+# terminal. A pipe gets the same text without the frame: each title on its own
+# line, the lines under it indented. An empty section title only separates.
+# Commands to copy do not belong in a box: a narrow one would break the line.
+print_box() {
+  local boxed=false
+  if style_is_boxed; then boxed=true; fi
+  echo
+  if [[ "$boxed" == true ]]; then
+    render_box_top "$1"
+  else
+    printf '%s\n' "$1"
+  fi
+  shift
+  while [[ $# -gt 0 ]]; do
+    if [[ "$1" == "--section" ]]; then
+      shift
+      if [[ "$boxed" == true ]]; then
+        render_box_divider "$1"
+      else
+        printf '%s\n' "$1"
+      fi
+    elif [[ "$boxed" == true ]]; then
+      render_box_line "$1"
+    else
+      printf '  %s\n' "$(style_escape "$1")"
+    fi
+    shift
+  done
+  if [[ "$boxed" == true ]]; then
+    render_box_bottom
+  fi
+  echo
+}
+
 # print_summary <command> [args...] — the shared output helper.
 #   print_summary banner <title>              the ==== banner block
 #   print_summary audit <total> <issues> <failed> <fix_mode>
@@ -274,34 +309,33 @@ print_summary() {
       else
         log_success "Configuration applied successfully!"
       fi
-      echo
-      echo "Summary:"
+      local lines=()
       if [[ "$ssh_kept" == true ]]; then
-        echo "  - SSH config kept: existing managed block preserved (interactive decline; nothing installed)"
+        lines+=("SSH config kept: existing managed block preserved (interactive decline; nothing installed)")
       else
-        echo "  - SSH config updated with $account_count host alias(es)"
+        lines+=("SSH config updated with $account_count host alias(es)")
       fi
       if [[ "$git_kept" == true ]]; then
-        echo "  - Git includeIf block kept: existing managed block preserved (interactive decline; nothing installed)"
+        lines+=("Git includeIf block kept: existing managed block preserved (interactive decline; nothing installed)")
       else
-        echo "  - Git includeIf blocks configured for $account_count workspace(s)"
+        lines+=("Git includeIf blocks configured for $account_count workspace(s)")
       fi
-      echo "  - Pre-commit hook installed at $HOOKS_DIR/pre-commit"
+      lines+=("Pre-commit hook installed at $HOOKS_DIR/pre-commit")
       # Issue #70 criterion 4: the final summary lists every removed alias and
       # workspace, not only the mid-run warnings.
       if [[ -n "${GAS_REMOVED_SSH_ALIASES:-}" ]]; then
-        echo "  - Removed SSH aliases no longer in config.json:"
+        lines+=(--section "Removed SSH aliases no longer in config.json")
         while IFS= read -r removed_alias; do
-          if [[ -n "$removed_alias" ]]; then echo "      - $removed_alias"; fi
+          if [[ -n "$removed_alias" ]]; then lines+=("- $removed_alias"); fi
         done <<< "$GAS_REMOVED_SSH_ALIASES"
       fi
       if [[ -n "${GAS_REMOVED_GIT_WORKSPACES:-}" ]]; then
-        echo "  - Removed workspaces no longer in config.json:"
+        lines+=(--section "Removed workspaces no longer in config.json")
         while IFS= read -r removed_ws; do
-          if [[ -n "$removed_ws" ]]; then echo "      - $removed_ws"; fi
+          if [[ -n "$removed_ws" ]]; then lines+=("- $removed_ws"); fi
         done <<< "$GAS_REMOVED_GIT_WORKSPACES"
       fi
-      echo
+      print_box "Summary" "${lines[@]}"
       echo "Test SSH connections with:"
       local ssh_alias
       while IFS= read -r ssh_alias; do
@@ -311,19 +345,14 @@ print_summary() {
       ;;
     init)
       echo
-      echo "========================================"
       log_success "Initialization complete!"
-      echo "========================================"
-      echo
-      echo "Quick reference:"
-      echo "  gas list      - Show all accounts"
-      echo "  gas add       - Add a new account"
-      echo "  gas remove    - Remove an account"
-      echo "  gas audit     - Check for identity issues"
-      echo "  gas validate  - Validate configuration"
-      echo
-      echo "Config saved to: $CONFIG_FILE"
-      echo
+      print_box "Quick reference" \
+        "gas list      - Show all accounts" \
+        "gas add       - Add a new account" \
+        "gas remove    - Remove an account" \
+        "gas audit     - Check for identity issues" \
+        "gas validate  - Validate configuration" \
+        --section "" "Config saved to: $CONFIG_FILE"
       ;;
   esac
 }

@@ -302,3 +302,53 @@ ESC=$'\033'
   [[ "$output" == *"USAGE:"* ]]
   [[ "$output" == *"--no-color"* ]]
 }
+
+# no_color_gas <answers> <expected exit code> <gas args>... — runs the CLI on a
+# terminal with NO_COLOR=1 and fails when it prints an ESC byte.
+no_color_gas() {
+  local want="$2"
+  printf '%s' "$1" > "$TEST_TEMP_DIR/answers"
+  shift 2
+  run run_pty "$TEST_TEMP_DIR/answers" env NO_COLOR=1 TERM=xterm-256color \
+    GAS_NO_PASSPHRASE=true bash "$PROJECT_ROOT/git-auto-switch" "$@"
+  [ "$status" -ne 127 ] || skip "no PTY driver"
+  if [[ "$status" -ne "$want" || "$output" == *"$ESC"* ]]; then
+    printf 'gas %s: exit %s\n%q\n' "$*" "$status" "$output" >&2
+    return 1
+  fi
+}
+
+@test "NO_COLOR=1 output of every command has no ESC byte on a terminal (issue #220)" {
+  mkdir -p "$TEST_TEMP_DIR/bin"
+  gas_github_known_host_keys > "$TEST_TEMP_DIR/keys"
+  printf '#!/usr/bin/env bash\ncat "%s"\n' "$TEST_TEMP_DIR/keys" > "$TEST_TEMP_DIR/bin/ssh-keyscan"
+  chmod +x "$TEST_TEMP_DIR/bin/ssh-keyscan"
+  export PATH="$TEST_TEMP_DIR/bin:$PATH" GAS_SCAN_CACHE_TTL=0
+  local repo="$HOME/workspace/personal/demo"
+  mkdir -p "$repo" "$HOME/workspace/work"
+  git init -q "$repo"
+  git -C "$repo" remote add origin https://github.com/octo/demo.git
+  git -C "$repo" config user.email wrong@example.com
+  cd "$repo"
+
+  no_color_gas "" 0 help
+  no_color_gas "" 0 version
+  no_color_gas "" 2 no-such-command
+  no_color_gas "" 1 apply
+  # The answers, no second account, apply now, generate the key, key added.
+  no_color_gas $'personal\n\n\n\n\nPat Doe\npat@personal.example\nn\ny\ny\n\n' 0 init
+  [[ "$output" == *"Quick reference"* ]]
+  no_color_gas $'work\n\n\n\n\nPat Work\npat@work.example\ny\n\nn\n' 0 add
+  [[ "$output" == *"added successfully"* ]]
+  no_color_gas "" 0 list
+  no_color_gas "" 0 current
+  no_color_gas "" 0 validate --no-prompt
+  no_color_gas "" 0 apply --yes
+  no_color_gas "" 1 audit
+  no_color_gas "" 1 audit --fix
+  no_color_gas "" 0 apply work
+  no_color_gas "" 1 apply nobody
+  # Remove, reapply, then drop the stale SSH alias and workspace.
+  no_color_gas $'y\ny\ny\ny\n' 0 remove work
+  no_color_gas "" 1 remove work
+}

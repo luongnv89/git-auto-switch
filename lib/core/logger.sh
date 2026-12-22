@@ -55,8 +55,12 @@ log_hint() {
   printf '  %s %s\n' "$label" "$message" >&2
 }
 
+# die <message> [hint] — every failure other than a usage error: exit 1.
 die() {
-  log_error "$@"
+  log_error "$1"
+  if [[ -n "${2:-}" ]]; then
+    log_hint "$2"
+  fi
   exit 1
 }
 
