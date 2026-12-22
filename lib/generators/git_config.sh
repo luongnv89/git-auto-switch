@@ -10,7 +10,7 @@ generate_git_config_file() {
 # Emit from ACCT_* globals so indexed callers do not re-parse account JSON.
 _generate_git_config_file_from_fields() {
   local id="$ACCT_ID" git_name="$ACCT_GIT_NAME" git_email="$ACCT_GIT_EMAIL"
-  local ssh_key_path="$ACCT_SSH_KEY_PATH" expanded_key_path
+  local ssh_key_path="$ACCT_SSH_KEY_PATH" ssh_command="ssh"
 
   # Emit-side guard (issue #95): a newline/quote in these fields would
   # inject arbitrary gitconfig directives, so validate before writing and
@@ -31,7 +31,7 @@ _generate_git_config_file_from_fields() {
 
   # Escape for the gitconfig value context (identity for values that pass
   # validate_gitconfig_value; defense in depth for anything else).
-  local escaped_id escaped_name escaped_email escaped_key
+  local escaped_id escaped_name escaped_email
   escaped_id=$(escape_gitconfig_value "$id")
   escaped_name=$(escape_gitconfig_value "$git_name")
   escaped_email=$(escape_gitconfig_value "$git_email")
@@ -39,9 +39,14 @@ _generate_git_config_file_from_fields() {
   # Expand ~ before quoting: git strips gitconfig quotes when parsing, so the
   # inner \" pair is what the shell sees — a literal ~ inside it would never
   # tilde-expand. The escaped quotes keep a spaced key path one argument when
-  # git runs the sshCommand through a shell.
-  expanded_key_path=$(expand_path "$ssh_key_path")
-  escaped_key=$(escape_gitconfig_value "$expanded_key_path")
+  # git runs the sshCommand through a shell. Without a key path (issue #245)
+  # the value is plain ssh, not left out: a core.sshCommand in the user's own
+  # ~/.gitconfig would otherwise offer another account's key here.
+  if [[ -n "$ssh_key_path" ]]; then
+    local escaped_key
+    escaped_key=$(escape_gitconfig_value "$(expand_path "$ssh_key_path")")
+    ssh_command="\"ssh -i \\\"$escaped_key\\\"\""
+  fi
 
   cat <<EOF
 # Git config for account: $escaped_id
@@ -52,7 +57,7 @@ _generate_git_config_file_from_fields() {
   email = $escaped_email
 
 [core]
-  sshCommand = "ssh -i \"$escaped_key\""
+  sshCommand = $ssh_command
   hooksPath = $HOOKS_DIR
 EOF
 }

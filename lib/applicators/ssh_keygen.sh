@@ -2,6 +2,13 @@
 # SSH key generation flow (issue #175 split from lib/applicators/ssh.sh,
 # F-CLEAN-004). Sourced by ssh.sh.
 
+# warn_no_ssh_key_path <account_id> — ssh_key_path is optional in the state;
+# without it gas has no place for a key and leaves the choice of key to ssh.
+warn_no_ssh_key_path() {
+  log_warn "Account '$1' has no SSH key path: no key is created or selected for it, and ssh may use a default key of another account"
+  log_hint "set ssh_key_path for '$1' in $CONFIG_FILE, then run 'gas apply'"
+}
+
 # Ensure SSH key exists, generate if missing
 # Usage: ensure_ssh_key <account_json>
 # Reads the named flag globals declared in lib/core/constants.sh (issue #110,
@@ -16,10 +23,15 @@ ensure_ssh_key() {
   local account_json="$1"
 
   local ssh_key_path git_email name acct_id
-  ssh_key_path=$(echo "$account_json" | jq -r '.ssh_key_path')
+  ssh_key_path=$(echo "$account_json" | jq -r '.ssh_key_path // empty')
   git_email=$(echo "$account_json" | jq -r '.git_email')
   name=$(echo "$account_json" | jq -r '.name')
   acct_id=$(echo "$account_json" | jq -r '.id')
+
+  if [[ -z "$ssh_key_path" ]]; then
+    warn_no_ssh_key_path "$acct_id"
+    return 0
+  fi
 
   local expanded_path
   expanded_path=$(expand_path "$ssh_key_path")
