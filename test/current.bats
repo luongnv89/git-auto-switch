@@ -322,17 +322,54 @@ workspace	$HOME/workspace/personal" ]
   save_state
   make_repo "john@personal.com" "git@github.com:o/r.git"
 
-  # A gist is not a repository of github.com, and the rest cannot be copied
-  # into a command as it is.
+  # These cannot be copied into a command as they are.
   local url
-  for url in "https://gist.github.com/o/0123abc.git" \
-    "https://me@github.com/t0ken/o/r.git" \
+  for url in "https://me@github.com/t0ken/o/r.git" \
     "https://me@github.com/o/r.git?t0ken" \
     "git@github.com-work:o/r';t0ken;'.git"; do
     git remote set-url origin "$url"
     run_gas current
     [ "$status" -eq 0 ]
     [ "$stderr" = "hint: run 'git remote set-url origin git@gh-personal:<owner>/<repo>.git' to fix these issues" ]
+  done
+}
+
+@test "current hints at the gist path for a gist remote (issue #238)" {
+  create_test_state
+  save_state
+  make_repo "john@personal.com" "git@github.com:o/r.git"
+
+  # Over SSH GitHub serves a gist as <id>.git, without its owner.
+  local url id="0123456789abcdef0123456789abcdef"
+  local fix="git remote set-url origin git@gh-personal:$id.git"
+  for url in "https://gist.github.com/o/$id.git" \
+    "https://gist.github.com/$id.git" \
+    "https://user:t0ken@gist.github.com/o/$id" \
+    "git@gist.github.com:$id.git" \
+    "ssh://git@gist.github.com/$id.git"; do
+    git remote set-url origin "$url"
+    run_gas audit --fix
+    [ "$(git remote get-url origin)" = "$url" ]
+
+    run_gas current
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"issue	remote	gh-personal	$url" ]]
+    [ "$stderr" = "hint: run '$fix' to fix these issues" ]
+
+    $fix
+    run_gas current
+    [[ "$output" == *"status	ok"* ]]
+    [ -z "$stderr" ]
+  done
+
+  # Anything but a plain id is not copied.
+  for url in "https://gist.github.com/o/$id.git?t0ken" \
+    "https://gist.github.com/t0ken/o/$id.git" \
+    "git@gist.github.com:$id';t0ken;'.git"; do
+    git remote set-url origin "$url"
+    run_gas current
+    [ "$status" -eq 0 ]
+    [ "$stderr" = "hint: run 'git remote set-url origin git@gh-personal:<gist-id>.git' to fix these issues" ]
   done
 }
 

@@ -104,13 +104,21 @@ _current_check_repo() {
 
 # _current_remote_hint <origin_url> <repair> — GAS_CURRENT_HINT for a remote
 # that no gas command rewrites: the git command that does, then <repair> when
-# there is an email issue too. Only a plain owner/repo is copied from the URL:
-# the rest can hold a token, or characters that a shell would run.
+# there is an email issue too. Only a plain owner/repo or gist id is copied from
+# the URL: the rest can hold a token, or characters that a shell would run.
 _current_remote_hint() {
   local path="<owner>/<repo>.git"
   local pattern='^([a-z+]+://)?([^/]*@)?(www\.|ssh\.)?github\.com([-_][A-Za-z0-9._-]*)?(:[0-9]*)?[:/]+([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)/?$'
+  local gist='^([a-z+]+://)?([^/]*@)?gist\.github\.com(:[0-9]*)?[:/]+(.*)$'
+  local gist_id='^([A-Za-z0-9-]+/)?([0-9a-f]+)(\.git)?/?$'
   if [[ "$1" =~ $pattern ]]; then
     path="${BASH_REMATCH[6]}"
+  elif [[ "$1" =~ $gist ]]; then
+    # Over SSH GitHub serves a gist as <id>.git, without its owner.
+    path="<gist-id>.git"
+    if [[ "${BASH_REMATCH[4]}" =~ $gist_id ]]; then
+      path="${BASH_REMATCH[2]}.git"
+    fi
   fi
   GAS_CURRENT_HINT="run 'git remote set-url origin git@$ACCT_SSH_ALIAS:$path'"
   if [[ "${GAS_CURRENT_KIND[0]}" == email ]]; then
