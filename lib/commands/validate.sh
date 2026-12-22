@@ -143,7 +143,7 @@ _validate_account() {
     else
       _validate_add "$section" warning "workspace" "missing: $path"
     fi
-    if grep -q "gitdir:${path}/" "$GIT_CONFIG" 2>/dev/null; then
+    if grep -qF "gitdir:${path}/" "$GIT_CONFIG" 2>/dev/null; then
       _validate_add "$section" ok "includeIf" "gitdir:$path/"
     else
       _validate_add "$section" error "includeIf" "no gitdir:$path/ entry in $GIT_CONFIG"
@@ -161,7 +161,8 @@ _validate_ssh_test() {
   if [[ "${GAS_VALIDATE_CHECK_SSH:-false}" == true || "${GAS_VALIDATE_ASSUME_YES:-false}" == true ]]; then
     test_ssh="y"
   elif [[ "${GAS_VALIDATE_NO_PROMPT:-false}" != true && "$GAS_JSON" != true && -t 0 ]]; then
-    read -rp "  Test SSH connection for $ACCT_NAME? [y/N] " test_ssh
+    # Ctrl-D is a "no": the checks are only printed after the last question.
+    read -rp "  Test SSH connection for $ACCT_NAME? [y/N] " test_ssh || echo >&2
   fi
   if [[ "$test_ssh" != "y" && "$test_ssh" != "Y" ]]; then
     _validate_add "$2" skipped "ssh connection" "not tested; pass --check-ssh to test it"

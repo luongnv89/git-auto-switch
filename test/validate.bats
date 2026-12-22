@@ -331,7 +331,29 @@ EOF
   [ "$status" -eq 0 ]
   [[ "$output" == *"Test SSH connection for Personal? [y/N]"* ]]
 
+  # Ctrl-D counts as a no, and the checks still print.
+  printf '\004' > "$input"
+  run run_pty "$input" bash "$PROJECT_ROOT/git-auto-switch" validate
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"skipped"*"ssh connection"* ]]
+  [[ "$output" == *"Validation passed: 0 errors, 1 warning"* ]]
+
   run run_pty "$input" bash "$PROJECT_ROOT/git-auto-switch" validate --json
   [ "$status" -eq 0 ]
   [[ "$output" != *"Test SSH connection for"* ]]
+}
+
+@test "validate finds the includeIf entry of a workspace with regex characters (issue #219)" {
+  init_state
+  add_account "$(account_json \
+    --arg id "a" --arg name "A" --arg ssh_alias "gh-a" \
+    --arg ssh_key_path "$HOME/.ssh/id_a" \
+    --argjson workspaces '["'"$HOME"'/work[1]"]' \
+    --arg git_name "A" --arg git_email "a@example.com")"
+  save_state
+  setup_validate_command
+
+  printf '[includeIf "gitdir:%s/"]\n' "$HOME/work[1]" > "$GIT_CONFIG"
+  run cmd_validate --no-prompt
+  [[ "$output" == *"ok${TAB}includeIf${TAB}gitdir:$HOME/work[1]/"* ]]
 }

@@ -30,7 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   never prompts. The `Validation passed`/`Validation failed` line is now on
   stderr. Every problem in the state or the hook counts as its own error, a kept
   `core.hooksPath` that is not the one of `gas` counts as a warning, and an
-  error without any account now exits 1 (issue #219)
+  error without any account now exits 1. A workspace path with characters such
+  as `[1]` no longer reports a missing `includeIf` entry (issue #219)
 - `gas list` draws a boxed table on a terminal and prints one tab-separated
   record per account when piped, instead of the indented text. Without
   accounts, its message is now on stderr (issue #216)
