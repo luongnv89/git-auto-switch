@@ -40,17 +40,23 @@ _init_input_ended() {
     "run 'gas init' to start again"
 }
 
+# _init_prompt_account — run the account wizard. Returns 1 when the user
+# aborts, and does not return when the input ends.
+_init_prompt_account() {
+  local wizard_status=0
+  prompt_account_info || wizard_status=$?
+  if [[ $wizard_status -eq 2 ]]; then _init_input_ended; fi
+  return "$wizard_status"
+}
+
 cmd_init() {
   parse_flags init "$@"
   if [[ "$GAS_HELP_SHOWN" == true ]]; then return 0; fi
-  local confirm retry add_more apply_now wizard_status
-
+  local confirm retry add_more apply_now
   # Check if already initialized
   if [[ -f "$CONFIG_FILE" ]]; then
     log_warn "Configuration already exists at $CONFIG_FILE"
-    prompt_line confirm "Do you want to reinitialize? This will overwrite existing config. [y/N] " ||
-      die "Input ended before the question was answered; the configuration is unchanged" \
-        "run 'gas init' to start again"
+    prompt_line confirm "Do you want to reinitialize? This will overwrite existing config. [y/N] " || _init_input_ended
     if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
       log_info "Initialization cancelled"
       return 0
@@ -72,15 +78,11 @@ cmd_init() {
   log_info "Let's set up your first account"
 
   while true; do
-    wizard_status=0
-    prompt_account_info || wizard_status=$?
-    if [[ $wizard_status -eq 0 ]]; then
+    if _init_prompt_account; then
       # Add account to state and save immediately
       add_account "$ACCOUNT_JSON"
       save_state
       break
-    elif [[ $wizard_status -eq 2 ]]; then
-      _init_input_ended
     else
       # User aborted - ask if they want to try again or quit
       echo
@@ -102,14 +104,10 @@ cmd_init() {
       break
     fi
 
-    wizard_status=0
-    prompt_account_info || wizard_status=$?
-    if [[ $wizard_status -eq 0 ]]; then
+    if _init_prompt_account; then
       # Add account to state and save immediately
       add_account "$ACCOUNT_JSON"
       save_state
-    elif [[ $wizard_status -eq 2 ]]; then
-      _init_input_ended
     fi
     # If aborted, just continue the loop (user can add another or exit)
   done
