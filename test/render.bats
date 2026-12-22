@@ -117,7 +117,12 @@ assert_every_field() {
 
   run env LC_ALL=C.UTF-8 COLUMNS=24 bash "$BOX"
   [ "$status" -eq 0 ]
-  [[ "$output" != *[╭│├╰]* ]]
+  # One glyph at a time: in the C locale a bracket set matches single bytes,
+  # and the badge glyphs share their first byte with the frame.
+  local glyph
+  for glyph in ╭ ╮ ╰ ╯ ├ ┤ ┐ ┌ ─ │; do
+    [[ "$output" != *"$glyph"* ]] || { echo "frame glyph: $glyph"; return 1; }
+  done
   assert_every_field
 }
 
@@ -205,11 +210,42 @@ EOF
   [ -z "$(lines_wider_than 60)" ]
   [[ "$output" == *"x…  ● ok"* ]]
   [[ "$output" == *"日…"*"✗ error"* ]]
+  [ "$(grep -cF "│ values cut · all fields: --json " <<< "$output")" -eq 1 ]
 
   run env LC_ALL=C COLUMNS=60 bash "$BOX"
   [ -z "$(lines_wider_than 60)" ]
   [[ "$output" == *"x~  + ok"* ]]
   [ -z "$(printf '%s' "$output" | LC_ALL=C tr -d '\000-\177')" ]
+}
+
+@test "values cut is said only when a value was cut and no column is hidden" {
+  write_box_script <<'EOF'
+render_table_begin
+render_table_column "$1" 1
+render_table_column "note" "$3"
+render_table_row "$2" "n"
+render_table
+EOF
+  local long
+  long="$(printf 'x%.0s' {1..90})"
+  run env LC_ALL=C COLUMNS=60 bash "$BOX" path "$long" 1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"| values cut - all fields: --json "* ]]
+
+  # A hidden column has its own line, which already points to --json.
+  run env LC_ALL=C COLUMNS=60 bash "$BOX" path "$long" 2
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"x~"*"hidden: note - all fields: --json"* ]]
+  [[ "$output" != *"values cut"* ]]
+
+  # Everything fits, or only a header was cut.
+  run env LC_ALL=C COLUMNS=60 bash "$BOX" path short 1
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"values cut"* ]]
+  run env LC_ALL=C COLUMNS=60 bash "$BOX" "$long" short 1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"x~"* ]]
+  [[ "$output" != *"values cut"* ]]
 }
 
 @test "ASCII glyph mode output contains no byte >= 0x80" {
@@ -247,7 +283,7 @@ EOF
   [ "${lines[0]}" = "╭─┐a title that is far too…┌─╮" ]
 }
 
-@test "roles: header row in title, hidden: line dim, badges in their colors" {
+@test "roles: headers in title, footer in text, hidden: line dim, badges in their colors" {
   accounts_box
   run env LC_ALL=C.UTF-8 TERM=xterm COLORTERM= FORCE_COLOR=1 COLUMNS=80 bash "$BOX"
   [[ "${lines[1]}" == *"${ESC}[1mid${ESC}[0m"*"${ESC}[1mstatus${ESC}[0m"* ]]
@@ -256,6 +292,15 @@ EOF
   [[ "$output" == *"${ESC}[33m▲ warning${ESC}[0m"* ]]
   [[ "$output" == *"${ESC}[31m✗ error${ESC}[0m"* ]]
   [[ "$output" == *"${ESC}[34mgas list${ESC}[0m"* ]]
+  # The footer follows the border's reset with no color of its own.
+  [[ "$output" == *"│${ESC}[0m 3 accounts · 4 workspaces "* ]]
+
+  # Stacked labels are headers too, beside their values (40) or above (20).
+  run env LC_ALL=C.UTF-8 TERM=xterm COLORTERM= FORCE_COLOR=1 COLUMNS=40 bash "$BOX"
+  [[ "${lines[1]}" == *" ${ESC}[1mid${ESC}[0m  "*"work "* ]]
+  run env LC_ALL=C.UTF-8 TERM=xterm COLORTERM= FORCE_COLOR=1 COLUMNS=20 bash "$BOX"
+  [ "${lines[1]}" = "${ESC}[1mid${ESC}[0m" ]
+  [ "${lines[2]}" = "  work" ]
 
   run env NO_COLOR=1 FORCE_COLOR=1 LC_ALL=C.UTF-8 COLUMNS=80 bash "$BOX"
   [[ "$output" == *"● ok"* ]]

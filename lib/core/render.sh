@@ -150,7 +150,7 @@ render_box_bottom() {
   if [[ $# -gt 0 ]]; then
     _render_divider ""
     _render_join "$@"
-    _render_wrap dim "$GAS_R_OUT"
+    _render_wrap text "$GAS_R_OUT"
   fi
   if (( GAS_R_WIDTH >= GAS_RENDER_FRAME_MIN )); then
     _render_edge "$GAS_R_BL" "$GAS_R_BR" ""
@@ -318,10 +318,10 @@ _render_table_fit() {
   done
 }
 
-# _render_table_wide — a header row, one line per record and, when columns
-# are hidden, a line that names them.
+# _render_table_wide — a header row, one line per record and a last line that
+# names the hidden columns or, when none is hidden, says that values were cut.
 _render_table_wide() {
-  local row col i text cells role line used pad
+  local row col i text cells role line used pad cut=""
   _render_table_fit
   for (( row = -1; row < GAS_R_ROWS; row++ )); do
     line="" used=0 pad=0
@@ -338,6 +338,7 @@ _render_table_wide() {
       if (( cells > GAS_R_COLW[col] )); then
         _render_cut "$text" "${GAS_R_COLW[col]}"
         text="$GAS_R_OUT" cells="$GAS_R_CELLS"
+        (( row < 0 )) || cut=1
       fi
       _render_paint "$role" "$text"
       printf -v line '%s%*s%s' "$line" "$pad" "" "$GAS_R_OUT"
@@ -351,6 +352,9 @@ _render_table_wide() {
   done
   if [[ -n "$GAS_R_HIDDEN" ]]; then
     _render_join "hidden: $GAS_R_HIDDEN" "all fields: --json"
+    _render_wrap dim "$GAS_R_OUT"
+  elif [[ -n "$cut" ]]; then
+    _render_join "values cut" "all fields: --json"
     _render_wrap dim "$GAS_R_OUT"
   fi
 }
@@ -377,9 +381,9 @@ _render_table_stacked() {
       i=$((row * GAS_R_COLS + col)) lead="" leadw=0
       role="${GAS_R_CELLR[i]}"
       if [[ -n "$below" ]]; then
-        _render_wrap dim "${GAS_R_HEAD[col]}"
+        _render_wrap title "${GAS_R_HEAD[col]}"
       else
-        _render_paint dim "${GAS_R_HEAD[col]}"
+        _render_paint title "${GAS_R_HEAD[col]}"
         lead="$GAS_R_OUT" leadw="${GAS_R_HEADW[col]}"
       fi
       _render_split "${GAS_R_CELL[i]}" $((GAS_R_INNER - indent))
