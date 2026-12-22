@@ -90,6 +90,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gas current` and `gas current --json` no longer exit 1 without any output when
   no account is configured: the first says so and shows the global Git identity,
   the second prints its document with a null `account` (issue #249)
+- `gas apply` and `gas audit --fix` no longer say that they rewrote a remote when
+  Git could not write the repository's configuration, for example because it is
+  locked: they warn that the remote is left unchanged, and the `gas apply`
+  summary counts the repository as broken (issue #242)
 
 ## [0.4.0] - 2026-12-20
 

@@ -1583,3 +1583,19 @@ DRIVER_EOF
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"error: Invalid state"*"hint: fix the errors above in $CONFIG_FILE, then run 'gas apply' again"* ]]
 }
+
+@test "gas apply does not claim to rewrite a remote in a locked repository (issue #242)" {
+  setup_decline_fixture
+  local repo="$HOME/workspace/personal/demo"
+  git -C "$repo" remote set-url origin "git@github.com:octo/demo.git"
+  touch "$repo/.git/config.lock"
+  cd "$HOME"
+
+  GAS_SCAN_CACHE_TTL=0 GAS_REMOTE_ACCESS_CHECK=false \
+    run bash "$PROJECT_ROOT/git-auto-switch" apply --yes
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$repo" remote get-url origin)" = "git@github.com:octo/demo.git" ]
+  [[ "$output" != *"Rewrote remote"* ]]
+  [[ "$output" == *"rewritten: 0, skipped: 0, broken: 1"* ]]
+  [[ "$output" == *"Git could not change the remote in $repo"* ]]
+}

@@ -1125,6 +1125,28 @@ fatal: Could not read from remote repository." \
   grep -q "broken: 1" "$TEST_TEMP_DIR/drain.log"
 }
 
+@test "a remote that git cannot write is counted as broken, not rewritten (issue #242)" {
+  create_test_state
+  save_state
+  local ws="$HOME/workspace/personal"
+  setup_git_repo_with_remote "$ws/repo-ok" "git@github.com:user/repo-ok.git"
+  setup_git_repo_with_remote "$ws/repo-locked" "git@github.com:user/repo-locked.git"
+  touch "$ws/repo-locked/.git/config.lock"
+  cd "$HOME"
+
+  run rewrite_workspace_remotes "$ws" "gh-personal"
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$ws/repo-ok" remote get-url origin)" = "git@gh-personal:user/repo-ok.git" ]
+  [ "$(git -C "$ws/repo-locked" remote get-url origin)" = "git@github.com:user/repo-locked.git" ]
+  [[ "$output" == *"Rewrote remote in $ws/repo-ok"* ]]
+  [[ "$output" != *"Rewrote remote in $ws/repo-locked"* ]]
+  [[ "$output" == *"rewritten: 1, skipped: 0, broken: 1"* ]]
+
+  # Git's own error stays visible, and the warning does not blame the access.
+  [[ "$output" == *".git/config"*"Git could not change the remote in $ws/repo-locked"* ]]
+  [[ "$output" != *"has no access"* ]]
+}
+
 @test "GAS_REMOTE_ACCESS_CHECK=false skips the probe drain entirely (issue #116)" {
   create_test_state
   save_state
