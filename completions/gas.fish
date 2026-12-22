@@ -29,8 +29,15 @@ function __gas_needs_argument
     __gas_command_is $argv; or return 1
     set -l words (__gas_words)
     set -e words[1]
+    set -l is_value 0
     for word in $words
-        string match -q -- '-*' $word; or return 1
+        if test $is_value -eq 1
+            set is_value 0
+        else if __gas_command_is update; and contains -- $word --name --git-name --git-email --add-workspace --remove-workspace
+            set is_value 1
+        else
+            string match -q -- '-*' $word; or return 1
+        end
     end
 end
 
@@ -48,6 +55,7 @@ function __gas_commands
     printf '%s\t%s\n' \
         init 'First-time setup' \
         add 'Add a new account' \
+        update 'Change an account' \
         remove 'Remove an account' \
         list 'List all configured accounts' \
         apply 'Apply the configuration, or one account to this repository' \
@@ -67,7 +75,7 @@ complete -c gas -n __gas_needs_command -s v -l version -d 'Show version informat
 complete -c gas -n __gas_needs_command -a '(__gas_commands)'
 complete -c gas -n '__gas_needs_argument help' -a '(__gas_commands)'
 complete -c gas -n '__gas_needs_argument completion' -a 'bash zsh fish' -d Shell
-complete -c gas -n '__gas_needs_argument remove apply' -a '(__gas_account_ids)' -d 'Account id'
+complete -c gas -n '__gas_needs_argument update remove apply' -a '(__gas_account_ids)' -d 'Account id'
 
 # The flags must match the ones parse_flags accepts (test/completion.bats).
 complete -c gas -n '__gas_command_is list ls current whoami validate check audit' -l json -d 'Print one JSON document'
@@ -77,3 +85,8 @@ complete -c gas -n '__gas_command_is apply' -l no-passphrase -d 'Allow generatin
 complete -c gas -n '__gas_command_is apply' -l dry-run -d 'Preview the changes'
 complete -c gas -n '__gas_command_is validate check' -l check-ssh -d 'Test the SSH connections without asking'
 complete -c gas -n '__gas_command_is audit' -s f -l fix -d 'Fix the issues found'
+complete -c gas -n '__gas_command_is update' -l name -x -d 'Rename the account'
+complete -c gas -n '__gas_command_is update' -l git-name -x -d 'Set the Git user.name'
+complete -c gas -n '__gas_command_is update' -l git-email -x -d 'Set the Git user.email'
+complete -c gas -n '__gas_command_is update' -l add-workspace -x -a '(__fish_complete_directories)' -d 'Add a workspace'
+complete -c gas -n '__gas_command_is update' -l remove-workspace -x -a '(__fish_complete_directories)' -d 'Remove a workspace'

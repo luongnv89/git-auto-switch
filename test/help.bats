@@ -15,7 +15,7 @@ setup_help() {
   [[ "$output" == *"COMMANDS:"* ]]
 
   local cmd
-  for cmd in init add remove list apply validate audit current completion help version; do
+  for cmd in init add update remove list apply validate audit current completion help version; do
     [[ "$output" == *"  $cmd "* ]]
   done
 }
@@ -28,7 +28,7 @@ setup_help() {
   [ "$output" = "git-auto-switch version $GAS_VERSION" ]
 }
 
-ALL_COMMANDS="init add remove list apply validate audit current completion version help"
+ALL_COMMANDS="init add update remove list apply validate audit current completion version help"
 
 @test "every command's --help and -h print its usage and exit 0 without a config (issue #214)" {
   local cmd flag
@@ -54,7 +54,7 @@ ALL_COMMANDS="init add remove list apply validate audit current completion versi
     supported="${supported%%)*}"
     run_gas "$cmd" --help
     for flag in ${supported//,/ }; do
-      [[ "$output" == *"$flag  "* ]]
+      [[ "$output" == *"$flag  "* || "$output" == *"$flag <"* ]]
     done
   done
 }

@@ -172,10 +172,10 @@ gas_flags() {
   done
 }
 
-@test "bash completes one account id for apply and remove (issue #222)" {
+@test "bash completes one account id for apply, update and remove (issue #222)" {
   local cmd
   write_config '[{id: "work"}, {id: "personal"}]'
-  for cmd in apply remove; do
+  for cmd in apply update remove; do
     complete_bash gas "$cmd" ""
     [ "$output" = $'work\npersonal' ]
     complete_bash gas "$cmd" wo
@@ -185,6 +185,37 @@ gas_flags() {
   done
   complete_bash gas apply --yes wo
   [ "$output" = "work" ]
+}
+
+@test "bash completes the values of gas update (issue #224)" {
+  write_config '[{id: "work"}]'
+  mkdir -p "$TEST_TEMP_DIR/my clients"
+  complete_bash gas update --name x ""
+  [ "$output" = "work" ]
+  complete_bash gas update work --name ""
+  [ -z "$output" ]
+  complete_bash gas update work --add-workspace "$TEST_TEMP_DIR/my"
+  [ "$output" = "$TEST_TEMP_DIR/my clients" ]
+  complete_bash gas update work --remove-workspace x --n
+  [ "$output" = "--name" ]
+}
+
+@test "zsh and fish complete the values of gas update (issue #224)" {
+  write_config '[{id: "work"}]'
+  mkdir -p "$TEST_TEMP_DIR/clients"
+  if command -v fish > /dev/null; then
+    complete_fish "gas update --name x "
+    [ "$output" = "work" ]
+    complete_fish "gas update work --name "
+    [ -z "$output" ]
+    complete_fish "gas update work --add-workspace $TEST_TEMP_DIR/cl"
+    [ "$output" = "$TEST_TEMP_DIR/clients/" ]
+  fi
+  complete_zsh "$ZSH_EVAL_RC" "gas update --name x w" "gas update work --name w" \
+    "gas update work --add-workspace $TEST_TEMP_DIR/cl"
+  [ "$output" = "gas update --name x work |
+gas update work --name w|
+gas update work --add-workspace $TEST_TEMP_DIR/clients/|" ]
 }
 
 # Ids gas itself refuses, because config.json can be edited by hand.
@@ -252,7 +283,7 @@ gas apply work w|" ]
 
 @test "zsh offers every command and exactly the flags it accepts (issue #222)" {
   local commands flags cmd flag all=() typed=() expected=""
-  read -ra all <<< "--check-ssh --dry-run --fix --help --json --no-passphrase --no-prompt --yes"
+  read -ra all <<< "--add-workspace --check-ssh --dry-run --fix --git-email --git-name --help --json --name --no-passphrase --no-prompt --remove-workspace --yes"
   gas_commands
   for cmd in $commands; do
     typed+=("gas $cmd")

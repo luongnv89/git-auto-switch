@@ -17,20 +17,43 @@ _gas_account_ids() {
 
 _gas() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
-  local commands="init add remove list apply validate audit current completion help version"
-  local command="" argument="" flags="" values="" i candidate
+  local commands="init add update remove list apply validate audit current completion help version"
+  local command="" argument="" flags="" values="" option="" i candidate
 
   # The first word that is not the global flag is the command; the first
-  # non-flag word after it is its argument.
+  # non-flag word after it is its argument. `option` is the last word when it is
+  # an option that takes a value, and that value is not an argument.
   for ((i = 1; i < COMP_CWORD; i++)); do
     if [[ -z "$command" ]]; then
       if [[ "${COMP_WORDS[i]}" != "--no-color" ]]; then
         command="${COMP_WORDS[i]}"
       fi
-    elif [[ "${COMP_WORDS[i]}" != -* ]]; then
-      argument="${COMP_WORDS[i]}"
+    elif [[ -n "$option" ]]; then
+      option=""
+    else
+      case "$command ${COMP_WORDS[i]}" in
+        "update --name"|"update --git-name"|"update --git-email"|"update --add-workspace"|"update --remove-workspace")
+          option="${COMP_WORDS[i]}"
+          ;;
+        *" -"*) ;;
+        *) argument="${COMP_WORDS[i]}" ;;
+      esac
     fi
   done
+
+  COMPREPLY=()
+  if [[ -n "$option" ]]; then
+    if [[ "$option" == *-workspace ]]; then
+      # Bash 3.2 has no compopt; there, a folder gets no trailing slash.
+      compopt -o filenames 2>/dev/null || true
+      while IFS= read -r candidate; do
+        if [[ -n "$candidate" ]]; then
+          COMPREPLY+=("$candidate")
+        fi
+      done <<< "$(compgen -d -- "$cur")"
+    fi
+    return 0
+  fi
 
   # The flags must match the ones parse_flags accepts (test/completion.bats).
   case "$command" in
@@ -40,11 +63,12 @@ _gas() {
     audit) flags="--fix --json --help" ;;
     validate|check) flags="--check-ssh --yes --no-prompt --json --help" ;;
     apply) flags="--yes --no-prompt --no-passphrase --dry-run --help" ;;
+    update) flags="--name --git-name --git-email --add-workspace --remove-workspace --help" ;;
     remove|help|completion) flags="--help" ;;
   esac
   if [[ -z "$argument" ]]; then
     case "$command" in
-      remove|apply)
+      update|remove|apply)
         # Asked for only when needed: this one starts jq.
         if [[ "$cur" != -* ]]; then
           values="$(_gas_account_ids)"
@@ -58,7 +82,6 @@ _gas() {
     values="$flags"
   fi
 
-  COMPREPLY=()
   # Compared as plain text: `compgen -W` would expand $(...) in a value.
   while IFS= read -r candidate; do
     if [[ -n "$candidate" && "$candidate" == "$cur"* ]]; then

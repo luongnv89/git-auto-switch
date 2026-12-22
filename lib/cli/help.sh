@@ -83,6 +83,7 @@ show_help() {
   _help_title "COMMANDS:"
   _help_row "$c" "init" "Initialize configuration (first-time setup)"
   _help_row "$c" "add" "Add a new account"
+  _help_row "$c" "update <id|alias>" "Change an account: rename it, add or remove a workspace, set its Git identity. Options: --name, --git-name, --git-email, --add-workspace, --remove-workspace (each takes a value)"
   _help_row "$c" "remove [id]" "Remove an account (interactive if no ID provided)"
   _help_row "$c" "list" "List all configured accounts (--json for scripts)"
   _help_row "$c" "apply [id|alias]" "Apply configuration to system (no id) or a single account to the current repository (id or ssh_alias given). Options: --yes, --no-prompt (never pause for confirmation), --no-passphrase (allow generating unencrypted SSH keys; default prompts for a key passphrase; an empty answer asks to confirm an unencrypted key), --dry-run (preview the changes without writing them)"
@@ -97,6 +98,7 @@ show_help() {
   c=26
   _help_row "$c" "gas init" "First-time setup"
   _help_row "$c" "gas add" "Add a new account"
+  _help_row "$c" "gas update work --add-workspace ~/clients" "Add a workspace to an account"
   _help_row "$c" "gas remove personal" "Remove an account"
   _help_row "$c" "gas list" "List all accounts"
   _help_row "$c" "gas apply" "Apply configuration after changes (system-wide)"
@@ -137,6 +139,15 @@ show_command_help() {
       ;;
     add)
       _help_command_head "gas add" "Add one or more accounts with an interactive wizard, and apply the configuration after each one."
+      ;;
+    update)
+      c=31
+      _help_command_head "gas update <id|alias> [options]" "Change the given settings of an account and apply the configuration. The other settings stay as they are, and no folder, repository or SSH key is moved or deleted."
+      _help_row "$c" "--name <name>" "Rename the account. Its id becomes the name in lowercase, without underscores; the SSH alias stays"
+      _help_row "$c" "--git-name <name>" "Set the Git user.name"
+      _help_row "$c" "--git-email <email>" "Set the Git user.email"
+      _help_row "$c" "--add-workspace <folder>" "Add a workspace: an absolute path or one that starts with ~/. Can be repeated"
+      _help_row "$c" "--remove-workspace <folder>" "Remove a workspace, but not the last one. Can be repeated"
       ;;
     remove)
       _help_command_head "gas remove [id]" "Remove an account and its ~/.gitconfig-<id> file, after a confirmation. Without an id, choose the account from a menu."

@@ -12,6 +12,9 @@ route_command() {
     add)
       cmd_add "$@"
       ;;
+    update)
+      cmd_update "$@"
+      ;;
     remove)
       cmd_remove "$@"
       ;;
@@ -75,7 +78,7 @@ _route_help() {
     "")
       show_help
       ;;
-    init|add|remove|list|apply|validate|audit|current|completion|version|help)
+    init|add|update|remove|list|apply|validate|audit|current|completion|version|help)
       show_command_help "$GAS_COMMAND"
       ;;
     *)

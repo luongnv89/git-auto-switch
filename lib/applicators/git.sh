@@ -47,7 +47,7 @@ gas_git_managed_block_precheck() {
   fi
 
   # Issue #70: detect workspaces in the existing block not in current state
-  local existing_ws current_ws unknown_ws=""
+  local existing_ws current_ws unknown_ws="" requested_ws=""
   existing_ws=$(extract_managed_git_workspaces "$GIT_CONFIG")
   if [[ -n "$existing_ws" && -n "${STATE_JSON:-}" ]]; then
     current_ws=$(echo "$STATE_JSON" | jq -r '.accounts[].workspaces[]' 2>/dev/null | while IFS= read -r w; do expand_path "$w"; done || true)
@@ -55,7 +55,13 @@ gas_git_managed_block_precheck() {
       [[ -z "$ws_path" ]] && continue
       # Strip trailing slash for comparison
       ws_path="${ws_path%/}"
-      if ! echo "$current_ws" | grep -qxF "$ws_path"; then
+      if echo "$current_ws" | grep -qxF "$ws_path"; then
+        continue
+      fi
+      # 'gas update --remove-workspace' is the answer already (issue #224).
+      if echo "${GAS_REQUESTED_WORKSPACE_REMOVALS:-}" | grep -qxF "$ws_path"; then
+        requested_ws+="$ws_path"$'\n'
+      else
         unknown_ws+="$ws_path"$'\n'
       fi
     done <<< "$existing_ws"
@@ -83,6 +89,7 @@ gas_git_managed_block_precheck() {
     # summary can list every removed workspace.
     GAS_REMOVED_GIT_WORKSPACES+="$unknown_ws"
   fi
+  GAS_REMOVED_GIT_WORKSPACES+="$requested_ws"
   return 0
 }
 

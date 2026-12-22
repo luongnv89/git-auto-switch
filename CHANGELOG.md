@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gas completion <bash|zsh|fish>` prints a script that completes commands,
   options and account ids. The scripts are in `completions/`, and the npm and
   Python packages include them (issue #222)
+- `gas update <id|alias>` changes an existing account: `--add-workspace` and
+  `--remove-workspace` (both repeatable), `--name`, `--git-name` and
+  `--git-email`. It saves only a valid result, then applies it. A new name also
+  changes the id and moves `~/.gitconfig-<id>`; the SSH alias and the key path
+  stay (issue #224)
 
 ### Changed
 - `gas validate` draws one box with a section for the state, each account and
