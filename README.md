@@ -346,7 +346,9 @@ gas apply
 
 Re-generates `~/.ssh/config`, `~/.gitconfig` includes, the pre-commit hook,
 and rewrites remotes for every workspace. Workspace summaries report rewritten,
-skipped, and broken repository counts.
+skipped, and broken repository counts. A broken repository keeps its remote:
+the account cannot access the new URL, or Git could not write the repository's
+configuration.
 
 When the existing managed block contains aliases or workspaces that are no
 longer in `config.json`, `gas apply` asks before removing them. Declining

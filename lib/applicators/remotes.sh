@@ -21,7 +21,10 @@ unset _REMOTES_LIB_DIR
 # The probe runs against the resolvable github.com form of the target URL.
 # Probe outcome 1 (access denied) leaves the remote unchanged and sets
 # GAS_REWRITE_RESULT=broken; outcome 2 (cannot verify) warns and proceeds.
-# Returns 0 when the URL was set, 1 when it was left unchanged.
+# A failed write, for example on a locked .git/config, is broken too (issue
+# #242); git prints the reason itself.
+# Returns 0 when the URL was set; 1 (access denied) or 2 (git could not write
+# it) when it was left unchanged.
 set_origin_url_checked() {
   local new_url="$1" ssh_alias="$2"
   local probe_url="$new_url"
@@ -38,7 +41,10 @@ set_origin_url_checked() {
   if [[ $rc -eq 2 ]]; then
     log_warn "Could not verify that account '$ssh_alias' can access ${new_url#git@*:} — proceeding with the rewrite"
   fi
-  git remote set-url origin "$new_url"
+  if ! git remote set-url origin "$new_url"; then
+    GAS_REWRITE_RESULT="broken"
+    return 2
+  fi
   return 0
 }
 
@@ -137,8 +143,8 @@ classify_remote_url() {
 # set once in cmd_apply — no more "dry-run" string param.
 # Sets GAS_REWRITE_RESULT exactly as the per-branch code did: a dry-run reports
 # GAS_CLASSIFY_DRY_RESULT when non-empty (else stays "unchanged"), a successful
-# probe reports "rewritten", a refused probe leaves whatever
-# set_origin_url_checked set ("broken" on probe outcome 1).
+# rewrite reports "rewritten", a refused probe or a failed write leaves the
+# "broken" that set_origin_url_checked set.
 apply_remote_rewrite() {
   local repo_path="$1"
   local ssh_alias="$2"
@@ -155,11 +161,15 @@ apply_remote_rewrite() {
     fi
     return 0
   fi
-  if set_origin_url_checked "$new_url" "$ssh_alias"; then
+  local rc=0
+  set_origin_url_checked "$new_url" "$ssh_alias" || rc=$?
+  if [[ $rc -eq 0 ]]; then
     log_info "$GAS_CLASSIFY_OK_VERB in $repo_path"
     log_info "  Old: $origin_url"
     log_info "  New: $new_url"
     GAS_REWRITE_RESULT="rewritten"
+  elif [[ $rc -eq 2 ]]; then
+    log_warn "Git could not change the remote in $repo_path — left unchanged"
   else
     log_warn "Account '$ssh_alias' has no access to $new_url — remote in $repo_path left unchanged"
   fi
