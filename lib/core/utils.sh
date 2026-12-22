@@ -91,6 +91,27 @@ validate_workspace_path() {
   return 0
 }
 
+# check_new_workspace_path <path> — can Git match this folder? If not, returns 1
+# and sets WORKSPACE_PROBLEM and WORKSPACE_HINT. Git compares includeIf
+# "gitdir:" as text with the absolute path of the repository, so another
+# spelling of a path never matches, and a relative path matches every folder
+# with that name. Only for a folder that is being added: load_state runs
+# validate_workspace_path, and a saved configuration must still load.
+check_new_workspace_path() {
+  # shellcheck disable=SC2088  # ~ is stored as typed; expand_path expands it
+  case "$1" in
+    *//*|*/./*|*/.|*/../*|*/..)
+      WORKSPACE_PROBLEM="Workspace '$1' contains '//', '/.' or '/..'"
+      WORKSPACE_HINT="give the plain path of the folder"
+      return 1
+      ;;
+    /*|"~"|"~/"*) return 0 ;;
+  esac
+  WORKSPACE_PROBLEM="Workspace '$1' is not an absolute path"
+  WORKSPACE_HINT="start it with / or ~/"
+  return 1
+}
+
 # Escape a value for emission inside a gitconfig file: backslash, double
 # quote and control characters become their gitconfig escape sequences.
 # Identity for values that already pass validate_gitconfig_value.

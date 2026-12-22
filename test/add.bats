@@ -133,3 +133,57 @@ assert_add_help_exits() {
   [[ "$stderr" == *"hint: account 'second' is saved and applied"* ]]
   [ "$(jq -r '.accounts[1].id' "$CONFIG_FILE")" = "second" ]
 }
+
+@test "add refuses an id that is another account's SSH alias, and the reverse (issue #266)" {
+  create_test_state
+  save_state
+  cp "$CONFIG_FILE" "$TEST_TEMP_DIR/before.json"
+
+  run_gas_input "gh-personal\n\n\n\n\nJane\njane@example.com\na\n" add
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"error: The id 'gh-personal' is already the SSH alias of account 'personal'"* ]]
+  cmp "$CONFIG_FILE" "$TEST_TEMP_DIR/before.json"
+
+  run_gas_input "second\n\n\npersonal\n\nJane\njane@example.com\na\n" add
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"error: The SSH alias 'personal' is already the id of another account"* ]]
+  cmp "$CONFIG_FILE" "$TEST_TEMP_DIR/before.json"
+}
+
+@test "add saves the account once the fix menu ends the clash (issue #266)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal" "$HOME/.ssh/id_second"
+
+  # An alias equal to the account's own id is no clash.
+  run_gas_input "second\n\n\npersonal\n$HOME/.ssh/id_second\nJane\njane@example.com\n3\nsecond\nn\n" add
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.accounts[1] | .id + " " + .ssh_alias' "$CONFIG_FILE")" = "second second" ]
+}
+
+@test "add_account refuses the same clashes without the wizard (issue #266)" {
+  create_test_state
+  local fields=(--arg name "X" --arg ssh_key_path "~/key" \
+    --argjson workspaces '["~/x"]' --arg git_name "X" --arg git_email "x@example.com")
+
+  run add_account "$(account_json --arg id "gh-personal" --arg ssh_alias "gh-x" "${fields[@]}")"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Cannot add account 'gh-personal': The id 'gh-personal' is already the SSH alias of account 'personal'"* ]]
+
+  run add_account "$(account_json --arg id "x" --arg ssh_alias "personal" "${fields[@]}")"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Cannot add account 'x': The SSH alias 'personal' is already the id of another account"* ]]
+}
+
+@test "add asks again for a relative workspace and applies the corrected one (issue #267)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal" "$HOME/.ssh/id_second"
+
+  run_gas_input "second\nclients\n~/clients\n\n\n$HOME/.ssh/id_second\nJane\njane@example.com\nn\n" add
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"Workspace 'clients' is not an absolute path"* ]]
+  [ "$(jq -c '.accounts[1].workspaces' "$CONFIG_FILE")" = '["~/clients"]' ]
+  git init -q "$HOME/clients/repo"
+  [ "$(git -C "$HOME/clients/repo" config user.email)" = "jane@example.com" ]
+}

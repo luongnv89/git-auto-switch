@@ -25,6 +25,20 @@ prompt_account_name() {
   done
 }
 
+# prompt_workspace_ok <path> — can the account use this workspace folder? Warns
+# with the reason if not.
+prompt_workspace_ok() {
+  if ! validate_workspace_path "$1"; then
+    log_warn "Invalid workspace path (no quotes, backslashes or control characters)."
+    return 1
+  fi
+  if ! check_new_workspace_path "$1"; then
+    log_warn "$WORKSPACE_PROBLEM"
+    log_hint "$WORKSPACE_HINT"
+    return 1
+  fi
+}
+
 # Collect one or more workspace folders into the PROMPT_WORKSPACES array
 prompt_account_workspaces() {
   local workspace_input
@@ -32,8 +46,13 @@ prompt_account_workspaces() {
 
   echo
   log_info "Add workspace folders for this account (you can add multiple)"
-  prompt_line workspace_input "Workspace folder [$default_workspace]: " || return
-  workspace_input="${workspace_input:-$default_workspace}"
+  while true; do
+    prompt_line workspace_input "Workspace folder [$default_workspace]: " || return
+    workspace_input="${workspace_input:-$default_workspace}"
+    if prompt_workspace_ok "$workspace_input"; then
+      break
+    fi
+  done
   PROMPT_WORKSPACES+=("$workspace_input")
 
   # Ask for additional workspaces
@@ -42,7 +61,9 @@ prompt_account_workspaces() {
     if [[ -z "$workspace_input" ]]; then
       break
     fi
-    PROMPT_WORKSPACES+=("$workspace_input")
+    if prompt_workspace_ok "$workspace_input"; then
+      PROMPT_WORKSPACES+=("$workspace_input")
+    fi
   done
 }
 
@@ -203,13 +224,20 @@ check_prompt_ssh_key() {
   fi
 }
 
-# Check the generated account ID is not already taken
+# Check the generated account ID is not already taken, and that no other
+# account has the ID as its SSH alias, or the SSH alias as its ID
 check_prompt_duplicate() {
-  local account_id
+  local account_id conflict
   account_id=$(generate_id "$PROMPT_NAME")
 
   if account_exists "$account_id"; then
     log_error "Account '$PROMPT_NAME' already exists!"
+    return 1
+  fi
+
+  conflict=$(id_alias_conflict "$account_id" "$PROMPT_SSH_ALIAS")
+  if [[ -n "$conflict" ]]; then
+    log_error "$conflict"
     return 1
   fi
 }

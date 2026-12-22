@@ -117,6 +117,11 @@ add_account() {
   if account_exists "$id"; then
     die "Account with ID '$id' already exists"
   fi
+  local conflict
+  conflict=$(id_alias_conflict "$id" "$ssh_alias")
+  if [[ -n "$conflict" ]]; then
+    die "Cannot add account '$id': $conflict" "choose another name or SSH alias"
+  fi
 
   local timestamp
   timestamp=$(date -u +"%Y-%m-%dT%H:%M:%SZ")

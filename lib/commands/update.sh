@@ -22,7 +22,7 @@ cmd_update() {
   fi
 
   local id old_id
-  id=$(_update_resolve_account_id "$GAS_UPDATE_TARGET")
+  id=$(get_account_by_id_or_alias "$GAS_UPDATE_TARGET" | jq -r '.id')
   if [[ -z "$id" ]]; then
     die "Account '$GAS_UPDATE_TARGET' not found (looked up by id and ssh_alias)" "run 'gas list' to see the available accounts"
   fi
@@ -56,16 +56,6 @@ cmd_update() {
     log_info "Account '$old_id' now has the id '$id'"
   fi
   log_success "Account '$id' updated successfully!"
-}
-
-# _update_resolve_account_id <id|alias> — prints the id of the account; an id
-# wins over the same text used as another account's SSH alias.
-_update_resolve_account_id() {
-  if account_exists "$1"; then
-    printf '%s\n' "$1"
-    return 0
-  fi
-  get_account_by_id_or_alias "$1" | jq -rs '.[0].id // empty'
 }
 
 # _update_workspaces <id> — takes the --remove-workspace folders out of the
@@ -106,16 +96,7 @@ _update_workspaces() {
 
   for ((i=0; i<${#GAS_UPDATE_ADD_WORKSPACES[@]}; i++)); do
     workspace="${GAS_UPDATE_ADD_WORKSPACES[i]}"
-    # Git compares includeIf "gitdir:" as text with the absolute path of the
-    # repository, so a path in another spelling is saved but never matches.
-    # shellcheck disable=SC2088  # ~ is stored as typed; expand_path expands it
-    case "$workspace" in
-      *//*|*/./*|*/.|*/../*|*/..)
-        die "Workspace '$workspace' contains '//', '/.' or '/..'" "give the plain path of the folder"
-        ;;
-      /*|"~"|"~/"*) ;;
-      *) die "Workspace '$workspace' is not an absolute path" "start it with / or ~/" ;;
-    esac
+    check_new_workspace_path "$workspace" || die "$WORKSPACE_PROBLEM" "$WORKSPACE_HINT"
     if [[ ! -d "$(expand_path "$workspace")" ]]; then
       log_warn "Workspace does not exist yet: $workspace"
     fi
