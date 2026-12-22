@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every command answers `-h`/`--help` with its own usage and options, before
   `gas init` too, and `gas help <command>` prints the same text (issue #214).
   Help is styled on a terminal and wrapped to its width
+- Render primitives for the coming command output (`lib/core/render.sh`, issue
+  #215): titled boxes, tables that hide low-priority columns or stack one block
+  per record on a narrow terminal, status badges, and tab-separated records for
+  pipes. No command uses them yet
 
 ### Changed
 - An unknown command, an unknown flag or an extra argument now exits 2, with

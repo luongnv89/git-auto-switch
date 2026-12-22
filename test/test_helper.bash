@@ -35,6 +35,8 @@ setup() {
   # Source core modules
   source "$PROJECT_ROOT/lib/core/constants.sh"
   source "$PROJECT_ROOT/lib/core/style.sh"
+  source "$PROJECT_ROOT/lib/core/render_text.sh"
+  source "$PROJECT_ROOT/lib/core/render.sh"
   source "$PROJECT_ROOT/lib/core/logger.sh"
   source "$PROJECT_ROOT/lib/core/utils.sh"
 

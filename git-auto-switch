@@ -20,6 +20,8 @@ SCRIPT_DIR="$(cd -P "$(dirname "$SCRIPT_SOURCE")" && pwd)"
 # Load core modules
 source "$SCRIPT_DIR/lib/core/constants.sh"
 source "$SCRIPT_DIR/lib/core/style.sh"
+source "$SCRIPT_DIR/lib/core/render_text.sh"
+source "$SCRIPT_DIR/lib/core/render.sh"
 source "$SCRIPT_DIR/lib/core/logger.sh"
 source "$SCRIPT_DIR/lib/core/utils.sh"
 
