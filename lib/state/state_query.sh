@@ -142,8 +142,19 @@ list_account_ids() {
   echo "$STATE_JSON" | jq -r '.accounts[].id'
 }
 
-# Find an account index by workspace (for pre-commit hook and `gas current`).
-find_account_index_by_workspace() {
+# jq filter: one account as `gas list --json` and `gas current --json` print
+# it. Optional fields missing from the config become empty strings.
+GAS_ACCOUNT_JSON='{
+  id, name,
+  git_name: (.git_name // ""),
+  git_email, ssh_alias,
+  ssh_key_path: (.ssh_key_path // ""),
+  workspaces
+}'
+
+# Find the workspace that holds a path (for `gas current`): prints
+# "<account-index><TAB><workspace as configured>", or nothing.
+find_workspace_match() {
   local repo_path="$1"
   # Both sides of the comparison go through the same two-step canonicalization
   # (expand_path, then physical_path) — the same helpers apply/audit/validate
@@ -168,11 +179,20 @@ find_account_index_by_workspace() {
   while IFS=$'\t' read -r idx ws; do
     expanded_ws=$(physical_path "$(expand_path "$ws")")
     if [[ "${expanded_repo}/" == "${expanded_ws}/"* ]]; then
-      printf '%s\n' "$idx"
+      printf '%s\t%s\n' "$idx" "$ws"
       return 0
     fi
   done <<< "$pairs"
   return 0
+}
+
+# Find an account index by workspace.
+find_account_index_by_workspace() {
+  local match
+  match=$(find_workspace_match "$1")
+  if [[ -n "$match" ]]; then
+    printf '%s\n' "${match%%$'\t'*}"
+  fi
 }
 
 # Get account JSON by workspace for callers that need the object.

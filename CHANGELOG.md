@@ -19,9 +19,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Render primitives for the coming command output (`lib/core/render.sh`, issue
   #215): titled boxes, tables that hide low-priority columns or stack one block
   per record on a narrow terminal, status badges, and tab-separated records for
-  pipes. No command uses them yet
+  pipes
+- `gas list --json` and `gas current --json` print one JSON document for
+  scripts (issues #216, #217)
 
 ### Changed
+- `gas list` draws a boxed table on a terminal and prints one tab-separated
+  record per account when piped, instead of the indented text. Without
+  accounts, its message is now on stderr (issue #216)
+- `gas current` draws one boxed record with a status and one row per mismatch,
+  and prints tab-separated `field value` lines when piped, instead of the
+  `====` banner. It now checks `origin` like `gas audit`, so another account's
+  alias is reported, and so is an email that is not set (issue #217)
+- `gas audit` and `gas current` no longer report a non-GitHub remote because
+  `github.com` appears in its path or inside its host name (issue #217)
 - An unknown command, an unknown flag or an extra argument now exits 2, with
   the error and a `hint:` on stderr and nothing on stdout (issue #214).
   Unknown commands, and bad arguments to `apply` and `validate`, exited 1;

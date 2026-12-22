@@ -67,6 +67,15 @@ style_is_styled() {
   style_is_tty "$fd"
 }
 
+# style_is_boxed — true when stdout gets the boxed layout for people, false
+# when it gets plain records (a pipe, a file, TERM=dumb) or --json. NO_COLOR
+# takes the color off a terminal, not the layout.
+style_is_boxed() {
+  [[ "${GAS_JSON:-false}" == "true" ]] && return 1
+  style_is_styled 1 && return 0
+  [[ "${TERM:-}" != "dumb" ]] && style_is_tty 1
+}
+
 # style_color_tier <fd> — prints none, 16, 256 or 24bit.
 style_color_tier() {
   local fd="${1:-1}"

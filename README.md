@@ -101,7 +101,8 @@ the `make security-scan` secret-scan gate and state-file permissions.
 | `gas init` | First-time setup wizard — adds your first account |
 | `gas add` | Add another account (interactive) |
 | `gas list` | Show all accounts and their workspaces |
-| `gas current` | Show which account is active in the current directory (alias: `whoami`) |
+| `gas current` | Show which account is active in the current directory, and any email or remote mismatch (alias: `whoami`) |
+| `gas list --json` / `gas current --json` | Same, as one JSON document for scripts |
 | `gas apply` | Re-sync all configs (SSH, git, hooks, remotes) system-wide |
 | `gas apply <id\|alias>` | Apply one account to the current repo only |
 | `gas apply <id\|alias> --dry-run` | Preview that repo's SSH-config, local Git identity, and origin changes without writing them |
@@ -135,6 +136,28 @@ terminal while the piped list stays plain.
 Errors print as `✗ error: <message>` on stderr, followed by a `hint:` line
 when there is a next step to suggest. An unknown command, an unknown flag or
 an extra argument is a usage error: `gas` exits 2 and prints nothing on stdout.
+
+### Output for scripts
+
+On a terminal, `gas list` and `gas current` draw a box that fits its width.
+Piped, they print tab-separated text, the same at every width; with `--json`,
+one JSON document.
+
+| Command | Piped output | `--json` |
+|---|---|---|
+| `gas list` | One record per account: id, name, git name, git email, SSH alias, comma-joined workspaces. No header | `{"accounts": [{"id", "name", "git_name", "git_email", "ssh_alias", "ssh_key_path", "workspaces": []}]}` |
+| `gas current` | One `field value` line per field, and one `issue kind expected actual` line per mismatch | `{"directory", "account", "global": {"name", "email"}, "issues": [{"kind", "expected", "actual"}]}` |
+
+In `gas current --json`, `account` has the fields of `gas list --json` plus the
+matched `workspace`. It is `null` outside every workspace, where `gas current`
+also exits 1. An issue's `kind` is `email` or `remote`; for `remote`,
+`expected` is the account's SSH alias and `actual` the origin URL. A Git value
+that is not set is `null`. Mismatches alone do not change the exit code.
+
+```bash
+gas list | cut -f1,4                         # id and email of every account
+gas current --json | jq -r '.issues[].kind'  # what is wrong here, if anything
+```
 
 ### Environment hooks
 
@@ -182,21 +205,21 @@ gas current
 Output:
 
 ```
-========================================
-  Current Account: work
-========================================
-
-  Account ID:  work
-  Git Name:    John Doe
-  Git Email:   john@company.com
-  SSH Alias:   gh-work
-  Directory:   /home/user/workspace/work/project
-  Workspaces:
-    - ~/workspace/work
-    - ~/projects/company
+╭─┐current account┌────────────────────────────────────────╮
+│ id         work                                          │
+│ name       Work                                          │
+│ status     ● ok                                          │
+│ git        John Doe <john@company.com>                   │
+│ ssh        gh-work                                       │
+│ dir        /home/user/workspace/work/project             │
+│ workspace  ~/workspace/work                              │
+╰──────────────────────────────────────────────────────────╯
 ```
 
-Returns nothing if you're outside any configured workspace.
+In a repository whose email or `origin` remote does not match the account, the
+status is `warning` and each mismatch gets a row with the expected and the
+actual value. Outside every configured workspace, `gas current` shows the
+global Git identity and exits 1.
 
 ### Apply an account to a single repo
 
@@ -376,14 +399,17 @@ Edit later by adding to the account's `workspaces` list in
 shows the full set:
 
 ```
-[work] Work Account
-  Git:    John Doe <john@company.com>
-  SSH:    gh-work
-  Workspaces:
-    - ~/workspace/work
-    - ~/projects/company
-    - ~/freelance/client-a
+╭─┐accounts┌───────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ id    name  email             ssh alias  workspaces                                                  git name        │
+├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ work  Work  john@company.com  gh-work    ~/workspace/work, ~/projects/company, ~/freelance/client-a  John Doe        │
+├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ 1 account · 3 workspaces                                                                                             │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
+
+A narrower terminal hides the last columns and names them; below 60 columns
+each account is a block of its own.
 
 </details>
 

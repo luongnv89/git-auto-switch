@@ -84,11 +84,11 @@ show_help() {
   _help_row "$c" "init" "Initialize configuration (first-time setup)"
   _help_row "$c" "add" "Add a new account"
   _help_row "$c" "remove [id]" "Remove an account (interactive if no ID provided)"
-  _help_row "$c" "list" "List all configured accounts"
+  _help_row "$c" "list" "List all configured accounts (--json for scripts)"
   _help_row "$c" "apply [id|alias]" "Apply configuration to system (no id) or a single account to the current repository (id or ssh_alias given). Options: --yes, --no-prompt (never pause for confirmation), --no-passphrase (allow generating unencrypted SSH keys; default prompts for a key passphrase; an empty answer asks to confirm an unencrypted key), --dry-run (preview remote changes without applying them)"
   _help_row "$c" "validate" "Validate configuration and check for issues. Options: --check-ssh (run SSH tests without prompting), --yes (assume yes), --no-prompt (skip optional checks)"
   _help_row "$c" "audit" "Audit repositories for identity mismatches (--fix to auto-fix)"
-  _help_row "$c" "current" "Show current active account for this directory"
+  _help_row "$c" "current" "Show current active account for this directory (--json for scripts)"
   _help_row "$c" "help [command]" "Show this help message, or the help of one command"
   _help_row "$c" "version" "Show version information"
   echo
@@ -142,7 +142,8 @@ show_command_help() {
       ;;
     list)
       alias="ls"
-      _help_command_head "gas list" "List every configured account with its Git identity, SSH alias and workspaces."
+      _help_command_head "gas list [--json]" "List every configured account with its Git identity, SSH alias and workspaces. Piped output is one tab-separated record per account: id, name, git name, git email, SSH alias, comma-joined workspaces."
+      _help_row "$c" "--json" "Print one JSON document: {accounts: [...]}"
       ;;
     apply)
       _help_command_head "gas apply [id|alias] [options]" "Without an argument, create missing SSH keys and write the SSH config, Git config, pre-commit hook and repository remotes for every account. With an account id or SSH alias, apply that account to the current repository only."
@@ -164,7 +165,8 @@ show_command_help() {
       ;;
     current)
       alias="whoami"
-      _help_command_head "gas current" "Show which account is active in the current directory. Exits 1 outside every workspace."
+      _help_command_head "gas current [--json]" "Show which account is active in the current directory, and whether the repository's email and origin remote match it. Piped output is one tab-separated 'field value' line per field. Exits 1 outside every workspace."
+      _help_row "$c" "--json" "Print one JSON document: {directory, account, global, issues}"
       ;;
     version)
       alias="--version, -v"

@@ -127,7 +127,7 @@ setup_router() {
 
   run route_command list
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Configured accounts (1)"* ]]
+  [[ "$output" == "personal"$'\t'"Personal"$'\t'* ]]
 }
 
 @test "router dispatches the ls alias to cmd_list" {
@@ -137,7 +137,7 @@ setup_router() {
 
   run route_command ls
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Configured accounts (1)"* ]]
+  [[ "$output" == "personal"$'\t'"Personal"$'\t'* ]]
 }
 
 @test "router dispatches whoami to cmd_current" {
@@ -150,7 +150,7 @@ setup_router() {
 
   run route_command whoami
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Current Account: Personal"* ]]
+  [[ "$output" == "id"$'\t'"personal"* ]]
 }
 
 @test "router dispatches check to cmd_validate" {

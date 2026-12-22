@@ -25,10 +25,22 @@ parse_flags() {
   shift
   GAS_HELP_SHOWN=false
   case "$cmd" in
-    init|add|list|current|version)
+    init|add|version)
       if [[ $# -gt 0 ]]; then
         _parse_other_arg "$cmd" "$1" "--help"
       fi
+      ;;
+    list|current)
+      #   --json       print one JSON document instead of the table or record
+      GAS_JSON=false
+      while [[ $# -gt 0 ]]; do
+        if [[ "$1" != "--json" ]]; then
+          _parse_other_arg "$cmd" "$1" "--json, --help"
+          return 0
+        fi
+        GAS_JSON=true
+        shift
+      done
       ;;
     remove|help)
       # One optional argument: the account id, or the command to explain. An
@@ -158,6 +170,15 @@ _parse_other_arg() {
       die_usage "Unexpected extra argument for '$cmd': $arg" "$hint"
       ;;
   esac
+}
+
+# count_label <n> <noun> — prints "1 account" or "2 accounts" for a footer.
+count_label() {
+  if [[ "$1" -eq 1 ]]; then
+    echo "$1 $2"
+  else
+    echo "$1 $2s"
+  fi
 }
 
 # run_steps <total> <n> <description> <command> [args...] — the shared

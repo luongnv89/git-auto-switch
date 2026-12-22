@@ -356,8 +356,9 @@ STUBEOF
   cd "$HOME"
   export GAS_REMOTE_ACCESS_CHECK=false
 
-  # The last one is a non-GitHub host, which apply leaves unchanged.
-  for url in "git@gh-personal:o/r.git" "ssh://git@gh-personal/o/r.git" "git@git:o/r.git"; do
+  # The last two are non-GitHub hosts, which apply leaves unchanged.
+  for url in "git@gh-personal:o/r.git" "ssh://git@gh-personal/o/r.git" \
+    "git@git:o/r.git" "git@gitlab.com:o/github.com-tools.git"; do
     git -C "$repo" remote set-url origin "$url"
     run_gas audit
     [ "$status" -eq 0 ]
