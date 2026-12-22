@@ -708,3 +708,21 @@ audit_override() {
   [ "$(git -C "$REPO" remote get-url origin)" = "git@gh-personal:test/repo.git" ]
   [ "$(git -C "$REPO" config core.sshCommand)" = "ssh -i \"$HOME/.ssh/id_personal\"" ]
 }
+
+@test "audit --fix drops the override's key when the remote uses no other account's alias (issue #258)" {
+  local url
+  audit_override "john@work.com"
+  cd "$REPO"
+  # GitHub remotes that gas reports but cannot rewrite.
+  for url in ssh://git@ssh.github.com:443/o/r.git git@github.com-foo:o/r.git; do
+    run_gas apply work
+    [ "$status" -eq 0 ]
+    git -C "$REPO" remote set-url origin "$url"
+
+    run_gas audit --fix
+    [[ "$stderr" == *"Fixed 1 of 2 issues, 1 not fixed"* ]]
+    [ "$(git -C "$REPO" remote get-url origin)" = "$url" ]
+    [ "$(git -C "$REPO" config core.sshCommand)" = "ssh -i \"$HOME/.ssh/id_personal\"" ]
+    [ -z "$(git -C "$REPO" config --local --get-regexp 'sshcommand')" ]
+  done
+}
