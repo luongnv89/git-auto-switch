@@ -161,6 +161,32 @@ remove_account() {
   log_success "Removed account: $id"
 }
 
+# rename_account <id> <name> — sets the name and, like 'gas add', derives the id
+# from it. The new id must not be another account's SSH alias either: 'gas
+# apply <id|alias>' would then find two accounts.
+rename_account() {
+  local id="$1" name="$2" new_id owner
+
+  require_jq
+
+  if ! account_exists "$id"; then
+    die "Account with ID '$id' does not exist"
+  fi
+  validate_account_field "name" "$name"
+
+  new_id=$(generate_id "$name")
+  owner=$(echo "$STATE_JSON" | jq -r --arg id "$id" --arg new_id "$new_id" \
+    'first(.accounts[] | select(.id != $id and (.id == $new_id or .ssh_alias == $new_id)) | .id)')
+  if [[ -n "$owner" ]]; then
+    die "Cannot rename account '$id' to '$name': account '$owner' already uses '$new_id' as its id or SSH alias" "choose another name"
+  fi
+
+  STATE_JSON=$(echo "$STATE_JSON" | jq --arg id "$id" --arg new_id "$new_id" --arg name "$name" \
+    '(.accounts[] | select(.id == $id)) |= (.id = $new_id | .name = $name)')
+
+  log_success "Renamed account: $id -> $new_id"
+}
+
 # Update account field — allowlisted fields only, with type-preserving
 # writes (F-BUG-002): scalar fields stay strings via --arg, workspaces takes
 # a JSON array via --argjson so the array type survives the write.
