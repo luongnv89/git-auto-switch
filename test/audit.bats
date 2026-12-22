@@ -477,6 +477,23 @@ personal${TAB}$WS/stuck${TAB}warning${TAB}remote: expected gh-personal, actual s
   [ -z "$(git -C "$repo" config --local user.email)" ]
 }
 
+@test "audit --fix does not claim to rewrite a remote in a locked repository (issue #242)" {
+  create_test_state
+  save_state
+  local repo="$HOME/workspace/personal/repo1"
+  setup_git_repo "$repo" "john@personal.com"
+  git config --global user.email "john@personal.com"
+  touch "$repo/.git/config.lock"
+  cd "$HOME"
+
+  run_gas audit --fix
+  [ "$status" -eq 1 ]
+  [[ "$stderr" != *"Rewrote remote"* ]]
+  [[ "$stderr" == *"Git could not change the remote in $repo"* ]]
+  [[ "$stderr" == *"Fixed 0 of 1 issue, 1 not fixed"* ]]
+  [ "$(git -C "$repo" remote get-url origin)" = "git@github.com:test/repo.git" ]
+}
+
 @test "audit exits 1 when a repository cannot be audited, without any issue (issue #218)" {
   create_test_state
   save_state
