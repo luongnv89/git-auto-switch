@@ -218,3 +218,15 @@ add_work_account() {
   [ "$status" -eq 0 ]
   jq -e '. == {accounts: []}' <<< "$output"
 }
+
+@test "list loads a verbatim copy of the README configuration sample (issue #250)" {
+  awk '/Configuration file format/ { section = 1 }
+    section && sample && /^```$/ { exit }
+    sample { print }
+    section && /^```json$/ { sample = 1 }' \
+    "$PROJECT_ROOT/README.md" > "$HOME/.git-auto-switch/config.json"
+
+  run_gas list
+  [ "$status" -eq 0 ]
+  [[ "$output" == "work${TAB}Work Account${TAB}John Doe${TAB}john@company.com${TAB}gh-work${TAB}"* ]]
+}

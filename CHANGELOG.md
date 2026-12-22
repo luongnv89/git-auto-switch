@@ -84,6 +84,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   account's own, when an account has several workspaces (issue #218)
 - `gas audit --fix` no longer reports a fix for a remote it left unchanged, or
   for an email that comes from the global Git config (issue #218)
+- The configuration sample in README has the `metadata` object that gas requires,
+  so a copy of it loads instead of failing with "Invalid state schema"
+  (issue #250)
 
 ## [0.4.0] - 2026-12-20
 
