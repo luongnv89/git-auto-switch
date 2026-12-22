@@ -73,6 +73,10 @@ gas_ssh_managed_block_precheck() {
     echo "$unknown_aliases" | while IFS= read -r a; do
       if [[ -n "$a" ]]; then echo "  - $a"; fi
     done
+    if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
+      log_info "[dry-run] Would remove these aliases from the managed block (asks first on a terminal without --yes)"
+      return 0
+    fi
     if [[ "$no_prompt" != "true" && -t 0 ]]; then
       local confirm=""
       read -rp "Remove these aliases from the managed SSH block? [y/N] " confirm
@@ -122,11 +126,25 @@ remove_managed_ssh_config() {
   fi
 }
 
+# _preview_ssh_config — apply_ssh_config under GAS_DRY_RUN: the same generator
+# and precheck, no write (issue #227).
+_preview_ssh_config() {
+  local ssh_block
+  ssh_block=$(generate_ssh_config) || return 1
+  gas_ssh_managed_block_precheck
+  preview_managed_block "$SSH_CONFIG" "$ssh_block"
+}
+
 # Apply SSH config for all accounts
 # Non-interactive behavior comes from GAS_NO_PROMPT (issue #110), read by the
 # precheck directly.
 apply_ssh_config() {
   require_jq
+
+  if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
+    _preview_ssh_config
+    return $?
+  fi
 
   # Ensure .ssh directory exists with the permissions sshd/ssh expect
   mkdir -p "$HOME/.ssh"

@@ -227,10 +227,14 @@ set_repo_ssh_command() {
 # not rewrite it, the key stays with it (issue #258).
 drop_repo_ssh_command() {
   local repo="$1" ssh_alias="$2" ssh_command origin_url
+  ssh_command=$(git -C "$repo" config --local gas.sshCommand) || return 0
   if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
+    # No look at origin: it still has the URL that a real run rewrites first.
+    if [[ "$(git -C "$repo" config --local core.sshCommand || true)" == "$ssh_command" ]]; then
+      log_info "[dry-run] Would remove local core.sshCommand in $repo: $ssh_command"
+    fi
     return 0
   fi
-  ssh_command=$(git -C "$repo" config --local gas.sshCommand) || return 0
   origin_url=$(git -C "$repo" remote get-url origin 2>/dev/null || true)
   # A plain github.com remote also fails this check, but names no other alias.
   remote_fits_account "$origin_url" "$ssh_alias" || true

@@ -85,7 +85,7 @@ show_help() {
   _help_row "$c" "add" "Add a new account"
   _help_row "$c" "remove [id]" "Remove an account (interactive if no ID provided)"
   _help_row "$c" "list" "List all configured accounts (--json for scripts)"
-  _help_row "$c" "apply [id|alias]" "Apply configuration to system (no id) or a single account to the current repository (id or ssh_alias given). Options: --yes, --no-prompt (never pause for confirmation), --no-passphrase (allow generating unencrypted SSH keys; default prompts for a key passphrase; an empty answer asks to confirm an unencrypted key), --dry-run (preview remote changes without applying them)"
+  _help_row "$c" "apply [id|alias]" "Apply configuration to system (no id) or a single account to the current repository (id or ssh_alias given). Options: --yes, --no-prompt (never pause for confirmation), --no-passphrase (allow generating unencrypted SSH keys; default prompts for a key passphrase; an empty answer asks to confirm an unencrypted key), --dry-run (preview the changes without writing them)"
   _help_row "$c" "validate" "Validate configuration and check for issues. Options: --check-ssh (run SSH tests without prompting), --yes (assume yes), --no-prompt (skip optional checks), --json (for scripts)"
   _help_row "$c" "audit" "Audit repositories for identity mismatches (--fix to auto-fix, --json for scripts)"
   _help_row "$c" "current" "Show current active account for this directory (--json for scripts)"
@@ -100,7 +100,7 @@ show_help() {
   _help_row "$c" "gas remove personal" "Remove an account"
   _help_row "$c" "gas list" "List all accounts"
   _help_row "$c" "gas apply" "Apply configuration after changes (system-wide)"
-  _help_row "$c" "gas apply --dry-run" "Preview remote changes without applying them"
+  _help_row "$c" "gas apply --dry-run" "Preview the changes without writing them"
   _help_row "$c" "gas apply gh-work" "Apply a specific account to the current repository only (the account id or its ssh_alias)"
   _help_row "$c" "gas validate" "Check for issues"
   _help_row "$c" "gas audit" "Audit repositories"
@@ -151,7 +151,7 @@ show_command_help() {
       _help_row "$c" "-y, --yes" "Never pause for confirmation"
       _help_row "$c" "--no-prompt" "Same as --yes"
       _help_row "$c" "--no-passphrase" "Allow generating an unencrypted SSH key (by default, gas asks for a passphrase)"
-      _help_row "$c" "--dry-run" "Preview the remote changes without writing them. With an id or alias, preview the SSH config and Git identity changes too; without one, those files are still written."
+      _help_row "$c" "--dry-run" "Preview every change to the SSH config, Git config, hooks and remotes, or with an id or alias to that repository, without writing anything"
       ;;
     validate)
       alias="check"

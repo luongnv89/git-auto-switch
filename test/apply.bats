@@ -1774,11 +1774,157 @@ first_offered_key() {
   setup_override_fixture
   run_gas apply personal
   [ "$status" -eq 0 ]
-  # Only a github.com remote counts as rewritten in a dry run.
-  git -C "$REPO" remote set-url origin "git@github.com:user/repo.git"
 
   run_gas apply --dry-run --yes --no-passphrase
   [ "$status" -eq 0 ]
+  [[ "$output" == *"[dry-run] Would remove local core.sshCommand in $REPO: ssh -i \"$HOME/.ssh/id_personal\""* ]]
   [ "$(git -C "$REPO" config --local core.sshCommand)" = "ssh -i \"$HOME/.ssh/id_personal\"" ]
   [ "$(git -C "$REPO" config --local gas.sshCommand)" = "ssh -i \"$HOME/.ssh/id_personal\"" ]
+}
+
+# --- Issue #227: a dry run writes nothing ------------------------------------
+
+# home_snapshot — name, type, mode, size, time and content of everything under
+# HOME, the repositories in the workspaces included.
+home_snapshot() {
+  (
+    cd "$HOME"
+    find . -exec ls -ld {} + | sort
+    find . -type f -exec cksum {} + | sort
+  )
+}
+
+# Two accounts that were never applied. 'personal' has a key, 'work' does not.
+# ssh-keyscan and ssh-keygen fail the test when a dry run starts them.
+setup_dry_run_fixture() {
+  create_test_state
+  add_account "$(account_json \
+    --arg id "work" --arg name "Work" --arg ssh_alias "gh-work" \
+    --arg ssh_key_path "$HOME/.ssh/id_work" \
+    --argjson workspaces '["'"$HOME"'/workspace/work"]' \
+    --arg git_name "John Work" --arg git_email "john@work.com")"
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  printf 'Host example.com\n  User me\n' > "$HOME/.ssh/config"
+  printf '[alias]\n  st = status\n' > "$HOME/.gitconfig"
+  cp "$HOME/.ssh/config" "$HOME/.ssh/config.bak"
+  setup_test_repo "$HOME/workspace/personal/scp" "git@github.com:user/scp.git"
+  setup_test_repo "$HOME/workspace/work/https" "https://github.com/user/https.git"
+  # A cache file that a real run evicts.
+  mkdir -p "$CONFIG_DIR/cache/repo-scans"
+  printf '# gas-repo-scan v1 1\n/gone\n' > "$CONFIG_DIR/cache/repo-scans/scan-1-1"
+
+  local bin="$TEST_TEMP_DIR/no-key-tools" tool
+  mkdir -p "$bin"
+  for tool in ssh-keyscan ssh-keygen; do
+    printf '#!/bin/sh\necho "%s ran" >> "%s"\nexit 1\n' "$tool" "$TEST_TEMP_DIR/tools.log" > "$bin/$tool"
+    chmod +x "$bin/$tool"
+  done
+  KEY_TOOLS_PATH="$bin:$PATH"
+}
+
+@test "gas apply --dry-run changes nothing under HOME before the first apply (issue #227)" {
+  setup_dry_run_fixture
+  local before
+  before=$(home_snapshot)
+
+  PATH="$KEY_TOOLS_PATH" run_gas apply --dry-run
+  [ "$status" -eq 0 ]
+  [ "$(home_snapshot)" = "$before" ]
+  [ ! -e "$TEST_TEMP_DIR/tools.log" ]
+
+  [[ "$output" == *"[dry-run] Would remove legacy world-readable backup copy: $SSH_CONFIG.bak"* ]]
+  [[ "$output" == *"[dry-run] Would generate an SSH key for account 'work': $HOME/.ssh/id_work"* ]]
+  [[ "$output" != *"SSH key for account 'personal'"* ]]
+  [[ "$stderr" == *"set GAS_SSH_PASSPHRASE or use --no-passphrase"* ]]
+  [[ "$output" == *"[dry-run] Would verify the github.com host keys and add them to $HOME/.ssh/known_hosts"* ]]
+  [[ "$output" == *"[dry-run] Would install the pre-commit hook: $HOOKS_DIR/pre-commit"* ]]
+  [[ "$output" == *"[dry-run] Would set the global core.hooksPath: $HOOKS_DIR"* ]]
+  [[ "$output" == *"Old: git@github.com:user/scp.git"*"New: git@gh-personal:user/scp.git"* ]]
+  [[ "$output" == *"Old: https://github.com/user/https.git"*"New: git@gh-work:user/https.git"* ]]
+  [[ "$output" == *"in $HOME/workspace/work (would rewrite: 1, skipped: 0, broken: 0)"* ]]
+  [[ "$output" == *"Dry-run complete"* ]]
+  [[ "$output" != *"applied successfully"* ]]
+}
+
+@test "gas apply --dry-run lists what the real run then writes (issue #227)" {
+  setup_dry_run_fixture
+  touch "$HOME/.ssh/id_work"
+  local file line count=0 preview
+
+  run_gas apply --dry-run
+  [ "$status" -eq 0 ]
+  preview="$output"
+  run_gas apply --yes
+  [ "$status" -eq 0 ]
+
+  for file in "$SSH_CONFIG" "$GIT_CONFIG" "$HOME/.gitconfig-personal" "$HOME/.gitconfig-work"; do
+    [[ "$preview" == *"$file"* ]]
+    while IFS= read -r line; do
+      [[ $'\n'"$preview"$'\n' == *$'\n    '"$line"$'\n'* ]] || { echo "not previewed: $line"; return 1; }
+      count=$((count + 1))
+    done < <(if [[ "$file" == *config ]]; then sed -n "/$MARKER_START/,/$MARKER_END/p" "$file"; else cat "$file"; fi)
+  done
+  [ "$count" -gt 40 ]
+
+  # Applied: a second preview finds nothing left to change.
+  run_gas apply --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No change to the managed block in $SSH_CONFIG"* ]]
+  [[ "$output" == *"No change to the managed block in $GIT_CONFIG"* ]]
+  [[ "$output" == *"No change to $HOME/.gitconfig-work"* ]]
+  [[ "$output" == *"No change to the commit-msg hook"* ]]
+  [[ "$output" == *"No change to the global core.hooksPath"* ]]
+  [[ "$output" != *"Would replace"* && "$output" != *"Would write"* && "$output" != *"Would rewrite"* ]]
+}
+
+@test "gas apply --dry-run previews a changed and a removed account without writing (issue #227)" {
+  setup_dry_run_fixture
+  touch "$HOME/.ssh/id_work"
+  run_gas apply --yes
+  [ "$status" -eq 0 ]
+  STATE_JSON=$(jq 'del(.accounts[1]) | .accounts[0].git_email = "new@personal.com"' <<< "$STATE_JSON")
+  save_state
+  echo "# edited" >> "$HOOKS_DIR/pre-push"
+  local before
+  before=$(home_snapshot)
+
+  run_gas apply --dry-run
+  [ "$status" -eq 0 ]
+  [ "$(home_snapshot)" = "$before" ]
+  [[ "$output" == *"[dry-run] Would write $HOME/.gitconfig-personal:"*"email = new@personal.com"* ]]
+  [[ "$output" == *"  - gh-work"*"[dry-run] Would remove these aliases"* ]]
+  [[ "$output" == *"  - $HOME/workspace/work"*"[dry-run] Would remove these workspaces"* ]]
+  [[ "$output" == *"[dry-run] Would replace the managed block in $SSH_CONFIG with:"* ]]
+  [[ "$output" == *"[dry-run] Would replace the managed block in $GIT_CONFIG with:"* ]]
+  [[ "$output" == *"[dry-run] Would replace the pre-push hook: $HOOKS_DIR/pre-push"* ]]
+}
+
+@test "gas apply --dry-run asks nothing on a terminal (issue #227)" {
+  setup_dry_run_fixture
+  git config --global core.hooksPath "$HOME/my-hooks"
+  printf '%s\nHost gh-gone\n%s\n' "$MARKER_START" "$MARKER_END" >> "$SSH_CONFIG"
+  local before
+  before=$(home_snapshot)
+
+  # A prompt would wait for the answer and end in the alarm of run_pty.
+  run run_pty /dev/null bash "$PROJECT_ROOT/git-auto-switch" apply --dry-run
+  [ "$status" -ne 127 ] || skip "no PTY driver"
+  [ "$status" -eq 0 ]
+  [ "$(home_snapshot)" = "$before" ]
+  [[ "$output" == *"Would remove these aliases"* ]]
+  [[ "$output" == *"Would ask before replacing the global core.hooksPath '$HOME/my-hooks'"* ]]
+  [[ "$output" != *"use --no-passphrase"* ]]
+}
+
+@test "gas apply <id> --dry-run changes nothing under HOME (issue #227)" {
+  setup_dry_run_fixture
+  cd "$HOME/workspace/work/https"
+  local before
+  before=$(home_snapshot)
+
+  run_gas apply personal --dry-run
+  [ "$status" -eq 0 ]
+  [ "$(home_snapshot)" = "$before" ]
+  [[ "$output" == *"[dry-run] Would remove legacy world-readable backup copy: $SSH_CONFIG.bak"* ]]
 }

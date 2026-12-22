@@ -59,8 +59,23 @@ cmd_apply() {
     return 0
   fi
 
+  _apply_all_accounts "$account_count"
+}
+
+# _apply_all_accounts <account_count> — the system-wide steps of cmd_apply.
+# Under GAS_DRY_RUN every step prints what it would write and writes nothing
+# (issue #227). A new step needs the same guard; the HOME snapshot test in
+# test/apply.bats fails without it.
+_apply_all_accounts() {
+  local account_count="$1"
+  local dry_run="${GAS_DRY_RUN:-false}"
+
   echo
-  log_info "Applying configuration for $account_count account(s)..."
+  if [[ "$dry_run" == "true" ]]; then
+    log_info "[dry-run] Previewing configuration for $account_count account(s): no changes will be made"
+  else
+    log_info "Applying configuration for $account_count account(s)..."
+  fi
   echo
 
   # Step 1: Ensure SSH keys exist
@@ -68,7 +83,7 @@ cmd_apply() {
 
   # Step 1b: Verify github.com host keys before trusting them.
   log_info "Verifying github.com SSH host keys..."
-  ensure_github_known_hosts
+  _apply_github_host_keys
 
   # Step 2: Apply SSH config
   run_steps 5 2 "Updating SSH config..." apply_ssh_config
@@ -80,7 +95,15 @@ cmd_apply() {
   run_steps 5 4 "Installing pre-commit hook..." _apply_install_hooks
 
   # Step 5: Rewrite remotes
-  run_steps 5 5 "Rewriting repository remotes..." _apply_rewrite_remotes
+  run_steps 5 5 "Rewriting repository remotes..." rewrite_all_remotes
+
+  if [[ "$dry_run" == "true" ]]; then
+    log_info "[dry-run] Would back up the existing files to $BACKUP_DIR and save the time of this run to $CONFIG_FILE"
+    echo
+    log_success "Dry-run complete — no changes made"
+    echo
+    return 0
+  fi
 
   # Update last_applied in state
   save_state
@@ -105,13 +128,16 @@ _apply_install_hooks() {
   configure_global_hooks
 }
 
-# _apply_rewrite_remotes — cmd_apply's Step 5 body (issue #112), moved
-# verbatim: the dry-run notice sits between the step line and the rewrite.
-_apply_rewrite_remotes() {
-  if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
-    log_info "Dry-run mode: no changes will be made."
+# _apply_github_host_keys — cmd_apply's Step 1b body. The dry run stops here
+# and not in ensure_github_known_hosts, which 'gas add' also needs for its SSH
+# test.
+_apply_github_host_keys() {
+  local known_hosts_file="${GAS_SSH_KNOWN_HOSTS:-$HOME/.ssh/known_hosts}"
+  if [[ "${GAS_DRY_RUN:-false}" != "true" ]]; then
+    ensure_github_known_hosts
+  elif ! github_host_key_is_pinned "$known_hosts_file"; then
+    log_info "[dry-run] Would verify the github.com host keys and add them to $known_hosts_file"
   fi
-  rewrite_all_remotes
 }
 
 # Apply a single account's identity to the current git repository.

@@ -1,8 +1,27 @@
 #!/usr/bin/env bash
 # Apply Git hooks
 
+# _preview_hook <type> <content> — the dry-run line for one hook file.
+_preview_hook() {
+  local hook_path="$HOOKS_DIR/$1"
+  if [[ -x "$hook_path" ]] && file_has_content "$hook_path" "$2"; then
+    log_info "[dry-run] No change to the $1 hook: $hook_path"
+  elif [[ -f "$hook_path" ]]; then
+    log_info "[dry-run] Would replace the $1 hook: $hook_path"
+  else
+    log_info "[dry-run] Would install the $1 hook: $hook_path"
+  fi
+}
+
 # Install pre-commit hook globally
 apply_pre_commit_hook() {
+  if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
+    _preview_hook pre-commit "$(generate_pre_commit_hook)"
+    _preview_hook pre-push "$(generate_chained_hook pre-push)"
+    _preview_hook commit-msg "$(generate_chained_hook commit-msg)"
+    return 0
+  fi
+
   # Create hooks directory
   mkdir -p "$HOOKS_DIR"
 
@@ -53,6 +72,10 @@ configure_global_hooks() {
 
   if [[ -n "$existing" && "$existing" != "$HOOKS_DIR" ]]; then
     if [[ "$no_prompt" != "true" && -t 0 ]]; then
+      if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
+        log_info "[dry-run] Would ask before replacing the global core.hooksPath '$existing' with $HOOKS_DIR"
+        return 0
+      fi
       local confirm=""
       read -rp "Existing global core.hooksPath is '$existing'. Replace it with $HOOKS_DIR? [y/N] " confirm
       if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
@@ -67,6 +90,15 @@ configure_global_hooks() {
       log_warn "Managed workspaces still get the gas hook via their includeIf gitconfig."
       return 0
     fi
+  fi
+
+  if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
+    if [[ "$existing" == "$HOOKS_DIR" ]]; then
+      log_info "[dry-run] No change to the global core.hooksPath: $existing"
+    else
+      log_info "[dry-run] Would set the global core.hooksPath: $HOOKS_DIR"
+    fi
+    return 0
   fi
 
   git config --global core.hooksPath "$HOOKS_DIR"
