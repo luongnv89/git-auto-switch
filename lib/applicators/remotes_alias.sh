@@ -133,11 +133,11 @@ host_is_github_alias() {
     [[ "$mapped" == "github.com" ]]
     return
   fi
-  # An alias that this run removes from the managed SSH block was one of gas's
-  # own, so a remote that uses it is stale (issue #227).
+  # An alias that this run removes from the managed SSH block, where it mapped
+  # to github.com, was one of gas's own: a remote that uses it is stale (issue #227).
   # Any other dotless host without an ssh-config entry is not known from state
   # or mapped to github.com — may be an internal host, never rewrite (issue #107)
-  gas_alias_list_contains "${GAS_REMOVED_SSH_ALIASES:-}" "$host"
+  gas_alias_list_contains "${GAS_REMOVED_GITHUB_ALIASES:-}" "$host"
 }
 
 # SSH key path configured for an alias in config.json; assigns

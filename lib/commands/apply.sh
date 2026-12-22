@@ -37,6 +37,7 @@ cmd_apply() {
   # remove_managed_* functions append to these collectors (they also guard
   # themselves with :- for Bash 3.2 set -u safety).
   GAS_REMOVED_SSH_ALIASES=""
+  GAS_REMOVED_GITHUB_ALIASES=""
   GAS_REMOVED_GIT_WORKSPACES=""
   # Issue #166: per-run kept-block flags, set by the applicators on an
   # interactive decline of the managed-block confirm; reset here so one run

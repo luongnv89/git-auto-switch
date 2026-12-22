@@ -32,10 +32,22 @@ extract_managed_ssh_aliases() {
     | sed -nE 's/^[[:space:]]*Host[[:space:]]+([^[:space:]]+)$/\1/p'
 }
 
+# The aliases of the existing managed SSH block whose HostName is github.com,
+# one per line. The first HostName of an alias counts, as it does for ssh.
+extract_managed_github_aliases() {
+  sed -n "/$MARKER_START/,/$MARKER_END/p" "$SSH_CONFIG" 2>/dev/null | awk '
+    tolower($1) == "host" { alias = (NF == 2 ? $2 : ""); next }
+    tolower($1) == "hostname" && alias != "" && !seen[alias]++ {
+      if (tolower($2) == "github.com") print alias
+    }
+  '
+}
+
 # Issue #70/#106: the shared precheck behind every SSH managed-block rewrite.
 # Warns about aliases in the existing managed block that are not in
 # config.json, asks before removing them in interactive mode, and records
-# them in GAS_REMOVED_SSH_ALIASES for the apply summary. Returns 0 when the
+# them in GAS_REMOVED_SSH_ALIASES for the apply summary, and the GitHub ones
+# in GAS_REMOVED_GITHUB_ALIASES for the remote rewrite. Returns 0 when the
 # rewrite may proceed, 1 when the user chose to keep the existing block.
 # Reads GAS_NO_PROMPT (issue #110) instead of a "true"/"false" string param.
 gas_ssh_managed_block_precheck() {
@@ -46,6 +58,7 @@ gas_ssh_managed_block_precheck() {
   # The :- form is the repo's set -u guard and is safe on Bash 3.2, where
   # += on an unset variable is an unbound-variable error.
   GAS_REMOVED_SSH_ALIASES="${GAS_REMOVED_SSH_ALIASES:-}"
+  GAS_REMOVED_GITHUB_ALIASES="${GAS_REMOVED_GITHUB_ALIASES:-}"
 
   if [[ ! -f "$SSH_CONFIG" ]]; then
     return 0
@@ -69,6 +82,9 @@ gas_ssh_managed_block_precheck() {
   fi
 
   if [[ -n "$unknown_aliases" ]]; then
+    # Read the HostNames now: the rewrite removes them from the file, and a
+    # remote on a non-GitHub host must stay as it is (issue #71 criterion 4).
+    GAS_REMOVED_GITHUB_ALIASES+="$(extract_managed_github_aliases)"$'\n'
     log_warn "The existing managed SSH config block contains aliases not in config.json:"
     echo "$unknown_aliases" | while IFS= read -r a; do
       if [[ -n "$a" ]]; then echo "  - $a"; fi

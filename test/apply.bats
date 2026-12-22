@@ -1974,3 +1974,56 @@ setup_dry_run_fixture() {
     done
   done
 }
+
+# setup_removed_aliases_fixture — a managed block with two aliases that are not
+# in config.json: 'internal' maps to a GitLab host, 'gh-old' to github.com.
+setup_removed_aliases_fixture() {
+  setup_dry_run_fixture
+  touch "$HOME/.ssh/id_work"
+  printf '%s\nHost internal\n  HostName gitlab.corp.net\nHost gh-old\n  HostName github.com\n%s\n' \
+    "$MARKER_START" "$MARKER_END" > "$SSH_CONFIG"
+  INTERNAL_REPO="$HOME/workspace/personal/internal"
+  OLD_REPO="$HOME/workspace/personal/old"
+  setup_test_repo "$INTERNAL_REPO" "git@internal:team/app.git"
+  setup_test_repo "$OLD_REPO" "git@gh-old:user/old.git"
+}
+
+@test "gas apply leaves a remote whose removed alias the managed block maps to another host (issue #227)" {
+  setup_removed_aliases_fixture
+  local mode
+
+  for mode in --dry-run --yes; do
+    run_gas apply "$mode"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"  - internal"* ]]
+    [[ "$output" == *"Leaving non-GitHub host 'internal' unchanged in $INTERNAL_REPO"* ]] || { echo "$mode: $output"; return 1; }
+    [[ "$output" == *"Old: git@gh-old:user/old.git"*"New: git@gh-personal:user/old.git"* ]]
+    [ "$(git -C "$INTERNAL_REPO" remote get-url origin)" = "git@internal:team/app.git" ]
+  done
+  [ "$(git -C "$OLD_REPO" remote get-url origin)" = "git@gh-personal:user/old.git" ]
+}
+
+@test "gas apply <id> leaves a remote whose removed alias the managed block maps to another host (issue #227)" {
+  setup_removed_aliases_fixture
+  local mode url block
+  block=$(cat "$SSH_CONFIG")
+
+  for url in "git@internal:team/app.git" "ssh://git@internal/team/app.git"; do
+    git -C "$INTERNAL_REPO" remote set-url origin "$url"
+    for mode in --dry-run --yes; do
+      # Every real run removes the two aliases again.
+      printf '%s\n' "$block" > "$SSH_CONFIG"
+      cd "$INTERNAL_REPO"
+      run_gas apply personal "$mode"
+      [ "$status" -eq 0 ]
+      [[ "$output" == *"Leaving non-GitHub host 'internal' unchanged"* ]] || { echo "$url $mode: $output"; return 1; }
+      [ "$(git remote get-url origin)" = "$url" ]
+    done
+  done
+
+  printf '%s\n' "$block" > "$SSH_CONFIG"
+  cd "$OLD_REPO"
+  run_gas apply personal --yes
+  [ "$status" -eq 0 ]
+  [ "$(git remote get-url origin)" = "git@gh-personal:user/old.git" ]
+}
