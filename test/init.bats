@@ -143,3 +143,56 @@ setup_init_command() {
   [[ "$output" == *"Progress saved to: $CONFIG_FILE"* ]]
   [[ "$stderr" == *"hint: run 'gas add' to add more accounts, or 'gas apply' to apply the configuration"* ]]
 }
+
+@test "init stops with an error when its input ends in the first account (issue #226)" {
+  # No answer, a rejected name, and every answer but the email.
+  local input
+  for input in '' 'bad name!\n' 'first\n\n\n\n\nFirst User\n'; do
+    run_gas_input "$input" init
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"error: Input ended before the first account was complete; nothing was saved"* ]]
+    [[ "$stderr" == *"hint: run 'gas init' to start again"* ]]
+    [ ! -e "$CONFIG_FILE" ]
+  done
+}
+
+@test "init keeps only the finished accounts when its input ends later (issue #226)" {
+  # At 'add another?', in the second account, and at 'apply now?'.
+  local first='first\n\n\n\n\nFirst User\nfirst@example.com\n' rest
+  for rest in '' 'y\n' 'y\nsecond\n\n\n\n\nSecond User\n' 'n\n'; do
+    rm -f "$CONFIG_FILE"
+    run_gas_input "$first$rest" init
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"error: Input ended before setup was complete; the finished accounts are saved in $CONFIG_FILE"* ]]
+    [[ "$stderr" == *"or 'gas apply' to apply the configuration"* ]]
+    [ "$(jq -c '[.accounts[].id]' "$CONFIG_FILE")" = '["first"]' ]
+    [ ! -e "$SSH_CONFIG" ]
+  done
+}
+
+@test "init stops with an error when its input ends at the default account menu (issue #226)" {
+  local input='one\n\n\n\n\nOne\none@example.com\ny\ntwo\n\n\n\n\nTwo\ntwo@example.com\nn\n' choice
+  for choice in '' '9\n'; do
+    rm -f "$CONFIG_FILE"
+    run_gas_input "$input$choice" init
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"error: Input ended before setup was complete"* ]]
+    [ "$(jq -c '[.accounts[].id]' "$CONFIG_FILE")" = '["one","two"]' ]
+    run git config --global --get user.email
+    [ -z "$output" ]
+  done
+}
+
+@test "init leaves an existing configuration unchanged when its input ends (issue #226)" {
+  create_test_state
+  save_state
+  cp "$CONFIG_FILE" "$TEST_TEMP_DIR/before.json"
+
+  local input
+  for input in '' 'y\n' 'y\nfirst\n'; do
+    run_gas_input "$input" init
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"error: Input ended before"* ]]
+    cmp "$CONFIG_FILE" "$TEST_TEMP_DIR/before.json"
+  done
+}

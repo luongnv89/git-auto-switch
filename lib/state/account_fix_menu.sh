@@ -20,7 +20,7 @@ fix_menu_edit_field() {
   local warn_msg="$5"
   local new_val
 
-  read -rp "$label [$cur_val]: " new_val
+  prompt_line new_val "$label [$cur_val]: " || return
   if [[ -n "$new_val" ]]; then
     if "$validator" "$new_val"; then
       printf -v "$target_var" '%s' "$new_val"
@@ -33,7 +33,7 @@ fix_menu_edit_field() {
 # Fix menu (workspaces): add a workspace
 fix_menu_workspace_add() {
   local new_ws
-  read -rp "New workspace folder: " new_ws
+  prompt_line new_ws "New workspace folder: " || return
   if [[ -n "$new_ws" ]]; then
     if validate_workspace_path "$new_ws"; then
       PROMPT_WORKSPACES+=("$new_ws")
@@ -53,7 +53,7 @@ fix_menu_workspace_remove() {
     return 0
   fi
 
-  read -rp "Index to remove (0-$((${#PROMPT_WORKSPACES[@]}-1))): " rm_idx
+  prompt_line rm_idx "Index to remove (0-$((${#PROMPT_WORKSPACES[@]}-1))): " || return
   if [[ "$rm_idx" =~ ^[0-9]+$ ]] && [[ $rm_idx -lt ${#PROMPT_WORKSPACES[@]} ]]; then
     log_info "Removed workspace: ${PROMPT_WORKSPACES[$rm_idx]}"
     unset 'PROMPT_WORKSPACES[rm_idx]'
@@ -81,13 +81,13 @@ fix_menu_workspaces() {
     echo "  [r] Remove workspace by index"
     echo "  [d] Done"
     echo
-    read -rp "Workspace action: " ws_action
+    prompt_line ws_action "Workspace action: " || return
     case "$ws_action" in
       a|A)
-        fix_menu_workspace_add
+        fix_menu_workspace_add || return
         ;;
       r|R)
-        fix_menu_workspace_remove
+        fix_menu_workspace_remove || return
         ;;
       d|D)
         break
@@ -100,7 +100,8 @@ fix_menu_workspaces() {
 }
 
 # Show the fix menu and apply the chosen edit.
-# Returns 1 when the user aborts, 0 otherwise (validation re-runs).
+# Returns 1 when the user aborts, 2 when the input ends, 0 otherwise
+# (validation re-runs).
 fix_account_menu() {
   local choice
 
@@ -116,31 +117,31 @@ fix_account_menu() {
   echo "  [t]   Test SSH authentication again"
   echo "  [a]   Abort this account"
   echo
-  read -rp "Your choice: " choice
+  prompt_line choice "Your choice: " || return
 
   case "$choice" in
     1)
       fix_menu_edit_field "Account name" "$PROMPT_NAME" PROMPT_NAME validate_account_name \
-        "Invalid name. Use alphanumeric characters, dashes, or underscores."
+        "Invalid name. Use alphanumeric characters, dashes, or underscores." || return
       ;;
     2)
-      fix_menu_workspaces
+      fix_menu_workspaces || return
       ;;
     3)
       fix_menu_edit_field "SSH alias" "$PROMPT_SSH_ALIAS" PROMPT_SSH_ALIAS validate_ssh_alias \
-        "Invalid SSH alias. Use alphanumeric characters, dashes, or underscores."
+        "Invalid SSH alias. Use alphanumeric characters, dashes, or underscores." || return
       ;;
     4)
       fix_menu_edit_field "SSH key path" "$PROMPT_SSH_KEY_PATH" PROMPT_SSH_KEY_PATH validate_key_path \
-        "Invalid key path (no control characters or shell metacharacters; spaces allowed)."
+        "Invalid key path (no control characters or shell metacharacters; spaces allowed)." || return
       ;;
     5)
       fix_menu_edit_field "Git user.name" "$PROMPT_GIT_NAME" PROMPT_GIT_NAME validate_gitconfig_value \
-        "Invalid name (no control characters, quotes, backslashes or comment starters)."
+        "Invalid name (no control characters, quotes, backslashes or comment starters)." || return
       ;;
     6)
       fix_menu_edit_field "Git user.email" "$PROMPT_GIT_EMAIL" PROMPT_GIT_EMAIL validate_email \
-        "Invalid email format."
+        "Invalid email format." || return
       ;;
     t|T)
       # Re-run validation by continuing the loop

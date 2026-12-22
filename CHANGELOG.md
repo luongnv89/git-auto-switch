@@ -82,6 +82,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   #72); `--yes`/`--no-prompt` and non-interactive runs still skip it
 
 ### Fixed
+- `gas init` and `gas add` no longer repeat a question forever when their input
+  ends, for example with piped answers or `</dev/null`: they stop with an error
+  and exit 1, and do not save the unfinished account. Accounts that `gas init`
+  already finished stay saved (issue #226)
 - `gas apply <id>` in a repository inside another account's workspace now also
   sets the local `core.sshCommand`, so SSH offers the key of that account and
   not the key of the workspace. `gas audit --fix`, and a system-wide `gas apply`

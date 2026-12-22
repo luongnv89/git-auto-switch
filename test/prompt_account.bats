@@ -270,6 +270,69 @@ EOF
   [ "$status" -eq 1 ]
 }
 
+# --- Issue #226: the input ends before the wizard is done ---
+
+@test "prompt_line tells an empty answer and an unterminated last line from ended input (issue #226)" {
+  local answer="untouched"
+
+  prompt_line answer "Q: " < <(printf '\n')
+  [ -z "$answer" ]
+
+  prompt_line answer "Q: " < <(printf 'last "line" é')
+  [ "$answer" = 'last "line" é' ]
+
+  run prompt_line answer "Q: " < /dev/null
+  [ "$status" -eq 2 ]
+}
+
+@test "prompt_account_info returns 2 wherever the input ends (issue #226)" {
+  init_state
+  ulimit -t 5
+
+  # The last field needs an answer, so every shorter script ends too early.
+  local answers=("acct" "~/ws" "" "gh-acct" "~/key" "Jane") count
+  for ((count = 0; count <= ${#answers[@]}; count++)); do
+    run prompt_account_info < <(printf '%s\n' "${answers[@]:0:count}")
+    [ "$status" -eq 2 ]
+    [[ "$output" != *"Account Summary"* ]]
+  done
+}
+
+@test "prompt_account_info returns 2 when the input ends after a rejected answer (issue #226)" {
+  init_state
+  ulimit -t 5
+
+  local answers
+  for answers in 'bad name!\n' 'acct\n\n\nbad alias!\n' 'acct\n\n\n\nbad;key\n' \
+    'acct\n\n\n\n\n\n' 'acct\n\n\n\n\nJane\nbad-email\n'; do
+    # shellcheck disable=SC2059 # the answers are the format
+    run prompt_account_info < <(printf "$answers")
+    [ "$status" -eq 2 ]
+  done
+}
+
+@test "prompt_account_info returns 2 when the input ends in the fix menu (issue #226)" {
+  create_test_state
+  ulimit -t 5
+
+  # 'personal' already exists, so the wizard opens the fix menu.
+  local choice
+  for choice in '' '9\n' '1\n' '2\n' '2\na\n' '2\na\n~/two\nr\n' '3\n' '4\n' '5\n' '6\n' 't\n'; do
+    # shellcheck disable=SC2059 # the answers are the format
+    run prompt_account_info < <(printf "personal\n\n\n\n\nJane\njane@example.com\n$choice")
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"[a]   Abort this account"* ]]
+  done
+}
+
+@test "prompt_account_info accepts a last answer without a newline (issue #226)" {
+  init_state
+
+  prompt_account_info < <(printf 'acct\n\n\n\n\nJane\njane@example.com') >/dev/null 2>&1
+  [ "$ACCOUNT_ID" = "acct" ]
+  [ "$ACCOUNT_GIT_EMAIL" = "jane@example.com" ]
+}
+
 # --- Issue #72: wrong key path detection ---
 
 @test "ensure_ssh_key non-interactive fails when key missing for existing account (issue #72)" {

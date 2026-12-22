@@ -29,13 +29,28 @@ _init_cleanup() {
   exit 130
 }
 
+# _init_input_ended — stop because the input ended before the last question.
+# Every finished account is already saved; the unfinished one never is.
+_init_input_ended() {
+  if [[ $(get_account_count) -gt 0 ]]; then
+    die "Input ended before setup was complete; the finished accounts are saved in $CONFIG_FILE" \
+      "run 'gas add' to add more accounts, or 'gas apply' to apply the configuration"
+  fi
+  die "Input ended before the first account was complete; nothing was saved" \
+    "run 'gas init' to start again"
+}
+
 cmd_init() {
   parse_flags init "$@"
   if [[ "$GAS_HELP_SHOWN" == true ]]; then return 0; fi
+  local confirm retry add_more apply_now wizard_status
+
   # Check if already initialized
   if [[ -f "$CONFIG_FILE" ]]; then
     log_warn "Configuration already exists at $CONFIG_FILE"
-    read -rp "Do you want to reinitialize? This will overwrite existing config. [y/N] " confirm
+    prompt_line confirm "Do you want to reinitialize? This will overwrite existing config. [y/N] " ||
+      die "Input ended before the question was answered; the configuration is unchanged" \
+        "run 'gas init' to start again"
     if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
       log_info "Initialization cancelled"
       return 0
@@ -57,15 +72,19 @@ cmd_init() {
   log_info "Let's set up your first account"
 
   while true; do
-    if prompt_account_info; then
+    wizard_status=0
+    prompt_account_info || wizard_status=$?
+    if [[ $wizard_status -eq 0 ]]; then
       # Add account to state and save immediately
       add_account "$ACCOUNT_JSON"
       save_state
       break
+    elif [[ $wizard_status -eq 2 ]]; then
+      _init_input_ended
     else
       # User aborted - ask if they want to try again or quit
       echo
-      read -rp "Would you like to try again? [Y/n] " retry
+      prompt_line retry "Would you like to try again? [Y/n] " || _init_input_ended
       if [[ "$retry" == "n" || "$retry" == "N" ]]; then
         log_error "At least one account is required. Initialization cancelled."
         log_hint "run 'gas init' to start again"
@@ -78,15 +97,19 @@ cmd_init() {
   # Ask if user wants to add more accounts
   while true; do
     echo
-    read -rp "Would you like to add another account? [y/N] " add_more
+    prompt_line add_more "Would you like to add another account? [y/N] " || _init_input_ended
     if [[ "$add_more" != "y" && "$add_more" != "Y" ]]; then
       break
     fi
 
-    if prompt_account_info; then
+    wizard_status=0
+    prompt_account_info || wizard_status=$?
+    if [[ $wizard_status -eq 0 ]]; then
       # Add account to state and save immediately
       add_account "$ACCOUNT_JSON"
       save_state
+    elif [[ $wizard_status -eq 2 ]]; then
+      _init_input_ended
     fi
     # If aborted, just continue the loop (user can add another or exit)
   done
@@ -101,7 +124,7 @@ cmd_init() {
 
   # Ask to apply configuration
   echo
-  read -rp "Apply configuration now? [Y/n] " apply_now
+  prompt_line apply_now "Apply configuration now? [Y/n] " || _init_input_ended
   if [[ "$apply_now" != "n" && "$apply_now" != "N" ]]; then
     cmd_apply
   fi
@@ -124,14 +147,15 @@ _init_set_default_account() {
       ids+=("$id")
     done < <(list_account_ids)
 
+    # At the end of input, select stops without a choice; its status then
+    # differs between Bash versions, so test the choice.
+    local default_id="" account
     select default_id in "${ids[@]}"; do
-      if [[ -n "$default_id" ]]; then
-        local account
-        account=$(get_account "$default_id")
-        set_default_git_identity "$account"
-        break
-      fi
-    done
+      if [[ -n "$default_id" ]]; then break; fi
+    done || true
+    if [[ -z "$default_id" ]]; then _init_input_ended; fi
+    account=$(get_account "$default_id")
+    set_default_git_identity "$account"
   elif [[ $account_count -eq 1 ]]; then
     local account
     account=$(get_account_by_index 0)
