@@ -45,6 +45,20 @@ Thank you for your interest in contributing!
     `--no-verify` only delays a failure. `pre-commit install` refuses while a
     global `core.hooksPath` is set, which `gas apply` does.
 
+## macOS check (local)
+
+CI runs the suite on Linux only. macOS, and the Bash 3.2 it ships, are checked
+on a Mac. Run both commands there before merging a change to shell code:
+
+```bash
+PATH="/bin:$PATH" bash scripts/run-bats.sh
+PATH="/bin:$PATH" bash scripts/e2e_test.sh
+```
+
+The `PATH` prefix selects the system Bash 3.2. Without it a Homebrew bash runs
+the suite and hides Bash 3.2 failures. No Mac? Say so in the PR, so that
+someone with one can run the check.
+
 ## Fresh checkout → working suite (recorded)
 
 From a clean checkout, this single sequence ends with `bats test/`
@@ -181,10 +195,9 @@ set, as returned by
 
 - **Required status checks** (`strict: true` — branches must be up to date
   with `main` before merging), with these exact check-run contexts:
-  - `Full suite (ubuntu-latest)` and `Full suite (macos-latest)`
-    (`.github/workflows/ci.yml`, `os-matrix` job — runs on push **and**
-    `pull_request`, so these contexts also appear as check runs on PR heads
-    and the base-branch policy can let PRs merge)
+  - `Full suite (ubuntu-latest)` (`.github/workflows/ci.yml`, `full-suite`
+    job — runs on push **and** `pull_request`, so this context also appears
+    as a check run on PR heads and the base-branch policy can let PRs merge)
   - `Secret scan (gitleaks)` (`.github/workflows/ci.yml`, `security` job)
   - `Analyze (actions)`, `Analyze (python)`,
     `Analyze (javascript-typescript)` (`.github/workflows/codeql.yml`)
