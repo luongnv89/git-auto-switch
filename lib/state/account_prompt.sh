@@ -203,13 +203,20 @@ check_prompt_ssh_key() {
   fi
 }
 
-# Check the generated account ID is not already taken
+# Check the generated account ID is not already taken, and that no other
+# account has the ID as its SSH alias, or the SSH alias as its ID
 check_prompt_duplicate() {
-  local account_id
+  local account_id conflict
   account_id=$(generate_id "$PROMPT_NAME")
 
   if account_exists "$account_id"; then
     log_error "Account '$PROMPT_NAME' already exists!"
+    return 1
+  fi
+
+  conflict=$(id_alias_conflict "$account_id" "$PROMPT_SSH_ALIAS")
+  if [[ -n "$conflict" ]]; then
+    log_error "$conflict"
     return 1
   fi
 }

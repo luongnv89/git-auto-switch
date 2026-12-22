@@ -2093,3 +2093,50 @@ setup_removed_aliases_fixture() {
     done
   done
 }
+
+# setup_ambiguous_accounts <first> <second> — dev, whose SSH alias is the id of
+# work, and work, saved in the given order, with a repository of neither
+# (issue #266).
+setup_ambiguous_accounts() {
+  init_state
+  STATE_JSON=$(jq --arg order "$1 $2" '
+    {dev: {id: "dev", name: "Dev", ssh_alias: "work", git_name: "Dev", git_email: "dev@example.com", workspaces: ["~/dev"]},
+     work: {id: "work", name: "Work", ssh_alias: "gh-w2", git_name: "Work", git_email: "work@example.com", workspaces: ["~/work"]}} as $all
+    | .accounts = ($order | split(" ") | map($all[.]))' <<< "$STATE_JSON")
+  save_state
+  setup_test_repo "$HOME/some/repo" "git@github.com:user/repo.git"
+}
+
+@test "apply prefers the account with the id over another account's SSH alias (issue #266)" {
+  setup_apply_command
+  local order
+  for order in "dev work" "work dev"; do
+    # shellcheck disable=SC2086 # two arguments
+    setup_ambiguous_accounts $order 2>/dev/null
+    run apply_to_current_repo work
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Applying account 'work'"* ]]
+    [ "$(git config --local user.email)" = "work@example.com" ]
+    # The other ways to name both accounts still work.
+    [ "$(get_account_by_id_or_alias dev | jq -r .id)" = "dev" ]
+    [ "$(get_account_by_id_or_alias gh-w2 | jq -r .id)" = "work" ]
+    [ -z "$(get_account_by_id_or_alias nobody)" ]
+    cd "$PROJECT_ROOT"
+    rm -rf "$HOME/some/repo"
+  done
+}
+
+@test "gas apply names both accounts when an id is another account's SSH alias (issue #266)" {
+  local order
+  for order in "dev work" "work dev"; do
+    # shellcheck disable=SC2086 # two arguments
+    setup_ambiguous_accounts $order
+    run_gas apply work
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"SSH alias 'work' of account 'dev' is also the id of account 'work'"* ]]
+    [ "$(git config --local user.email)" = "initial@example.com" ]
+    [ "$(git remote get-url origin)" = "git@github.com:user/repo.git" ]
+    cd "$PROJECT_ROOT"
+    rm -rf "$HOME/some/repo"
+  done
+}

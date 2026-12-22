@@ -227,3 +227,15 @@ assert_refused() {
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"error: Not initialized"* ]]
 }
+
+@test "update --name repairs an id that is another account's SSH alias (issue #266)" {
+  setup_applied_accounts
+  # An edited config.json: the lookup takes the id, whichever account is first.
+  STATE_JSON=$(jq '.accounts[0].ssh_alias = "work"' "$CONFIG_FILE")
+  save_state
+
+  run_gas update work --name job
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.accounts[].id]' "$CONFIG_FILE")" = '["personal","job"]' ]
+  [ "$(account_of job | jq -r .git_email)" = "john@work.com" ]
+}
