@@ -70,6 +70,10 @@ gas_alias_tables_build() {
   GAS_ALIAS_KEY_MEMO=""
   GAS_ALIAS_TABLES_SOURCE="${STATE_JSON:-}"
   [[ -n "${STATE_JSON:-}" ]] || return 0
+  # Local, because the audit and apply loops are in the middle of reading an
+  # account's ACCT_* fields when the first alias lookup builds the tables.
+  local ACCT_ID ACCT_NAME ACCT_SSH_ALIAS ACCT_SSH_KEY_PATH ACCT_GIT_NAME
+  local ACCT_GIT_EMAIL ACCT_WORKSPACES=()
   local count i
   count=$(get_account_count)
   for ((i=0; i<count; i++)); do
