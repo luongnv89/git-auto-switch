@@ -52,7 +52,7 @@ cmd_current() {
       _current_plain
     fi
     if [[ ${#GAS_CURRENT_KIND[@]} -gt 0 ]]; then
-      log_hint "run '$GAS_CURRENT_FIX' to fix these issues"
+      log_hint "$GAS_CURRENT_HINT"
     fi
   fi
   [[ -n "$index" ]]
@@ -63,25 +63,31 @@ cmd_current() {
 # matched account and the GAS_CURRENT_* issue lists.
 
 # _current_check_repo — compares the repository in the current directory, if
-# there is one, with the matched account, the same way `gas audit` does.
-# GAS_CURRENT_FIX = the command that repairs what it found.
+# there is one, with the matched account by the same rules as `gas audit`.
+# GAS_CURRENT_HINT = how to repair what it found.
 _current_check_repo() {
   local email origin_url
-  GAS_CURRENT_FIX="gas audit --fix"
+  GAS_CURRENT_HINT="run 'gas audit --fix' to fix these issues"
   if ! git rev-parse --git-dir >/dev/null 2>&1; then
     return 0
   fi
   email=$(git config user.email 2>/dev/null || true)
   if [[ "$email" != "$ACCT_GIT_EMAIL" ]]; then
     _current_add_issue email "$ACCT_GIT_EMAIL" "$email"
-    if [[ -z "$email" ]]; then
-      # Nothing local to remove: the account's Git config is not in effect.
-      GAS_CURRENT_FIX="gas apply"
+    if [[ -z "$(git config --local user.email 2>/dev/null || true)" ]]; then
+      # audit --fix only removes a local email. Without one, the account's
+      # includeIf is not in effect, and apply writes it.
+      GAS_CURRENT_HINT="run 'gas apply' to fix these issues"
     fi
   fi
   origin_url=$(git remote get-url origin 2>/dev/null || true)
   if ! remote_fits_account "$origin_url" "$ACCT_SSH_ALIAS"; then
     _current_add_issue remote "$ACCT_SSH_ALIAS" "$origin_url"
+  fi
+  # Still reported, because commits here use this identity, but neither
+  # command touches the repository.
+  if repo_is_excluded "$(git rev-parse --show-toplevel 2>/dev/null || true)"; then
+    GAS_CURRENT_HINT="this repository has a .gas-exclude file, so fix it by hand"
   fi
 }
 

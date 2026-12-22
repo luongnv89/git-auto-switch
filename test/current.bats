@@ -206,6 +206,32 @@ workspace	$HOME/workspace/personal" ]
   jq -e '.issues == [{kind: "email", expected: "john@personal.com", actual: null}]' <<< "$output"
 }
 
+@test "current hints at the command that can repair the repository (issue #217)" {
+  create_test_state
+  save_state
+
+  # The wrong email is the global one: there is no local email to remove.
+  git config --global user.email "global@example.com"
+  make_repo "" ""
+  run_gas current
+  [[ "$output" == *"issue	email	john@personal.com	global@example.com" ]]
+  [[ "$stderr" == *"hint: run 'gas apply'"* ]]
+
+  git config user.email "wrong@example.com"
+  run_gas current
+  [[ "$stderr" == *"hint: run 'gas audit --fix'"* ]]
+
+  # audit and apply skip an excluded repository, also seen from a subfolder.
+  touch .gas-exclude
+  mkdir -p sub
+  cd sub
+  run_gas current
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"issue	email	john@personal.com	wrong@example.com" ]]
+  [[ "$stderr" == *"hint: this repository has a .gas-exclude file"* ]]
+  [[ "$stderr" != *"gas audit"* ]]
+}
+
 @test "current accepts a remote on a non-GitHub host (issue #217)" {
   create_test_state
   save_state
