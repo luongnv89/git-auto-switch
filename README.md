@@ -417,6 +417,10 @@ State lives in `~/.git-auto-switch/config.json`:
 }
 ```
 
+`ssh_key_path` is optional. For an account without it, `gas apply` creates no
+key, prints a warning that names the account, and leaves the choice of key to
+`ssh`.
+
 Repository scans are cached per workspace under
 `~/.git-auto-switch/cache/repo-scans/` so back-to-back commands (e.g.
 `gas apply` then `gas audit --fix`) walk each workspace once. Entries

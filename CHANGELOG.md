@@ -98,6 +98,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unchanged, such as `https://me@github.com/o/r.git` or
   `git@github.com-work:o/r.git`, is now the `git remote set-url` command that
   repairs it (issue #238)
+- `gas apply` no longer creates the key files `null` and `null.pub` in the current
+  directory for an account without `ssh_key_path`, and warns about that account
+  instead. It no longer writes an empty `IdentityFile` to `~/.ssh/config` either,
+  which made `ssh` reject the file for every host, nor an empty key path to the
+  account's Git config: run `gas apply` once to repair both files (issue #245)
 
 ## [0.4.0] - 2026-12-20
 

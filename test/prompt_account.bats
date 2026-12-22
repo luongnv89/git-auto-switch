@@ -395,3 +395,20 @@ STUBEOF
   [ "$status" -eq 0 ]
   [[ "$output" == *"wally-work"* ]]
 }
+
+@test "validate_ssh_connection tests the alias, not a file named null, without a key path (issue #245)" {
+  create_test_state
+  STATE_JSON="$(jq 'del(.accounts[0].ssh_key_path)' <<< "$STATE_JSON")"
+
+  local stub_bin="$TEST_TEMP_DIR/stubbin" stub_log="$TEST_TEMP_DIR/ssh-stub.log"
+  mkdir -p "$stub_bin"
+  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n' "$stub_log" > "$stub_bin/ssh"
+  chmod +x "$stub_bin/ssh"
+
+  # The file that gas apply left behind before the fix.
+  cd "$HOME"
+  touch null
+  PATH="$stub_bin:$PATH" run validate_ssh_connection "$(get_account_by_index 0)"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$stub_log")" = "-T git@gh-personal" ]
+}

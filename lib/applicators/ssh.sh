@@ -174,7 +174,7 @@ validate_ssh_connection() {
   local ssh_alias name ssh_key_path
   ssh_alias=$(echo "$account_json" | jq -r '.ssh_alias')
   name=$(echo "$account_json" | jq -r '.name')
-  ssh_key_path=$(echo "$account_json" | jq -r '.ssh_key_path')
+  ssh_key_path=$(echo "$account_json" | jq -r '.ssh_key_path // empty')
 
   log_info "Testing SSH connection for $name..."
 

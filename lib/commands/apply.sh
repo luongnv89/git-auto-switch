@@ -158,18 +158,18 @@ apply_to_current_repo() {
   # under the 80-line ceiling. The helpers re-read dry_run from the
   # GAS_DRY_RUN global (issue #110); nothing between parse_flags and these
   # calls mutates it, so it matches the local captured above.
-  _apply_repo_ssh_alias "$ssh_alias" "$ssh_key_path"
+  _apply_repo_ssh_alias "$id" "$ssh_alias" "$ssh_key_path"
   _apply_repo_git_identity "$repo_root" "$git_name" "$git_email"
   _apply_repo_origin_remote "$repo_root" "$ssh_alias"
   _apply_repo_summary "$repo_root" "$id" "$ssh_alias" "$git_name <$git_email>"
 }
 
-# _apply_repo_ssh_alias <ssh_alias> <ssh_key_path> — apply_to_current_repo's
+# _apply_repo_ssh_alias <id> <ssh_alias> <ssh_key_path> — apply_to_current_repo's
 # Step 1/3 SSH-alias check/refresh and SSH-key existence warning (issue
 # #183), moved verbatim so the per-repo apply function meets the 80-line
 # ceiling #112 set for the command functions.
 _apply_repo_ssh_alias() {
-  local ssh_alias="$1" ssh_key_path="$2"
+  local id="$1" ssh_alias="$2" ssh_key_path="$3"
   local dry_run="${GAS_DRY_RUN:-false}"
 
   # Make sure the SSH host alias resolves. Only rewrite ~/.ssh/config when
@@ -188,6 +188,11 @@ _apply_repo_ssh_alias() {
     GAS_NO_PROMPT=true
     apply_ssh_config
     GAS_NO_PROMPT="$saved_no_prompt"
+  fi
+
+  if [[ -z "$ssh_key_path" ]]; then
+    warn_no_ssh_key_path "$id"
+    return 0
   fi
 
   # Warn (don't fail) if the SSH key file does not exist; the user can fix

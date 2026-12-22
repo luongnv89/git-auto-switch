@@ -1599,3 +1599,54 @@ DRIVER_EOF
   [[ "$output" == *"rewritten: 0, skipped: 0, broken: 1"* ]]
   [[ "$output" == *"Git could not change the remote in $repo"* ]]
 }
+
+# An account without a usable ssh_key_path, next to one that has a key path.
+# ssh_key_path is optional in the state: $1 is "absent" or "empty".
+setup_no_key_path_fixture() {
+  create_test_state
+  STATE_JSON="$(jq --arg home "$HOME" --arg kind "$1" '
+    .accounts = [(.accounts[0]
+      | .id = "nokey" | .name = "No Key" | .ssh_alias = "gh-nokey"
+      | .workspaces = ["\($home)/workspace/nokey"]
+      | if $kind == "absent" then del(.ssh_key_path) else .ssh_key_path = "" end)]
+      + .accounts' <<< "$STATE_JSON")"
+  save_state
+  mkdir -p "$HOME/cwd"
+  cd "$HOME/cwd"
+}
+
+@test "gas apply creates no key for an account without an SSH key path (issue #245)" {
+  local kind host
+  for kind in absent empty; do
+    rm -rf "$HOME/.ssh" "$HOME/cwd"
+    setup_no_key_path_fixture "$kind"
+
+    run_gas apply --yes --no-passphrase
+    [ "$status" -eq 0 ]
+    [ -z "$(ls -A "$HOME/cwd")" ]
+    [[ "$stderr" == *"Account 'nokey' has no SSH key path"*"hint: set ssh_key_path for 'nokey' in $CONFIG_FILE"* ]]
+    [[ "$stderr" != *"Account 'personal' has no SSH key path"* ]]
+
+    # The other account still gets its key, and ssh accepts the config file:
+    # an empty IdentityFile makes it reject the file for every host.
+    [ -f "$HOME/.ssh/id_personal" ]
+    for host in gh-nokey gh-personal example.com; do
+      ssh -F "$HOME/.ssh/config" -G "$host" > /dev/null
+    done
+  done
+}
+
+@test "gas apply <id> names the account without an SSH key path (issue #245)" {
+  local kind
+  for kind in absent empty; do
+    rm -rf "$HOME/cwd"
+    setup_no_key_path_fixture "$kind"
+    setup_test_repo "$HOME/cwd" "git@github.com:user/repo.git"
+
+    run_gas apply nokey
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"Account 'nokey' has no SSH key path"*"hint: set ssh_key_path for 'nokey' in $CONFIG_FILE"* ]]
+    [[ "$stderr" != *"SSH key not found"* ]]
+    [ -z "$(git status --porcelain)" ]
+  done
+}
