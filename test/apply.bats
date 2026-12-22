@@ -1560,3 +1560,26 @@ DRIVER_EOF
   [ -f "$HOME/.ssh/id_personal" ]
   ssh-keygen -y -P "" -f "$HOME/.ssh/id_personal" >/dev/null
 }
+
+@test "apply problems come with a hint on stderr (issue #220)" {
+  init_state
+  save_state
+  run_gas apply
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"No accounts configured. Nothing to apply."*"hint: run 'gas add' to add an account"* ]]
+
+  # The fixture's key file does not exist.
+  create_test_state
+  save_state
+  setup_test_repo "$HOME/some/repo" "git@github.com:user/repo.git"
+  run_gas apply personal
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"SSH key not found: $HOME/.ssh/id_personal"*"hint: run 'gas apply' without an account to generate the key"* ]]
+
+  # Two accounts with the same SSH alias.
+  STATE_JSON="$(jq '.accounts += [.accounts[0] | .id = "copy"]' <<< "$STATE_JSON")"
+  save_state
+  run_gas apply
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"error: Invalid state"*"hint: fix the errors above in $CONFIG_FILE, then run 'gas apply' again"* ]]
+}

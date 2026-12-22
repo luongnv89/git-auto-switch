@@ -128,3 +128,18 @@ setup_init_command() {
   [[ "$stderr" == *"error: At least one account is required."* ]]
   [[ "$stderr" == *"hint: run 'gas init' to start again"* ]]
 }
+
+@test "init interrupted by Ctrl+C says how to go on (issue #220)" {
+  source "$PROJECT_ROOT/lib/commands/init.sh"
+
+  init_state
+  run --separate-stderr _init_cleanup
+  [ "$status" -eq 130 ]
+  [[ "$stderr" == *"No accounts were configured."*"hint: run 'gas init' to start again"* ]]
+
+  create_test_state
+  run --separate-stderr _init_cleanup
+  [ "$status" -eq 130 ]
+  [[ "$output" == *"Progress saved to: $CONFIG_FILE"* ]]
+  [[ "$stderr" == *"hint: run 'gas add' to add more accounts, or 'gas apply' to apply the configuration"* ]]
+}
