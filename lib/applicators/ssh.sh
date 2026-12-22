@@ -75,6 +75,7 @@ gas_ssh_managed_block_precheck() {
     done
     if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
       log_info "[dry-run] Would remove these aliases from the managed block (asks first on a terminal without --yes)"
+      GAS_REMOVED_SSH_ALIASES+="$unknown_aliases"
       return 0
     fi
     if [[ "$no_prompt" != "true" && -t 0 ]]; then

@@ -119,6 +119,13 @@ host_is_github_alias() {
   if gas_alias_is_known "$host"; then
     return 0
   fi
+  # An alias that this run took out of the managed SSH block was one of gas's
+  # own, so a remote that uses it is stale, not on an internal host. Without
+  # this, a dry run, which leaves the block in place, would list a rewrite that
+  # the real run skips (issue #227).
+  if gas_alias_list_contains "${GAS_REMOVED_SSH_ALIASES:-}" "$host"; then
+    return 0
+  fi
   ssh_config_hostname_for_set "$host"
   local mapped="$SSH_CONFIG_HOSTNAME_RESULT"
   if [[ -n "$mapped" ]]; then

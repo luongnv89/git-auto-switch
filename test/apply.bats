@@ -1928,3 +1928,23 @@ setup_dry_run_fixture() {
   [ "$(home_snapshot)" = "$before" ]
   [[ "$output" == *"[dry-run] Would remove legacy world-readable backup copy: $SSH_CONFIG.bak"* ]]
 }
+
+@test "gas apply --dry-run lists the same remotes as the real run after an alias is renamed (issue #227)" {
+  setup_dry_run_fixture
+  touch "$HOME/.ssh/id_work"
+  export GAS_SCAN_CACHE_TTL=0
+  run_gas apply --yes
+  [ "$status" -eq 0 ]
+  STATE_JSON=$(jq '.accounts[1].ssh_alias = "gh-new"' <<< "$STATE_JSON")
+  save_state
+
+  run_gas apply --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Old: git@gh-work:user/https.git"*"New: git@gh-new:user/https.git"* ]]
+  [[ "$output" == *"in $HOME/workspace/work (would rewrite: 1, skipped: 0, broken: 0)"* ]]
+
+  run_gas apply --yes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"in $HOME/workspace/work (rewritten: 1, skipped: 0, broken: 0)"* ]]
+  [ "$(git -C "$HOME/workspace/work/https" remote get-url origin)" = "git@gh-new:user/https.git" ]
+}
