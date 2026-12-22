@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gas completion <bash|zsh|fish>` prints a script that completes commands,
   options and account ids. The scripts are in `completions/`, and the npm and
   Python packages include them (issue #222)
+- `gas update <id|alias>` changes an existing account: `--add-workspace` and
+  `--remove-workspace` (both repeatable), `--name`, `--git-name` and
+  `--git-email`. It saves only a valid result, then applies it. A new name also
+  changes the id and moves `~/.gitconfig-<id>`; the SSH alias and the key path
+  stay (issue #224)
 
 ### Changed
 - `gas validate` draws one box with a section for the state, each account and
@@ -82,6 +87,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   #72); `--yes`/`--no-prompt` and non-interactive runs still skip it
 
 ### Fixed
+- `gas apply --dry-run` without an account no longer writes the SSH config, Git
+  config, hooks, SSH keys, `known_hosts`, backups or the repository scan cache:
+  it prints the change to each of them and writes nothing, as it already did for
+  the remotes. Its count of remotes to rewrite now includes HTTPS, `ssh://` and
+  stale-alias remotes, and `gas apply <id> --dry-run` no longer deletes the
+  legacy `.bak` copies (issue #227)
+- `gas apply` now also rewrites a remote whose SSH alias was renamed or removed
+  in `config.json`. It removed the alias from `~/.ssh/config` first and then left
+  the remote on it, so Git could no longer reach the repository. An alias that
+  the managed block or a `Host` entry of your own maps to another host than
+  github.com is left alone (issue #227)
+- `gas apply <id>` no longer leaves `origin` on `git@github.com:` when it does not
+  rewrite a remote that uses another account's alias, because the account has no
+  access or the repository has a `.gas-exclude`: the URL stays as it was
+  (issue #227)
 - `gas init` and `gas add` no longer repeat a question forever when their input
   ends, for example with piped answers or `</dev/null`: they stop with an error
   and exit 1, and do not save the unfinished account. Accounts that `gas init`

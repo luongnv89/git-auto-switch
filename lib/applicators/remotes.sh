@@ -53,9 +53,7 @@ set_origin_url_checked() {
 # Sets GAS_CLASSIFY_KIND to one of:
 #   "rewrite"    — GAS_CLASSIFY_NEW_URL holds the target URL and
 #                  GAS_CLASSIFY_DRY_VERB / GAS_CLASSIFY_OK_VERB the per-shape
-#                  log verbs. GAS_CLASSIFY_DRY_RESULT is the result a dry-run
-#                  reports: "rewritten" for the git@github.com shape only
-#                  (issue #74 tests pin that quirk), "" for the other shapes.
+#                  log verbs.
 #   "skip_host"  — a non-GitHub host: GAS_CLASSIFY_HOST holds the host and
 #                  GAS_CLASSIFY_LOG_HOST is "true" when the dotless-host line
 #                  is logged (dotted real hostnames stay silent).
@@ -69,7 +67,6 @@ classify_remote_url() {
   GAS_CLASSIFY_NEW_URL=""
   GAS_CLASSIFY_DRY_VERB=""
   GAS_CLASSIFY_OK_VERB=""
-  GAS_CLASSIFY_DRY_RESULT=""
   GAS_CLASSIFY_HOST=""
   GAS_CLASSIFY_LOG_HOST="false"
 
@@ -79,7 +76,6 @@ classify_remote_url() {
     GAS_CLASSIFY_NEW_URL="${origin_url/github.com/$ssh_alias}"
     GAS_CLASSIFY_DRY_VERB="Would rewrite remote"
     GAS_CLASSIFY_OK_VERB="Rewrote remote"
-    GAS_CLASSIFY_DRY_RESULT="rewritten"
   elif [[ "$origin_url" == https://github.com/* ]]; then
     # Convert HTTPS to SSH (issue #74: same exclusion rules apply)
     GAS_CLASSIFY_KIND="rewrite"
@@ -141,10 +137,9 @@ classify_remote_url() {
 # $1 repo_path, $2 ssh_alias, $3 origin_url.
 # Dry-run comes from the GAS_DRY_RUN named global (issue #110, F-CLEAN-003),
 # set once in cmd_apply — no more "dry-run" string param.
-# Sets GAS_REWRITE_RESULT exactly as the per-branch code did: a dry-run reports
-# GAS_CLASSIFY_DRY_RESULT when non-empty (else stays "unchanged"), a successful
-# rewrite reports "rewritten", a refused probe or a failed write leaves the
-# "broken" that set_origin_url_checked set.
+# Sets GAS_REWRITE_RESULT: a dry-run and a successful rewrite report
+# "rewritten", a refused probe or a failed write leaves the "broken" that
+# set_origin_url_checked set.
 apply_remote_rewrite() {
   local repo_path="$1"
   local ssh_alias="$2"
@@ -156,9 +151,7 @@ apply_remote_rewrite() {
     log_info "[dry-run] $GAS_CLASSIFY_DRY_VERB in $repo_path (access not probed in dry-run)"
     log_info "  Old: $origin_url"
     log_info "  New: $new_url"
-    if [[ -n "$GAS_CLASSIFY_DRY_RESULT" ]]; then
-      GAS_REWRITE_RESULT="$GAS_CLASSIFY_DRY_RESULT"
-    fi
+    GAS_REWRITE_RESULT="rewritten"
     return 0
   fi
   local rc=0

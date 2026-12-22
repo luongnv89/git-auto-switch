@@ -27,9 +27,17 @@ ssh_config_hostname_for_set() {
     fi
   done <<< "$GAS_SSH_HOSTNAME_MEMO"
   local config_file="${SSH_CONFIG:-$HOME/.ssh/config}"
-  local mapped=""
+  local mapped="" skip_managed=0
+  # A dry run leaves the managed block in the file, so skip the entry that a
+  # real run has removed by now: only the user's own one counts (issue #227).
+  if gas_alias_list_contains "${GAS_REMOVED_SSH_ALIASES:-}" "$host"; then
+    skip_managed=1
+  fi
   if [[ -f "$config_file" ]]; then
-    mapped=$(awk -v host="$host" '
+    mapped=$(awk -v host="$host" -v skip="$skip_managed" \
+      -v start="$MARKER_START" -v end="$MARKER_END" '
+      skip && index($0, start) { managed = 1 }
+      managed { if (index($0, end)) managed = 0; next }
       tolower($1) == "host" {
         inblock = 0
         for (i = 2; i <= NF; i++) {
@@ -125,9 +133,11 @@ host_is_github_alias() {
     [[ "$mapped" == "github.com" ]]
     return
   fi
-  # No ssh-config entry and dotless: not known from state or mapped to
-  # github.com — may be an internal host, never rewrite (issue #107)
-  return 1
+  # An alias that this run removes from the managed SSH block, where it mapped
+  # to github.com, was one of gas's own: a remote that uses it is stale (issue #227).
+  # Any other dotless host without an ssh-config entry is not known from state
+  # or mapped to github.com — may be an internal host, never rewrite (issue #107)
+  gas_alias_list_contains "${GAS_REMOVED_GITHUB_ALIASES:-}" "$host"
 }
 
 # SSH key path configured for an alias in config.json; assigns
@@ -227,10 +237,14 @@ set_repo_ssh_command() {
 # not rewrite it, the key stays with it (issue #258).
 drop_repo_ssh_command() {
   local repo="$1" ssh_alias="$2" ssh_command origin_url
+  ssh_command=$(git -C "$repo" config --local gas.sshCommand) || return 0
   if [[ "${GAS_DRY_RUN:-false}" == "true" ]]; then
+    # No look at origin: it still has the URL that a real run rewrites first.
+    if [[ "$(git -C "$repo" config --local core.sshCommand || true)" == "$ssh_command" ]]; then
+      log_info "[dry-run] Would remove local core.sshCommand in $repo: $ssh_command"
+    fi
     return 0
   fi
-  ssh_command=$(git -C "$repo" config --local gas.sshCommand) || return 0
   origin_url=$(git -C "$repo" remote get-url origin 2>/dev/null || true)
   # A plain github.com remote also fails this check, but names no other alias.
   remote_fits_account "$origin_url" "$ssh_alias" || true

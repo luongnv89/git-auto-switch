@@ -45,6 +45,7 @@ source "$SCRIPT_DIR/lib/applicators/remotes.sh"
 # Load commands
 source "$SCRIPT_DIR/lib/commands/init.sh"
 source "$SCRIPT_DIR/lib/commands/add.sh"
+source "$SCRIPT_DIR/lib/commands/update.sh"
 source "$SCRIPT_DIR/lib/commands/remove.sh"
 source "$SCRIPT_DIR/lib/commands/list.sh"
 source "$SCRIPT_DIR/lib/commands/apply.sh"
