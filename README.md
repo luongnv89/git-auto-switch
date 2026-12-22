@@ -102,13 +102,13 @@ the `make security-scan` secret-scan gate and state-file permissions.
 | `gas add` | Add another account (interactive) |
 | `gas list` | Show all accounts and their workspaces |
 | `gas current` | Show which account is active in the current directory, and any email or remote mismatch (alias: `whoami`) |
-| `gas list --json` / `gas current --json` | Same, as one JSON document for scripts |
+| `gas list --json` / `gas current --json` / `gas audit --json` | Same, as one JSON document for scripts |
 | `gas apply` | Re-sync all configs (SSH, git, hooks, remotes) system-wide |
 | `gas apply <id\|alias>` | Apply one account to the current repo only |
 | `gas apply <id\|alias> --dry-run` | Preview that repo's SSH-config, local Git identity, and origin changes without writing them |
 | `gas apply --yes` / `--no-prompt` | Same, never pausing for confirmation (CI/scripts) |
 | `gas apply --no-passphrase` | Allow generating an unencrypted SSH key (default prompts for a passphrase; an empty answer asks you to confirm an unencrypted key) |
-| `gas audit` | Scan repos for identity mismatches |
+| `gas audit` | Scan repos for identity mismatches (exits 1 when it finds any, or cannot audit a repo) |
 | `gas audit --fix` | Same, plus auto-correct what it finds |
 | `gas validate` | Check the config for errors (overlapping workspaces, dup aliases, …) |
 | `gas validate --check-ssh` | Same, also testing SSH connections without prompting |
@@ -140,7 +140,7 @@ an extra argument is a usage error: `gas` exits 2 and prints nothing on stdout.
 
 ### Output for scripts
 
-On a terminal, `gas list` and `gas current` draw a box that fits its width.
+On a terminal, `gas list`, `gas current` and `gas audit` draw a box that fits its width.
 Piped, they print tab-separated text, the same at every width; with `--json`,
 one JSON document.
 
@@ -148,6 +148,7 @@ one JSON document.
 |---|---|---|
 | `gas list` | One record per account: id, name, git name, git email, SSH alias, comma-joined workspaces. No header | `{"accounts": [{"id", "name", "git_name", "git_email", "ssh_alias", "ssh_key_path", "workspaces": []}]}` |
 | `gas current` | One `field value` line per field, and one `issue kind expected actual` line per mismatch | `{"directory", "account", "global": {"name", "email"}, "issues": [{"kind", "expected", "actual"}]}` |
+| `gas audit` | One record per repository: account id, path, status, detail. No header; the counts are on stderr | `{"repos": [{"account", "path", "status", "issues": [{"kind", "expected", "actual", "fixed"}]}], "summary": {"total", "issues", "failed", "fixed"}}` |
 
 In `gas current --json`, `account` has the fields of `gas list --json` plus the
 matched `workspace`. It is `null` outside every workspace, where `gas current`
@@ -155,9 +156,20 @@ also exits 1. An issue's `kind` is `email` or `remote`; for `remote`,
 `expected` is the account's SSH alias and `actual` the origin URL. A Git value
 that is not set is `null`. Mismatches alone do not change the exit code.
 
+The issues in `gas audit --json` have the same fields plus `fixed`. A repository's
+`status` is `ok`, `warning` (it has an issue), `fixed` (`--fix` repaired every
+issue), `excluded` (`.gas-exclude`) or `error` (the audit could not enter it, or
+could not return from it). In the `summary`, `total` counts every repository,
+`failed` the ones with `error`, and `issues` single issues, so a repository with
+a wrong email and a wrong remote adds two. `fixed` counts only the issues that
+are gone when `--fix` checks again. `gas audit` writes its progress to stderr and
+exits 1 when it found an issue, also when `--fix` repaired it, or when a
+repository has the status `error`.
+
 ```bash
 gas list | cut -f1,4                         # id and email of every account
 gas current --json | jq -r '.issues[].kind'  # what is wrong here, if anything
+gas audit --json 2>/dev/null | jq -r '.repos[] | select(.status == "warning").path'
 ```
 
 `gas validate` works the same way. Piped, it prints one record per check:
@@ -270,8 +282,9 @@ SSH-config, local-identity, and origin previews without changing them.
 gas audit
 ```
 
-Lists every repo whose `user.email` or remote alias doesn't match its
-workspace. Read-only — won't change anything.
+Lists every repo in your workspaces with a status, and marks those whose
+`user.email` or remote alias doesn't match the workspace. Read-only — won't
+change anything.
 
 Workspace apply and audit scans skip a repository whose root contains a
 `.gas-exclude` file, including HTTPS remote rewrites. Create it with
@@ -285,6 +298,10 @@ Same scan, but:
 
 - Removes local `user.email` overrides so `includeIf` can take over
 - Rewrites `git@github.com`, `ssh://git@github.com`, and `https://github.com` remotes to use the correct SSH alias
+
+It then checks each repository again: an issue it could not repair is reported
+as not fixed, and is not counted as fixed. When the wrong email comes from your
+global Git config, `gas apply` is what repairs it.
 
 ### Clone a new repo under the right account
 

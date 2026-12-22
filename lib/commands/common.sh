@@ -63,14 +63,19 @@ parse_flags() {
       ;;
     audit)
       #   --fix, -f    also fix the issues found
+      #   --json       print one JSON document instead of the table or records
       GAS_AUDIT_FIX=false
+      GAS_JSON=false
       while [[ $# -gt 0 ]]; do
         case "$1" in
           --fix|-f)
             GAS_AUDIT_FIX=true
             ;;
+          --json)
+            GAS_JSON=true
+            ;;
           *)
-            _parse_other_arg audit "$1" "--fix, --help"
+            _parse_other_arg audit "$1" "--fix, --json, --help"
             return 0
             ;;
         esac
@@ -235,8 +240,6 @@ print_box() {
 }
 
 # print_summary <command> [args...] — the shared output helper.
-#   print_summary banner <title>              the ==== banner block
-#   print_summary audit <total> <issues> <failed> <fix_mode>
 #   print_summary validate <errors> <warnings>
 #   print_summary apply <account_count>
 #   print_summary init
@@ -246,43 +249,6 @@ print_summary() {
   local cmd="$1"
   shift
   case "$cmd" in
-    banner)
-      local title="$1"
-      echo
-      echo "========================================"
-      echo "  $title"
-      echo "========================================"
-      echo
-      ;;
-    audit)
-      local total_repos="$1" issues="$2" failed_repos="$3" fix_mode="$4"
-      echo
-      echo "========================================"
-      echo "Audit Summary"
-      echo "========================================"
-      echo "  Total repositories: $total_repos"
-      echo "  Issues found: $issues"
-      echo "  Failed to audit: $failed_repos"
-
-      if [[ $failed_repos -gt 0 ]]; then
-        echo
-        log_warn "Failed to audit $failed_repos repo(s)"
-      fi
-
-      if [[ $issues -gt 0 || $failed_repos -gt 0 ]]; then
-        echo
-        if [[ "$fix_mode" == true ]]; then
-          log_success "Fixed $issues issue(s)"
-        else
-          echo "To fix issues, run:"
-          echo "  git-auto-switch audit --fix"
-        fi
-        return 1
-      else
-        log_success "All repositories are correctly configured!"
-        return 0
-      fi
-      ;;
     validate)
       local errors="$1" warnings="$2"
       # On stderr: stdout holds only the checks.
