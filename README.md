@@ -434,6 +434,20 @@ repository-owned `pre-push` / `commit-msg` hooks through chained wrappers.
 | `Permission denied (publickey)` | `gas list` -> verify key path, then `ssh -T git@gh-<alias>` |
 | Just want to undo everything | Restore from `~/.git-auto-switch/backup/<timestamp>/` |
 
+## Upgrading to 0.5.0
+
+These steps apply when you come from 0.3.0, the last published version, or from
+an unpublished 0.4.0 checkout:
+
+1. Run `gas validate` and fix any account or workspace conflict it reports.
+2. Run `gas apply` once. It installs the current pre-commit hook, which
+   upgrading the package alone does not do, and repairs older SSH and Git
+   settings. `gas apply --dry-run` previews the changes.
+3. Run `gas apply <id>` once in each repository where you already override the
+   workspace account, so that it also uses that account's SSH key.
+4. Update scripts that read the output of `gas` or check its exit codes: see
+   [Output for scripts](#output-for-scripts) and [Exit codes](#exit-codes).
+
 ## Comparison
 
 | | Manual `git config` | `gas` |
@@ -580,7 +594,7 @@ bats test/    # same suite, direct invocation
 ```
 
 ```bash
-make all      # both
+make all      # lint, test and version-check
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.

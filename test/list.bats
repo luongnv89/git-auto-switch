@@ -114,7 +114,8 @@ add_work_account() {
   add_work_account
   save_state
 
-  LC_ALL=C.UTF-8 COLUMNS=200 FORCE_COLOR=1 run_gas list
+  # Wide enough for the long temporary paths of macOS.
+  LC_ALL=C.UTF-8 COLUMNS=400 FORCE_COLOR=1 run_gas list
   [ "$status" -eq 0 ]
   [[ "$output" == *"$ESC["* ]]
   local plain

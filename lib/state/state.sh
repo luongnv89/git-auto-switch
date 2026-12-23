@@ -94,7 +94,8 @@ validate_account_field_charsets() {
     return 1
   fi
   local ws
-  for ws in "${ACCT_WORKSPACES[@]}"; do
+  # Bash 3.2 set -u rejects "${arr[@]}" on an empty array.
+  for ws in ${ACCT_WORKSPACES[@]+"${ACCT_WORKSPACES[@]}"}; do
     if ! validate_workspace_path "$ws"; then
       log_error "Invalid workspace path in $label: '$ws' (no quotes, backslashes or control characters)"
       return 1
