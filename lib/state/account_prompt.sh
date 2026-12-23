@@ -224,8 +224,8 @@ check_prompt_ssh_key() {
   fi
 }
 
-# Check the generated account ID is not already taken, and that no other
-# account has the ID as its SSH alias, or the SSH alias as its ID
+# Check the generated account ID is not already taken, and that the ID, the SSH
+# alias and the workspaces do not clash with those of another account
 check_prompt_duplicate() {
   local account_id conflict
   account_id=$(generate_id "$PROMPT_NAME")
@@ -235,7 +235,7 @@ check_prompt_duplicate() {
     return 1
   fi
 
-  conflict=$(id_alias_conflict "$account_id" "$PROMPT_SSH_ALIAS")
+  conflict=$(new_account_conflict "$account_id" "$PROMPT_SSH_ALIAS" "$(build_workspaces_json)")
   if [[ -n "$conflict" ]]; then
     log_error "$conflict"
     return 1

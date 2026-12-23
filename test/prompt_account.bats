@@ -238,11 +238,13 @@ EOF
 @test "prompt_account_info fix-menu path repairs a duplicate name" {
   create_test_state
 
+  # The defaults of 'personal' are that account's own workspace and alias, so
+  # only the name may still clash (issue #275).
   prompt_account_info <<EOF >/dev/null 2>&1
 personal
+~/workspace/newacct
 
-
-
+gh-newacct
 
 Jane
 jane@example.com

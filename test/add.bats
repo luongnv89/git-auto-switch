@@ -175,6 +175,62 @@ assert_add_help_exits() {
   [[ "$output" == *"Cannot add account 'x': The SSH alias 'personal' is already the id of another account"* ]]
 }
 
+@test "add refuses an SSH alias or a workspace that is already used, and saves nothing (issue #275)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal"
+  cp "$CONFIG_FILE" "$TEST_TEMP_DIR/before.json"
+
+  # <workspace answers>|<SSH alias>|<message>: the alias, a folder inside the
+  # other account's, one that contains it, the same one, and two that overlap.
+  local ws="$HOME/workspace/personal" answers alias message
+  while IFS='|' read -r answers alias message; do
+    run_gas_input "second\n$answers\n\n$alias\n\nJane\njane@example.com\na\n" add
+    cmp "$CONFIG_FILE" "$TEST_TEMP_DIR/before.json"
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"error: $message"* ]]
+  done <<EOF
+~/clients|gh-personal|The SSH alias 'gh-personal' is already the SSH alias of account 'personal'
+~/workspace/personal/sub||The workspace '~/workspace/personal/sub' overlaps the workspace '$ws' of account 'personal'
+~/clients\n~/workspace||The workspace '~/workspace' overlaps the workspace '$ws' of account 'personal'
+~/workspace/personal/||The workspace '~/workspace/personal/' overlaps the workspace '$ws' of account 'personal'
+~/clients\n~/clients/acme||The workspaces '~/clients' and '~/clients/acme' of the new account overlap
+EOF
+
+  run_gas apply
+  [ "$status" -eq 0 ]
+}
+
+@test "add saves the account once the fix menu ends an alias and a workspace clash (issue #275)" {
+  create_test_state
+  save_state
+  touch "$HOME/.ssh/id_personal" "$HOME/.ssh/id_second"
+
+  # The new folder only starts with the same text as the other account's.
+  run_gas_input "second\n~/workspace/personal\n\ngh-personal\n$HOME/.ssh/id_second\nJane\njane@example.com\n3\ngh-second\n2\na\n~/workspace/personal2\nr\n0\nd\nn\n" add
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"The SSH alias 'gh-personal' is already"*"The workspace '~/workspace/personal' overlaps"* ]]
+  [ "$(jq -c '.accounts[1] | [.id, .ssh_alias, .workspaces]' "$CONFIG_FILE")" = '["second","gh-second",["~/workspace/personal2"]]' ]
+}
+
+@test "add_account refuses a used SSH alias or workspace without the wizard (issue #275)" {
+  create_test_state
+  local fields=(--arg id "x" --arg name "X" --arg ssh_key_path "~/key" \
+    --arg git_name "X" --arg git_email "x@example.com")
+
+  run add_account "$(account_json --arg ssh_alias "gh-personal" --argjson workspaces '["~/x"]' "${fields[@]}")"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Cannot add account 'x': The SSH alias 'gh-personal' is already the SSH alias of account 'personal'"* ]]
+
+  run add_account "$(account_json --arg ssh_alias "gh-x" --argjson workspaces '["~/x", "~/workspace"]' "${fields[@]}")"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Cannot add account 'x': The workspace '~/workspace' overlaps the workspace '$HOME/workspace/personal' of account 'personal'"* ]]
+
+  run add_account "$(account_json --arg ssh_alias "gh-x" --argjson workspaces '["~/x/y", "~/x"]' "${fields[@]}")"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Cannot add account 'x': The workspaces '~/x/y' and '~/x' of the new account overlap"* ]]
+}
+
 @test "add asks again for a relative workspace and applies the corrected one (issue #267)" {
   create_test_state
   save_state

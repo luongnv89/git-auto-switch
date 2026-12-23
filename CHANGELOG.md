@@ -98,6 +98,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or that contains `//`, `/.` or `/..`, and ask again, by the same rule as
   `gas update`. They saved it before, and Git then never used the account in that
   folder, or used it in every folder with that name (issue #267)
+- `gas init` and `gas add` refuse an account whose SSH alias another account
+  already uses, or whose workspace overlaps another workspace, and name that
+  account. They saved it before, and every later `gas apply` then failed for all
+  accounts (issue #275)
 - `gas apply --dry-run` without an account no longer writes the SSH config, Git
   config, hooks, SSH keys, `known_hosts`, backups or the repository scan cache:
   it prints the change to each of them and writes nothing, as it already did for
