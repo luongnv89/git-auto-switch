@@ -231,6 +231,25 @@ EOF
   [[ "$output" == *"Cannot add account 'x': The workspaces '~/x/y' and '~/x' of the new account overlap"* ]]
 }
 
+# Only add_account is called here: 'gas add' goes on to apply an account it
+# accepts. The first issue #275 test covers the same check through 'gas add'.
+@test "add_account refuses the workspace / next to any other workspace (issue #279)" {
+  create_test_state
+  local before="$STATE_JSON" ws
+  local fields=(--arg ssh_key_path "~/key" --arg git_name "X" --arg git_email "x@example.com")
+
+  run add_account "$(account_json --arg id "root" --arg name "Root" --arg ssh_alias "gh-root" --argjson workspaces '["/"]' "${fields[@]}")"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Cannot add account 'root': The workspace '/' overlaps the workspace '$HOME/workspace/personal' of account 'personal'"* ]]
+
+  STATE_JSON=$(echo "$before" | jq '.accounts[0].workspaces = ["/"]')
+  for ws in "/srv" "/home/x/deep/er" "~/x" "/"; do
+    run add_account "$(account_json --arg id "x" --arg name "X" --arg ssh_alias "gh-x" --argjson workspaces "[\"$ws\"]" "${fields[@]}")"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Cannot add account 'x': The workspace '$ws' overlaps the workspace '/' of account 'personal'"* ]]
+  done
+}
+
 @test "add asks again for a relative workspace and applies the corrected one (issue #267)" {
   create_test_state
   save_state

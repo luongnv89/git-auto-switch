@@ -198,9 +198,11 @@ _state_log_ambiguous() {
 # _state_workspaces_overlap <expanded_a> <expanded_b> — do two expanded
 # workspace paths overlap (one inside the other)? Both sides must already be
 # canonicalized through expand_path, the single canonicalizer every workspace
-# comparison routes through.
+# comparison routes through. "/" already ends in a slash, so that slash is
+# dropped first: as "//" the root would contain nothing (issue #279).
 _state_workspaces_overlap() {
-  if [[ "$1/" == "$2/"* ]] || [[ "$2/" == "$1/"* ]]; then
+  local a="${1%/}/" b="${2%/}/"
+  if [[ "$a" == "$b"* ]] || [[ "$b" == "$a"* ]]; then
     return 0
   fi
   return 1

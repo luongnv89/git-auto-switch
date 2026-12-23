@@ -107,6 +107,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already uses, or whose workspace overlaps another workspace, and name that
   account. They saved it before, and every later `gas apply` then failed for all
   accounts (issue #275)
+- A workspace of `/` now overlaps every other workspace, as any other parent
+  folder does: `gas init`, `gas add` and `gas update` refuse it next to another
+  one, and `gas validate` and `gas apply` report it. They accepted both before
+  (issue #279)
 - `gas apply --dry-run` without an account no longer writes the SSH config, Git
   config, hooks, SSH keys, `known_hosts`, backups or the repository scan cache:
   it prints the change to each of them and writes nothing, as it already did for

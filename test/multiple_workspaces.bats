@@ -68,6 +68,41 @@ load test_helper
   [[ "$output" == *"Overlapping workspaces:"* ]]
 }
 
+@test "validate_state reports / as overlapping any other workspace (issue #279)" {
+  init_state
+  local first second
+  while read -r first second; do
+    STATE_JSON=$(echo "$STATE_JSON" | jq --arg first "$first" --arg second "$second" '.accounts = [
+      {"id": "a1", "name": "Account 1", "ssh_alias": "gh-1", "workspaces": [$first], "git_email": "a@a.com"},
+      {"id": "a2", "name": "Account 2", "ssh_alias": "gh-2", "workspaces": [$second], "git_email": "b@b.com"}
+    ]')
+
+    run validate_state
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Overlapping workspaces: $second and $first"* ]]
+  done <<'EOF'
+/ /home/x
+/home/x /
+/ ~/workspace
+~/workspace/a/b /
+EOF
+}
+
+@test "sibling workspaces with a shared name prefix stay valid together (issue #279)" {
+  init_state
+  local ws
+  for ws in "/home/x" "/home/xy" "/home/x-y"; do
+    add_account "$(account_json \
+      --arg id "a${ws##*/}" --arg name "Account" --arg ssh_alias "gh-${ws##*/}" \
+      --arg ssh_key_path "$HOME/.ssh/id_1" --argjson workspaces "[\"$ws\"]" \
+      --arg git_name "User" --arg git_email "a@example.com")"
+  done
+  [ "$(get_account_count)" -eq 3 ]
+
+  run validate_state
+  [ "$status" -eq 0 ]
+}
+
 @test "validate_state passes for non-overlapping workspaces" {
   init_state
   add_account "$(account_json \
