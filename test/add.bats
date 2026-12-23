@@ -213,6 +213,18 @@ EOF
   [ "$(jq -c '.accounts[1] | [.id, .ssh_alias, .workspaces]' "$CONFIG_FILE")" = '["second","gh-second",["~/workspace/personal2"]]' ]
 }
 
+@test "add saves the renamed account with the defaults of its new name (issue #280)" {
+  create_test_state
+  save_state
+  mkdir -p "$HOME/workspace/other/.ssh"
+  touch "$HOME/.ssh/id_personal" "$HOME/workspace/other/.ssh/id_ed25519"
+
+  run_gas_input "personal\n\n\n\n\nJane\njane@example.com\n1\nother\nn\n" add
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.accounts[1] | [.id, .ssh_alias, .ssh_key_path, .workspaces[]] | join(" ")' "$CONFIG_FILE")" = \
+    "other gh-other $HOME/workspace/other/.ssh/id_ed25519 $HOME/workspace/other" ]
+}
+
 @test "add_account refuses a used SSH alias or workspace without the wizard (issue #275)" {
   create_test_state
   local fields=(--arg id "x" --arg name "X" --arg ssh_key_path "~/key" \

@@ -272,6 +272,162 @@ EOF
   [ "$status" -eq 1 ]
 }
 
+# --- Issue #280: a rename in the fix menu moves the accepted defaults ---
+
+@test "a rename in the fix menu moves the default workspace, alias and key path (issue #280)" {
+  create_test_state
+
+  # Renamed twice: 'Personal' still has the id of the account 'personal'.
+  prompt_account_info <<EOF >/dev/null 2>&1
+personal
+
+~/extra
+
+
+
+Jane
+jane@example.com
+1
+Personal
+1
+other
+EOF
+
+  [ "$ACCOUNT_NAME" = "other" ]
+  [ "$ACCOUNT_SSH_ALIAS" = "gh-other" ]
+  [ "$ACCOUNT_WORKSPACES_JSON" = "[\"$HOME/workspace/other\",\"~/extra\"]" ]
+  [ "$ACCOUNT_SSH_KEY_PATH" = "$HOME/workspace/other/.ssh/id_ed25519" ]
+}
+
+@test "a rename in the fix menu keeps every typed value, even one equal to its default (issue #280)" {
+  create_test_state
+  local ws="$HOME/workspace/personal" workspace alias key
+
+  # <workspace>|<SSH alias>|<key path>, all typed at the prompts
+  while IFS='|' read -r workspace alias key; do
+    prompt_account_info <<EOF >/dev/null 2>&1 || true
+personal
+$workspace
+
+$alias
+$key
+Jane
+jane@example.com
+1
+other
+a
+EOF
+    [ "$PROMPT_NAME" = "other" ]
+    [ "${PROMPT_WORKSPACES[*]}" = "$workspace" ]
+    [ "$PROMPT_SSH_ALIAS" = "$alias" ]
+    [ "$PROMPT_SSH_KEY_PATH" = "$key" ]
+  done <<EOF
+$ws|gh-personal|$ws/.ssh/id_ed25519
+~/clients|work-alias|~/keys/id_work
+EOF
+}
+
+@test "a rename moves only the defaults when other values are typed (issue #280)" {
+  create_test_state
+
+  prompt_account_info <<EOF >/dev/null 2>&1
+personal
+~/clients
+
+
+
+Jane
+jane@example.com
+1
+other
+EOF
+
+  [ "$ACCOUNT_WORKSPACES_JSON" = '["~/clients"]' ]
+  [ "$ACCOUNT_SSH_ALIAS" = "gh-other" ]
+  [ "$ACCOUNT_SSH_KEY_PATH" = "~/clients/.ssh/id_ed25519" ]
+
+  prompt_account_info <<EOF >/dev/null 2>&1
+personal
+
+
+work-alias
+$HOME/workspace/personal/.ssh/id_ed25519
+Jane
+jane@example.com
+1
+other
+EOF
+
+  [ "$ACCOUNT_WORKSPACES_JSON" = "[\"$HOME/workspace/other\"]" ]
+  [ "$ACCOUNT_SSH_ALIAS" = "work-alias" ]
+  [ "$ACCOUNT_SSH_KEY_PATH" = "$HOME/workspace/personal/.ssh/id_ed25519" ]
+}
+
+@test "a rename keeps the values typed in the fix menu in place of a default (issue #280)" {
+  create_test_state
+  local ws="$HOME/workspace/personal"
+
+  # The same alias, key path and workspace again, now typed: a new workspace
+  # goes last, so the removal of index 0 takes the default.
+  prompt_account_info <<EOF >/dev/null 2>&1 || true
+personal
+
+
+
+
+Jane
+jane@example.com
+3
+gh-personal
+4
+$ws/.ssh/id_ed25519
+2
+a
+$ws
+r
+0
+d
+1
+other
+a
+EOF
+
+  [ "$PROMPT_NAME" = "other" ]
+  [ "$PROMPT_SSH_ALIAS" = "gh-personal" ]
+  [ "$PROMPT_SSH_KEY_PATH" = "$ws/.ssh/id_ed25519" ]
+  [ "${PROMPT_WORKSPACES[*]}" = "$ws" ]
+}
+
+@test "a rename still moves a default that the fix menu left alone (issue #280)" {
+  create_test_state
+
+  # Enter keeps the alias and the key path, and index 1 is not the default.
+  prompt_account_info <<EOF >/dev/null 2>&1
+personal
+
+~/extra
+
+
+
+Jane
+jane@example.com
+3
+
+4
+
+2
+r
+1
+d
+1
+other
+EOF
+
+  [ "$ACCOUNT_SSH_ALIAS" = "gh-other" ]
+  [ "$ACCOUNT_WORKSPACES_JSON" = "[\"$HOME/workspace/other\"]" ]
+  [ "$ACCOUNT_SSH_KEY_PATH" = "$HOME/workspace/other/.ssh/id_ed25519" ]
+}
+
 # --- Issue #226: the input ends before the wizard is done ---
 
 @test "prompt_line tells an empty answer and an unterminated last line from ended input (issue #226)" {
