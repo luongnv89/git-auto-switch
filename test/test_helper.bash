@@ -5,8 +5,10 @@ bats_require_minimum_version 1.5.0
 
 # Set up test environment
 setup() {
-  # Create temporary directory for each test
-  TEST_TEMP_DIR="$(mktemp -d)"
+  # Create temporary directory for each test. Use its physical path: on macOS
+  # mktemp answers below /var, a symlink, and Git matches includeIf against the
+  # physical path.
+  TEST_TEMP_DIR="$(cd "$(mktemp -d)" && pwd -P)"
   export HOME="$TEST_TEMP_DIR/home"
   mkdir -p "$HOME/.ssh"
   mkdir -p "$HOME/workspace"
@@ -305,7 +307,7 @@ run_pty() {
   shift
   command -v python3 >/dev/null 2>&1 || return 127
   python3 - "$input_file" "$@" <<'PTY_EOF'
-import os, pty, signal, sys
+import os, pty, select, signal, sys, termios
 
 input_path = sys.argv[1]
 cmd = sys.argv[2:]
@@ -318,11 +320,29 @@ if pid == 0:
 
 # A prompt without an answer waits forever: a terminal has no end of input.
 signal.alarm(60)
-os.write(fd, data)
+os.set_blocking(fd, False)
+# In line mode macOS drops all input after 1024 bytes. Hold longer input until
+# the program (zsh) turns line mode off, and read its output while writing.
+hold = len(data) > 1000
 out = b""
 while True:
+    if hold:
+        hold = bool(termios.tcgetattr(fd)[3] & termios.ICANON)
+    readable, writable, _ = select.select(
+        [fd], [fd] if data and not hold else [], [], 0.05 if hold else None)
+    if writable:
+        try:
+            data = data[os.write(fd, data[:512]):]
+        except BlockingIOError:
+            pass
+        except OSError:
+            data = b""
+    if not readable:
+        continue
     try:
         chunk = os.read(fd, 4096)
+    except BlockingIOError:
+        continue
     except OSError:
         # Linux raises EIO once the child exits and the slave side closes.
         break
