@@ -118,9 +118,9 @@ add_account() {
     die "Account with ID '$id' already exists"
   fi
   local conflict
-  conflict=$(id_alias_conflict "$id" "$ssh_alias")
+  conflict=$(new_account_conflict "$id" "$ssh_alias" "$workspaces_json")
   if [[ -n "$conflict" ]]; then
-    die "Cannot add account '$id': $conflict" "choose another name or SSH alias"
+    die "Cannot add account '$id': $conflict" "choose another name, SSH alias or workspace"
   fi
 
   local timestamp
