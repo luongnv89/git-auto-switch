@@ -22,6 +22,8 @@
   --color-muted: #6b7280;
   --color-accent: #22c55e; /* state only: current page, fixed repository */
   --color-warning: #f59e0b; /* text only, on black */
+  --color-muted-inverse: #a3a3a3; /* on black */
+  --color-rule-inverse: #404040;
   --font-text: "Archivo", sans-serif;
   --font-code: "JetBrains Mono", monospace;
   --radius: 6px;
@@ -262,7 +264,236 @@ mark {
   min-width: 0;
 }
 
-/* The one hard break in the page: the blocked commit, full width on black. */
+/* Home: the terminal fills one side of the first screen, edge to edge. */
+[hidden] {
+  display: none !important;
+}
+
+.home {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  min-height: 100vh;
+  min-height: 100svh;
+}
+
+.home .site-header .wrap,
+.home .site-footer .wrap {
+  width: 100%;
+  max-width: none;
+  padding-block: 0.75rem;
+}
+
+.demo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.demo h1 {
+  padding: 1.5rem var(--gutter);
+  font-size: clamp(1.875rem, 2.9vw, 3rem);
+  line-height: 1.06;
+}
+
+.terminal {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 68vh;
+  height: 68svh;
+  min-height: 22rem;
+  max-height: 36rem;
+  background: var(--color-text);
+  color: var(--color-surface);
+  color-scheme: dark;
+}
+
+.terminal :focus-visible {
+  outline-color: var(--color-surface);
+  outline-offset: -2px;
+}
+
+.terminal-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 2rem;
+  padding: 0.75rem var(--gutter);
+  border-bottom: 1px solid var(--color-rule-inverse);
+  color: var(--color-muted-inverse);
+  font-size: 0.875rem;
+}
+
+.terminal-bar span:first-child {
+  font-family: var(--font-code);
+}
+
+.screen {
+  position: relative;
+}
+
+.log {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding: 0.5rem var(--gutter) 1rem;
+  font: 400 clamp(0.8125rem, 1.05vw, 1.0625rem)/1.55 var(--font-code);
+  font-variant-ligatures: none;
+}
+
+.line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.line.cmd {
+  margin-top: 0.75em;
+}
+
+.line .typed {
+  font-weight: 700;
+}
+
+.line.bad {
+  color: var(--color-warning);
+}
+
+.line.good,
+.line .good {
+  color: var(--color-accent);
+}
+
+.line.cut {
+  color: var(--color-muted-inverse);
+}
+
+/* The cursor sits on the line that waits for input. */
+.line.live:has(.typed)::after,
+.line.live.idle::after {
+  content: "";
+  display: inline-block;
+  width: 0.6em;
+  height: 1.15em;
+  vertical-align: -0.2em;
+  background: currentColor;
+  animation: blink 1.1s steps(1) infinite;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.playback {
+  justify-self: start;
+  min-width: 6rem;
+  min-height: 2.75rem;
+  margin: 0 var(--gutter) 1rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--color-surface);
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: 600 1rem/1.5 var(--font-text);
+  cursor: pointer;
+}
+
+.playback:hover {
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.chapters {
+  display: grid;
+  align-content: start;
+  padding: 0 var(--gutter);
+  list-style: none;
+  counter-reset: chapter;
+}
+
+.chapters li {
+  counter-increment: chapter;
+}
+
+.chapters a {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr);
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--color-text);
+  text-decoration: none;
+}
+
+.chapters a::before {
+  content: counter(chapter);
+  grid-row: span 2;
+  font-weight: 600;
+}
+
+/* How much of the step has played. */
+.chapters a::after {
+  content: "";
+  position: absolute;
+  inset: -1px 0 auto;
+  height: 3px;
+  background: var(--color-text);
+  transform: scaleX(var(--progress, 0));
+  transform-origin: left;
+}
+
+.chapters a[aria-current]::after {
+  background: var(--color-accent);
+}
+
+.step-title {
+  font-weight: 600;
+}
+
+.chapters a:hover .step-title {
+  text-decoration: underline;
+}
+
+.step-text {
+  font-size: 1rem;
+  line-height: 1.45;
+}
+
+.start {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 1rem var(--gutter) 1.5rem;
+}
+
+.start-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
+.copy-command {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.copy-command .command {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 0.75rem;
+  font-size: clamp(0.875rem, 1.1vw, 0.9375rem);
+}
+
+.copy-command .button {
+  flex: none;
+  min-width: 5.5rem;
+  padding-inline: 0.5rem;
+  font-family: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+/* The hard break on the page: the blocked commit, full width on black. */
 .inverse {
   background: var(--color-text);
   color: var(--color-surface);
@@ -290,7 +521,7 @@ mark {
 .transcript {
   display: grid;
   gap: 2rem;
-  margin: 0;
+  margin-block: 0;
   padding-block: clamp(2rem, 5vw, 4rem);
 }
 
@@ -494,6 +725,17 @@ td code {
 }
 
 @media (min-width: 60rem) {
+  .demo {
+    grid-template: "terminal title" auto "terminal chapters" 1fr "terminal start" auto / minmax(0, 8fr) minmax(24rem, 5fr);
+  }
+
+  .terminal {
+    grid-area: terminal;
+    height: auto;
+    min-height: 32rem;
+    max-height: none;
+  }
+
   .hero-detail {
     grid-template-columns: 7fr 5fr;
     gap: 4rem;
@@ -518,6 +760,23 @@ td code {
   }
 }
 
+/* A short laptop screen: one screen still holds everything, so only the step
+   that plays keeps its description. Without the script no step is current. */
+@media (min-width: 60rem) and (max-height: 54rem) {
+  .demo h1 {
+    padding-block: 1.25rem 1rem;
+    font-size: clamp(1.875rem, 2.6vw, 2.25rem);
+  }
+
+  .terminal {
+    min-height: 26rem;
+  }
+
+  .chapters:has([aria-current]) a:not([aria-current]) .step-text {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -525,5 +784,9 @@ td code {
 
   .button {
     transition: none;
+  }
+
+  .line.live::after {
+    animation: none;
   }
 }

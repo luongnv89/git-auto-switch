@@ -1,7 +1,7 @@
 name: Landing page
 
-# Publishes landing-page/ to GitHub Pages. The site is plain HTML and CSS, so
-# there is no build: a merge to main that changes the folder goes live.
+# Publishes landing-page/ to GitHub Pages. The site is plain HTML, CSS and one
+# script, so there is no build: a merge to main that changes the folder goes live.
 # Needs Settings > Pages > Source set to "GitHub Actions", once.
 
 on:

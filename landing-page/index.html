@@ -4,15 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>git-auto-switch: stop pushing commits from the wrong GitHub account</title>
-  <meta name="description" content="gas picks your Git name, email, and SSH key from the folder you are in, and blocks the commit when the email is wrong.">
+  <meta name="description" content="Watch a denied git push get fixed: install gas, set up your accounts, and the same push goes through with the right key and email.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="git-auto-switch: stop pushing commits from the wrong GitHub account">
-  <meta property="og:description" content="gas picks your Git name, email, and SSH key from the folder you are in, and blocks the commit when the email is wrong.">
+  <meta property="og:description" content="Watch a denied git push get fixed: install gas, set up your accounts, and the same push goes through with the right key and email.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/style.css">
+  <!-- Not deferred: the full session must not show before the script plays it. -->
+  <script src="assets/demo.js"></script>
 </head>
-<body>
+<body class="home">
   <!-- Keeps Cloudflare from replacing the example addresses and adding a script. -->
   <!--email_off-->
   <a class="skip" href="#main">Skip to content</a>
@@ -21,151 +24,78 @@
       <a class="wordmark" href="index.html">git-auto-switch</a>
       <nav aria-label="Main">
         <ul class="links">
-          <li><a href="index.html#how-it-works">How it works</a></li>
-          <li><a href="index.html#faq">FAQ</a></li>
+          <li><a href="how-it-works.html">How it works</a></li>
+          <li><a href="how-it-works.html#faq">FAQ</a></li>
           <li><a href="docs.html">Docs</a></li>
           <li><a href="https://github.com/luongnv89/git-auto-switch">GitHub</a></li>
         </ul>
       </nav>
     </div>
   </header>
-  <main id="main">
-    <section class="wrap hero">
-      <h1>Stop pushing commits from the wrong GitHub account</h1>
-      <div class="hero-detail">
-        <p class="lead">Git stamps each commit with whatever email is configured, even your personal one in a client's repository. gas picks the name, email, and SSH key from the folder you are in, and blocks the commit when the email is wrong.</p>
-        <div class="hero-start">
-          <pre class="command" tabindex="0"><code>pip install git-auto-switch</code></pre>
-          <div class="actions">
-            <a class="button" href="docs.html#install">Install gas with pip</a>
-            <a class="button secondary" href="#how-it-works">See how it works</a>
-          </div>
+  <main id="main" class="demo">
+    <h1>Stop pushing commits from the wrong GitHub account</h1>
+    <section class="terminal" aria-label="Terminal demo: a denied git push, fixed with gas">
+      <p class="terminal-bar"><span>~/workspace/work/shop</span><span>Simulated from a real run, shortened</span></p>
+      <div class="screen">
+        <div class="log" id="log" tabindex="0" role="group" aria-label="Terminal output">
+          <div class="line cmd" id="step-1" data-wait="600">$ <span class="typed">git commit -m "Fix login"</span></div>
+          <div class="line" data-wait="200">[main b6c8b15] Fix login</div>
+          <div class="line"> 1 file changed, 1 insertion(+), 1 deletion(-)</div>
+          <div class="line cmd" data-wait="400">$ <span class="typed">git push</span></div>
+          <div class="line bad" data-wait="600">ERROR: Permission to acme/shop.git denied to john-home.</div>
+          <div class="line bad">fatal: Could not read from remote repository.</div>
+          <div class="line cmd" id="step-2" data-wait="2600">$ <span class="typed">pip install git-auto-switch</span></div>
+          <div class="line" data-wait="900">Successfully installed git-auto-switch</div>
+          <div class="line cmd" id="step-3" data-wait="1200">$ <span class="typed">gas init</span></div>
+          <div class="line" data-wait="300">ℹ Let's set up your first account</div>
+          <div class="line" data-wait="250">Account name (e.g., personal, work): <span class="typed">personal</span></div>
+          <div class="line cut" data-wait="400">… same questions as for the work account</div>
+          <div class="line" data-wait="500"><span class="good">✓</span> Added account: personal</div>
+          <div class="line" data-wait="250">Would you like to add another account? [y/N] <span class="typed">y</span></div>
+          <div class="line" data-wait="250">Account name (e.g., personal, work): <span class="typed">work</span></div>
+          <div class="line" data-wait="250">Workspace folder [/Users/john/workspace/work]:</div>
+          <div class="line" data-wait="350">SSH alias [gh-work]:</div>
+          <div class="line" data-wait="250">SSH key path [/Users/john/workspace/work/.ssh/id_ed25519]: <span class="typed">/Users/john/.ssh/id_ed25519_work</span></div>
+          <div class="line" data-wait="250">Git user.name: <span class="typed">John Doe</span></div>
+          <div class="line" data-wait="250">Git user.email: <span class="typed">john@acme.example</span></div>
+          <div class="line" data-wait="800"><span class="good">✓</span> SSH authentication successful as GitHub user: john-acme</div>
+          <div class="line" data-wait="200"><span class="good">✓</span> Added account: work</div>
+          <div class="line" data-wait="250">Would you like to add another account? [y/N] <span class="typed">n</span></div>
+          <div class="line" data-wait="250">Apply configuration now? [Y/n] <span class="typed">y</span></div>
+          <div class="line" data-wait="500"><span class="good">✓</span> SSH config updated</div>
+          <div class="line" data-wait="200"><span class="good">✓</span> Git config updated with includeIf blocks</div>
+          <div class="line" data-wait="200"><span class="good">✓</span> Installed pre-commit hook: /Users/john/.git-hooks/pre-commit</div>
+          <div class="line" data-wait="300">ℹ Rewrote remote in /Users/john/workspace/work/shop</div>
+          <div class="line">ℹ   Old: git@github.com:acme/shop.git</div>
+          <div class="line">ℹ   New: git@gh-work:acme/shop.git</div>
+          <div class="line" data-wait="300"><span class="good">✓</span> Configuration applied successfully!</div>
+          <div class="line cmd" id="step-4" data-wait="2200">$ <span class="typed">git commit --amend --no-edit --reset-author</span></div>
+          <div class="line" data-wait="250">[main b1cb4fa] Fix login</div>
+          <div class="line"> 1 file changed, 1 insertion(+), 1 deletion(-)</div>
+          <div class="line cmd" data-wait="600">$ <span class="typed">git push</span></div>
+          <div class="line" data-wait="900">To gh-work:acme/shop.git</div>
+          <div class="line good">   dfc710c..b1cb4fa  main -&gt; main</div>
+          <div class="line cmd idle" data-wait="200">$ </div>
         </div>
       </div>
+      <button class="playback" id="playback" type="button" hidden>Pause</button>
     </section>
-    <div class="inverse">
-      <figure class="wrap transcript">
-        <pre tabindex="0" aria-label="Terminal recording: gas blocks a commit, repairs the repository, and the next commit succeeds"><code><span class="typed">$ git commit -m "Fix login"</span>
-========================================
-<span class="stop"> Git identity mismatch detected!</span>
-========================================
-
-Repository: /Users/john/workspace/work/project
-Expected email: john@company.com
-Current email:  john@home.example
-
-To fix, run:
-  git config user.email "john@company.com"
-
-Or apply the correct configuration:
-  git-auto-switch apply
-
-<span class="typed">$ gas audit --fix 2&gt;/dev/null</span>
-╭─┐repository audit┌───────────────────────────────────────╮
-│ repo                      status  account                │
-├──────────────────────────────────────────────────────────┤
-│ ~/workspace/work/project  <span class="fixed">fixed</span>   work                   │
-│ hidden: detail · all fields: --json                      │
-├──────────────────────────────────────────────────────────┤
-│ 1 repo · 2 issues · 0 failed · 2 fixed                   │
-╰──────────────────────────────────────────────────────────╯
-<span class="typed">$ git commit -m "Fix login"</span>
-[main e088c0c] Fix login
- 1 file changed, 1 insertion(+), 1 deletion(-)</code></pre>
-        <figcaption>Recorded from gas with two example accounts. A personal address in a work repository stops the commit, <code>gas audit --fix</code> repairs the email and the remote, and the same commit goes through.</figcaption>
-      </figure>
-    </div>
-    <div class="trust">
-      <p class="wrap">One setup writes 4 things for each account: an SSH host alias, a Git identity, the remote URLs, and a commit check.</p>
-    </div>
-    <section class="wrap section">
-      <h2>Git does not know which account a folder belongs to</h2>
-      <div class="content">
-        <p>You have one laptop, two GitHub accounts, and one global <code>user.email</code>. Git uses that email in every repository until you remember to override it.</p>
-        <ul class="rows">
-          <li><p>You clone a client repository on Monday and commit with your personal address all week.</p></li>
-          <li><p>You push to a work repository and get <code>Permission denied (publickey)</code>, because SSH offered your personal key.</p></li>
-          <li><p>You add a second <code>Host</code> block to <code>~/.ssh/config</code>, then forget to change <code>origin</code> in the repositories you cloned before it.</p></li>
-        </ul>
+    <ol class="chapters" id="chapters">
+        <li><a href="#step-1"><span class="step-title">Git push fails</span><span class="step-text">SSH offered your personal key, so GitHub refuses the push to a work repository.</span></a></li>
+        <li><a href="#step-2"><span class="step-title">Install gas</span><span class="step-text">A free, open source command-line tool for macOS and Linux.</span></a></li>
+        <li><a href="#step-3"><span class="step-title">Give each account a folder</span><span class="step-text">Answer a few questions once. gas sets the key, the email, and the remote.</span></a></li>
+        <li><a href="#step-4"><span class="step-title">Git push works</span><span class="step-text">Put your work email on the commit, then run the same push again.</span></a></li>
+    </ol>
+    <div class="start">
+      <div class="copy-command">
+        <pre class="command" tabindex="0"><code id="install-command">pip install git-auto-switch</code></pre>
+        <button class="button" id="copy" type="button" hidden>Copy</button>
       </div>
-    </section>
-    <section class="wrap section">
-      <h2>The wrong email becomes part of the history</h2>
-      <div class="content">
-        <p>The author email is stored inside the commit. Correct it later and the commit gets a new hash.</p>
-        <ul class="rows">
-          <li><p>Fixing a commit you already pushed means a force-push to a branch that others may have pulled.</p></li>
-          <li><p>Your personal address stays in the log of a company repository, where every colleague can read it.</p></li>
-          <li><p>Each new clone is another chance to forget, because the rule lives in your memory and not in your config.</p></li>
-        </ul>
-      </div>
-    </section>
-    <section class="wrap section">
-      <h2>The folder decides, and a hook checks</h2>
-      <div class="content">
-        <p>You tell gas which folders belong to which account. It writes standard Git and SSH configuration, so plain <code>git</code> commands do the switching.</p>
-        <ul class="rows">
-          <li><h3>The right identity in each folder</h3><p><code>includeIf</code> blocks in <code>~/.gitconfig</code> give every repository under <code>~/workspace/work</code> your work name, email, and SSH key.</p></li>
-          <li><h3>A wrong email stops the commit</h3><p>In the folders you assign, a pre-commit hook compares <code>user.email</code> with the address of the account and stops the commit when they differ.</p></li>
-          <li><h3>Old clones repaired</h3><p><code>gas audit</code> lists each repository whose email or remote points at the wrong account. <code>gas audit --fix</code> corrects what it can and reports the rest.</p></li>
-        </ul>
-        <p>An <code>includeIf</code> block you write by hand sets the email but never checks it. gas writes the block, and its hook compares the two before a commit in that folder.</p>
-        <div class="table-scroll" tabindex="0">
-            <table>
-              <thead><tr><th scope="col"></th><th scope="col">Manual <code>git config</code></th><th scope="col">gas</th></tr></thead>
-              <tbody>
-                <tr><td>One repository</td><td>Edit <code>.git/config</code> by hand</td><td><code>gas apply work</code></td></tr>
-                <tr><td>SSH key per account</td><td>Hand-written <code>~/.ssh/config</code></td><td>Written by the setup wizard</td></tr>
-                <tr><td>Wrong-email check</td><td>None</td><td>Pre-commit hook in your account folders</td></tr>
-                <tr><td>Existing repositories</td><td>Your own shell script</td><td><code>gas audit</code></td></tr>
-              </tbody>
-            </table>
-          </div>
-      </div>
-    </section>
-    <section class="wrap section" id="how-it-works">
-      <h2>How it works</h2>
-      <div class="content">
-        <ol class="steps">
-          <li>Run <code>gas init</code> and answer the prompts: account name, folders, SSH key, Git name, and email.</li>
-          <li>If gas created a new SSH key, add the public key it prints to that GitHub account.</li>
-          <li>Run <code>gas add</code> for each other account.</li>
-          <li>Commit as usual. Every repository inside those folders uses the matching account.</li>
-        </ol>
-        <div class="actions"><a class="button" href="docs.html#first-run">Set up my first two accounts</a></div>
-      </div>
-    </section>
-    <section class="wrap section">
-      <h2>Checked before every merge</h2>
-      <div class="content">
-        <p>A change reaches <code>main</code> only after the full test suite, a secret scan of the whole Git history, and CodeQL analysis pass. The results are public in <a href="https://github.com/luongnv89/git-auto-switch/actions">GitHub Actions</a>.</p>
-      </div>
-    </section>
-    <section class="wrap section" id="faq">
-      <h2>FAQ</h2>
-      <dl class="faq">
-        <div><dt>Is gas free?</dt><dd>Yes. gas is open source under the <a href="https://github.com/luongnv89/git-auto-switch/blob/HEAD/LICENSE">MIT license</a>.</dd></div>
-        <div><dt>Which systems does it run on?</dt><dd>macOS and Linux. It needs Bash 3.2 or later, Git 2.13 or later, and <code>jq</code>.</dd></div>
-        <div><dt>Will it overwrite my Git and SSH config?</dt><dd>Only the parts it manages. gas keeps its entries in a marked block in <code>~/.ssh/config</code> and <code>~/.gitconfig</code>. Outside that block it sets two global Git values: the default identity you choose in <code>gas init</code>, and <code>core.hooksPath</code>. It asks before it replaces a <code>core.hooksPath</code> you already have.</dd></div>
-        <div><dt>Do my own hooks still run?</dt><dd>Yes, when they are in the <code>.git/hooks</code> folder of the repository: gas runs its check and then your pre-commit, pre-push, or commit-msg hook. A repository that sets its own <code>core.hooksPath</code> uses only those hooks, so the email check does not run there. The check also needs <code>jq</code>, and <code>git commit --no-verify</code> skips it like any other hook.</dd></div>
-        <div><dt>What about a repository outside my account folders?</dt><dd>Run <code>gas apply work</code> inside it. That sets the email, SSH key, and remote for that one repository. The commit check covers only the folders you assigned to an account.</dd></div>
-        <div><dt>Can I see the changes first?</dt><dd>Yes. <code>gas apply --dry-run</code> prints each change to SSH, Git, hooks, and remotes, and writes nothing.</dd></div>
-        <div><dt>How do I undo it?</dt><dd>Restore a backup from before your first <code>gas apply</code>, or delete the marked blocks by hand. gas keeps only the 10 newest backups. Remotes that gas rewrote keep the SSH alias until you change them. The <a href="docs.html#uninstall">docs</a> list the steps.</dd></div>
-      </dl>
-    </section>
-    <div class="inverse">
-      <section class="wrap final">
-        <h2>Put a check in front of your next commit</h2>
-        <div class="content">
-          <p>After setup, <code>gas apply --dry-run</code> shows what a later run would change before it writes anything.</p>
-          <pre class="command" tabindex="0"><code>pip install git-auto-switch
-gas init</code></pre>
-          <div class="actions">
-            <a class="button" href="docs.html#install">Install gas with pip</a>
-            <a class="button secondary" href="docs.html">Read the setup guide</a>
-          </div>
-        </div>
-      </section>
+      <p class="start-links">
+        <a href="docs.html#install">Set up my accounts</a>
+        <!-- scripts/check-version.sh keeps this equal to VERSION. -->
+        <span>Current release: <a id="release" href="changelog.html">v0.5.0</a></span>
+      </p>
     </div>
   </main>
   <footer class="site-footer">
