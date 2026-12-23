@@ -1,7 +1,8 @@
 name: Landing page
 
 # Publishes landing-page/ to GitHub Pages. The site is plain HTML, CSS and one
-# script, so there is no build: a merge to main that changes the folder goes live.
+# script; the only build step versions the CSS and script URLs. A merge to main
+# that changes the folder goes live.
 # Needs Settings > Pages > Source set to "GitHub Actions", once.
 
 on:
@@ -42,6 +43,29 @@ jobs:
         run: |
           if grep -rnoF --include='*.html' '[proof needed' landing-page; then
             echo "::error::landing-page/ still has [proof needed] markers; replace or remove them"
+            exit 1
+          fi
+
+      # Cloudflare lets browsers keep CSS and scripts for 4 hours but HTML for 10
+      # minutes, so a deploy would show new pages with the old stylesheet. A URL
+      # that changes with the content avoids that. Fonts stay as they are: a
+      # preload must match the URL in style.css.
+      - name: Version asset URLs
+        run: |
+          set -euo pipefail
+          cd landing-page
+          css=$(sha256sum assets/style.css | cut -c1-12)
+          js=$(sha256sum assets/demo.js | cut -c1-12)
+          sed -i \
+            -e "s|\"assets/style\.css\"|\"assets/style.css?v=$css\"|" \
+            -e "s|\"assets/demo\.js\"|\"assets/demo.js?v=$js\"|" ./*.html
+          missing=$(grep -LF "\"assets/style.css?v=$css\"" ./*.html || true)
+          if [[ -n "$missing" ]]; then
+            echo "::error::no versioned stylesheet link in: $missing"
+            exit 1
+          fi
+          if ! grep -qF "\"assets/demo.js?v=$js\"" index.html; then
+            echo "::error::no versioned demo.js link in index.html"
             exit 1
           fi
 
