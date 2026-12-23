@@ -20,7 +20,7 @@ cd ~/some/repo
 gas apply work          # local user.email + SSH key + alias + remote, all set
 ```
 
-[**Install ->**](#install) · [**Commands ->**](#commands) · [**Recipes ->**](#recipes)
+[**Website ->**](https://luongnv.com/git-auto-switch/) · [**Install ->**](#install) · [**Commands ->**](#commands) · [**Recipes ->**](#recipes)
 
 ## How It Works
 
