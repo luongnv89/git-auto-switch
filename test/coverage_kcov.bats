@@ -9,7 +9,8 @@
 # traced suite has failures). The allowlist is keyed on test file + test
 # name, never on line number: bats reports the failing assertion's line,
 # which drifts as test bodies edit, so the canned diagnostics below
-# deliberately carry line numbers that match no @test declaration.
+# deliberately carry line numbers that match no @test declaration. The CI
+# coverage job runs the same script (issue #274).
 
 load test_helper
 
@@ -31,7 +32,11 @@ if [ "${STUB_NO_COVERAGE_JSON:-0}" != "1" ]; then
     printf '%s\n' '{"percent_covered": 78.27, "covered_lines": 1255, "total_lines": 1603}' > "$outdir/coverage.json"
   fi
 fi
-if [ -n "${STUB_TAP_FILE:-}" ]; then
+if [ "${STUB_SPLIT_OK:-0}" = "1" ]; then
+  printf '1..2\nok 1 bootstraps without a config\no'
+  printf 'leftover trace text ]]\n' >&2
+  printf 'k 2 lists accounts\n'
+elif [ -n "${STUB_TAP_FILE:-}" ]; then
   cat "$STUB_TAP_FILE"
 else
   cat <<'TAP'
@@ -206,4 +211,46 @@ TAP
   run bash "$PROJECT_ROOT/scripts/kcov-bats-coverage.sh" "../escape"
   [ "$status" -eq 2 ]
   [[ "$output" == *"dot components"* ]]
+}
+
+@test "CI coverage job runs scripts/kcov-bats-coverage.sh and no kcov suite of its own (issue #274)" {
+  local workflow="$PROJECT_ROOT/.github/workflows/ci.yml"
+  run grep -E '^ +run: bash scripts/kcov-bats-coverage\.sh coverage/kcov "\$GITHUB_STEP_SUMMARY"$' "$workflow"
+  [ "$status" -eq 0 ]
+  run grep -F 'kcov --include-path' "$workflow"
+  [ "$status" -eq 1 ]
+}
+
+@test "kcov-bats-coverage exits 0 when trace text on stderr splits an ok line (issue #274)" {
+  setup_kcov_stub
+  run env PATH="$STUB_BIN:$PATH" STUB_SPLIT_OK=1 STUB_KCOV_RC=0 \
+    bash "$PROJECT_ROOT/scripts/kcov-bats-coverage.sh" "$TEST_TEMP_DIR/kcov-out"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"leftover trace text"* ]]
+  [[ "$output" == *"0 allowlisted"* ]]
+}
+
+@test "kcov-bats-coverage appends the figures and the known artifacts to the summary file (issue #274)" {
+  setup_kcov_stub
+  echo "earlier step" > "$TEST_TEMP_DIR/summary.md"
+  run env PATH="$STUB_BIN:$PATH" bash "$PROJECT_ROOT/scripts/kcov-bats-coverage.sh" "$TEST_TEMP_DIR/kcov-out" "$TEST_TEMP_DIR/summary.md"
+  [ "$status" -eq 0 ]
+  run cat "$TEST_TEMP_DIR/summary.md"
+  [ "${lines[0]}" = "earlier step" ]
+  [[ "$output" == *"**78.27%** bash line coverage (1255/1603 lines"* ]]
+  [[ "$output" == *"4 test failure(s) tolerated"* ]]
+  [[ "$output" == *"  - test/applicators.bats - \`applicators read the flag globals"* ]]
+}
+
+@test "kcov-bats-coverage writes no summary when a failure is not allowlisted (issue #274)" {
+  setup_kcov_stub
+  cat > "$TEST_TEMP_DIR/tap.txt" <<'TAP'
+1..1
+not ok 1 a real regression appeared
+# (in test file test/apply.bats, line 100)
+TAP
+  run env PATH="$STUB_BIN:$PATH" STUB_TAP_FILE="$TEST_TEMP_DIR/tap.txt" \
+    bash "$PROJECT_ROOT/scripts/kcov-bats-coverage.sh" "$TEST_TEMP_DIR/kcov-out" "$TEST_TEMP_DIR/summary.md"
+  [ "$status" -eq 1 ]
+  [ ! -e "$TEST_TEMP_DIR/summary.md" ]
 }

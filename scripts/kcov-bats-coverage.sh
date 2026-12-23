@@ -19,15 +19,22 @@
 # total_lines=0 exits 1. Exit 0 only when every failure is allowlisted and
 # the percentage was read from coverage.json.
 #
-# Usage: scripts/kcov-bats-coverage.sh <kcov-outdir>
+# CI and `make coverage` both run this script, so there is one allowlist
+# (issue #274). Only stdout is parsed: kcov writes leftover trace text to
+# stderr, and in a shared file that text can cut an 'ok N' line in two.
+#
+# Usage: scripts/kcov-bats-coverage.sh <kcov-outdir> [summary-file]
+#   summary-file: append a Markdown summary to it, only on success. CI passes
+#   $GITHUB_STEP_SUMMARY. Relative paths start at the repo root.
 
 set -euo pipefail
 
-if [ "$#" -ne 1 ]; then
-  echo "usage: kcov-bats-coverage.sh <kcov-outdir>" >&2
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+  echo "usage: kcov-bats-coverage.sh <kcov-outdir> [summary-file]" >&2
   exit 2
 fi
 outdir="$1"
+summary="${2:-}"
 case "/$outdir/" in
   *"/../"*|*"/./"*)
     echo "kcov-bats-coverage: refusing an outdir with dot components: $outdir" >&2
@@ -44,7 +51,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 workdir="$(mktemp -d)"
 trap 'rm -rf "$workdir"' EXIT
-log="$workdir/kcov-bats.log"
+tap="$workdir/kcov-bats.tap"
+trace="$workdir/kcov-stderr.log"
 allowlist="$workdir/allowlist.txt"
 
 # The documented kcov PS4/BASH_SOURCE set -u tracing artifacts, keyed by
@@ -60,12 +68,12 @@ test/applicators.bats|applicators read the flag globals set -u safe when the glo
 ALLOWLIST
 
 mkdir -p "$outdir"
-if kcov --include-path=lib,git-auto-switch "$outdir" bats --formatter tap test/ > "$log" 2>&1; then
+if kcov --include-path=lib,git-auto-switch "$outdir" bats --formatter tap test/ > "$tap" 2> "$trace"; then
   status=0
 else
   status=$?
 fi
-cat "$log"
+cat "$trace" "$tap"
 echo "kcov exit status: $status (informational; bats exits 1 whenever the allowlisted artifacts fire, so the TAP assertions below are the gate)"
 
 if ! allowed=$(awk -v allowfile="$allowlist" '
@@ -100,7 +108,7 @@ if ! allowed=$(awk -v allowfile="$allowlist" '
     if (results != n) { printf "TAP result count %d != plan %d (truncated or aborted suite)\n", results, n > "/dev/stderr"; exit 1 }
     if (bad > 0) { printf "%d non-allowlisted failure(s)\n", bad > "/dev/stderr"; exit 1 }
     printf "%d\n", allowed
-  }' "$log"); then
+  }' "$tap"); then
   echo "kcov-bats-coverage: TAP assertions failed (messages above)" >&2
   exit 1
 fi
@@ -131,3 +139,13 @@ fi
 
 echo "Bash coverage (kcov): ${percent}% (${covered}/${total} lines, scope: lib/, git-auto-switch)"
 echo "Tolerated kcov PS4/BASH_SOURCE tracing artifacts under set -u: ${allowed} allowlisted failure(s) observed (documented in COVERAGE.md)"
+
+if [ -n "$summary" ]; then
+  {
+    echo "### Bash coverage (kcov)"
+    echo ""
+    echo "- **${percent}%** bash line coverage (${covered}/${total} lines, scope: lib/, git-auto-switch)"
+    echo "- ${allowed} test failure(s) tolerated as kcov PS4/BASH_SOURCE tracing artifacts under set -u, out of these known ones:"
+    awk -F'|' '{ printf "  - %s - `%s`\n", $1, $2 }' "$allowlist"
+  } >> "$summary"
+fi
