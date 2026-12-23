@@ -94,6 +94,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `gas validate` reports it. If your configuration already has one, `gas apply`
   now stops until you rename the account with `gas update <id> --name <name>` or
   change the alias in `config.json` (issue #266)
+- The CI coverage job passes again on `main`. It kept its own list of known kcov
+  failures, keyed on line numbers that had moved; it now runs
+  `scripts/kcov-bats-coverage.sh` like `make coverage`. The script no longer
+  mixes kcov's trace text into the test results, which could cut a result line
+  in two and fail the run (issue #274)
 - `gas init` and `gas add` refuse a workspace folder that is not an absolute path,
   or that contains `//`, `/.` or `/..`, and ask again, by the same rule as
   `gas update`. They saved it before, and Git then never used the account in that
