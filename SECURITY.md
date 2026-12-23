@@ -11,8 +11,8 @@ Do not file public issues for unpatched, exploitable findings.
 
 | Version | Supported |
 |---------|-----------|
-| 0.4.x (latest release) | yes |
-| < 0.4.0 | no — upgrade |
+| 0.5.x (latest release) | yes |
+| < 0.5.0 | no — upgrade |
 
 ## Hardening Posture
 

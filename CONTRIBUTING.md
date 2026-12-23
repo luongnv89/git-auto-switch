@@ -41,7 +41,7 @@ Thank you for your interest in contributing!
 
     Commits run lint, secret and version checks on the changed files. Pushes
     run the bats suite (`scripts/run-bats.sh`) and the CLI end-to-end tests
-    (`scripts/e2e_test.sh`), in under a minute. CI re-runs both stages, so
+    (`scripts/e2e_test.sh`), in a few minutes. CI re-runs both stages, so
     `--no-verify` only delays a failure. `pre-commit install` refuses while a
     global `core.hooksPath` is set, which `gas apply` does.
 

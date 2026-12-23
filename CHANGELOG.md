@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
 ### Added
 - Global `--no-color` flag (`gas --no-color <command>`) and an output style
   layer (`lib/core/style.sh`, issue #213): color only on a terminal, never
@@ -89,6 +91,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   #72); `--yes`/`--no-prompt` and non-interactive runs still skip it
 
 ### Fixed
+- `gas` no longer stops with `ACCT_WORKSPACES[@]: unbound variable` under the
+  Bash 3.2 of macOS when an account in `config.json` has no workspaces
+- The bats suite passes on macOS again. Its tests run in the physical path of
+  the temporary folder, not through the `/var` symlink, and the terminal driver
+  no longer loses input that is longer than macOS buffers
 - `gas apply <id>` no longer applies another account whose SSH alias is the same
   text as the id. `gas init` and `gas add` refuse such a pair of accounts, and
   `gas validate` reports it. If your configuration already has one, `gas apply`

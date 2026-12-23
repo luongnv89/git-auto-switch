@@ -42,17 +42,18 @@ gitignored). Runtime state lives under `~/.git-auto-switch/`.
   default 10
 - `GAS_NO_PROMPT`, `GAS_NO_PASSPHRASE`, `GAS_DRY_RUN` — optional `gas apply`
   flag globals, default `false`; see README.md "Environment hooks"
+- `NO_COLOR`, `FORCE_COLOR` — optional, turn color off or force it; see README.md
+  "Output and color"
 
 ## Recorded build/test commands
 
 - `make lint` — ShellCheck over `git-auto-switch`, `install-curl.sh`, `completions/gas.bash`, `lib/**/*.sh`, `scripts/*.sh`, plus `scripts/check-module-lines.sh` (400-line ceiling across `lib/**/*.sh`); the `node --check` gate for the npm launcher runs in the pre-commit/CI hook stage
-- `bash scripts/run-bats.sh` — full bats suite, files in parallel (~45 s)
+- `bash scripts/run-bats.sh` — full bats suite, files in parallel (about 2 min in CI)
 - `make test` — same suite serially (`bats test/`); one file: `bats test/<command>.bats`
 - `pre-commit run pytest --all-files` — Python launcher tests (pytest is not installed system-wide)
 - `bash scripts/e2e_test.sh` — CLI end to end against a temporary `HOME`
 - `make version-check` — shipped version copies match `VERSION`; `make all` = lint + test + version-check
 - `make install` then `gas --help` — user-local install to `~/.local/bin` (ensure it is on `PATH`) and a CLI smoke test
 
-Baseline at audit: AMBER — lint, bats and pytest green
-locally; main CI red on the macOS leg. Restoring green is P0 of epic #87, not
-of this task.
+Baseline (2026-12-23, f38571f): main CI green. CI runs on Linux only; macOS
+is checked locally, see "macOS check" in `CONTRIBUTING.md`.

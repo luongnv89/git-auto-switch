@@ -44,6 +44,17 @@ the documented tracing artifacts and still reports the percentage - see
 - Python (`pre-commit run pytest --all-files`): **21 test functions**
   passing (17 in `tests/test_cli.py` + 4 in `tests/test_base_hook_gate.py`).
 
+## Refresh (v0.5.0, 2026-12-23)
+
+Measured by CI run 51292254105 on `main` at f38571f (ubuntu-latest).
+
+- Bash (`lib/**/*.sh`, `git-auto-switch` via `kcov` 43+dfsg-2): **64.28%**
+  (2435/3788 lines), with 2 allowlisted tracing artifacts observed.
+- Python (`pytest --cov=git_auto_switch tests/`): **98% total**
+  (17 passed, 1 skipped).
+- bats suite: **705 tests** (`bats --count test/`), green in the CI
+  `Full suite (ubuntu-latest)` job.
+
 ## kcov tolerance (issues #163, #274)
 
 With kcov installed, the Makefile coverage target's kcov branch delegates to
