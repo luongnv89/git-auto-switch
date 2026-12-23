@@ -14,6 +14,10 @@
 # A prompt helper returns 2 when the input ends (prompt_line) and every caller
 # passes that on. The commands run the wizard with errexit off, so a dropped
 # status would continue with empty answers.
+# PROMPT_WORKSPACES_DEFAULTED, PROMPT_SSH_ALIAS_DEFAULTED and
+# PROMPT_SSH_KEY_PATH_DEFAULTED are true while the first workspace, the alias
+# or the key path is an accepted default. A flag, not a comparison with the
+# default: a typed value can be equal to it, and a rename must keep that value.
 
 # Prompt until a non-empty, valid account name is entered
 prompt_account_name() {
@@ -39,16 +43,25 @@ prompt_workspace_ok() {
   fi
 }
 
+# The default of each field, from the answers so far
+default_prompt_workspace() { echo "$HOME/workspace/$PROMPT_NAME"; }
+default_prompt_ssh_alias() { echo "gh-$PROMPT_NAME"; }
+default_prompt_ssh_key() { echo "${PROMPT_WORKSPACES[0]}/.ssh/id_ed25519"; }
+
 # Collect one or more workspace folders into the PROMPT_WORKSPACES array
 prompt_account_workspaces() {
-  local workspace_input
-  local default_workspace="$HOME/workspace/$PROMPT_NAME"
+  local workspace_input default_workspace
+  default_workspace=$(default_prompt_workspace)
 
   echo
   log_info "Add workspace folders for this account (you can add multiple)"
   while true; do
     prompt_line workspace_input "Workspace folder [$default_workspace]: " || return
-    workspace_input="${workspace_input:-$default_workspace}"
+    PROMPT_WORKSPACES_DEFAULTED=false
+    if [[ -z "$workspace_input" ]]; then
+      workspace_input="$default_workspace"
+      PROMPT_WORKSPACES_DEFAULTED=true
+    fi
     if prompt_workspace_ok "$workspace_input"; then
       break
     fi
@@ -69,10 +82,15 @@ prompt_account_workspaces() {
 
 # Prompt until a valid SSH alias is entered (default: gh-<name>)
 prompt_account_ssh_alias() {
-  local default_alias="gh-$PROMPT_NAME"
+  local default_alias
+  default_alias=$(default_prompt_ssh_alias)
 
   prompt_line PROMPT_SSH_ALIAS "SSH alias [$default_alias]: " || return
-  PROMPT_SSH_ALIAS="${PROMPT_SSH_ALIAS:-$default_alias}"
+  PROMPT_SSH_ALIAS_DEFAULTED=false
+  if [[ -z "$PROMPT_SSH_ALIAS" ]]; then
+    PROMPT_SSH_ALIAS="$default_alias"
+    PROMPT_SSH_ALIAS_DEFAULTED=true
+  fi
   while ! validate_ssh_alias "$PROMPT_SSH_ALIAS"; do
     log_warn "Invalid SSH alias. Use alphanumeric characters, dashes, or underscores."
     prompt_line PROMPT_SSH_ALIAS "SSH alias: " || return
@@ -81,14 +99,19 @@ prompt_account_ssh_alias() {
 
 # Prompt for the SSH key path (default: <first workspace>/.ssh/id_ed25519)
 prompt_account_ssh_key() {
-  # Default SSH key path inside first workspace/.ssh folder
-  local default_key="${PROMPT_WORKSPACES[0]}/.ssh/id_ed25519"
+  local default_key
+  default_key=$(default_prompt_ssh_key)
 
   prompt_line PROMPT_SSH_KEY_PATH "SSH key path [$default_key]: " || return
-  PROMPT_SSH_KEY_PATH="${PROMPT_SSH_KEY_PATH:-$default_key}"
+  PROMPT_SSH_KEY_PATH_DEFAULTED=false
+  if [[ -z "$PROMPT_SSH_KEY_PATH" ]]; then
+    PROMPT_SSH_KEY_PATH="$default_key"
+    PROMPT_SSH_KEY_PATH_DEFAULTED=true
+  fi
   while ! validate_key_path "$PROMPT_SSH_KEY_PATH"; do
     log_warn "Invalid key path (no control characters or shell metacharacters; spaces allowed)."
     prompt_line PROMPT_SSH_KEY_PATH "SSH key path: " || return
+    PROMPT_SSH_KEY_PATH_DEFAULTED=false
   done
 }
 

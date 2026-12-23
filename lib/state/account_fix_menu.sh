@@ -12,6 +12,7 @@
 # stays safe under `set -u`; the write goes through printf -v '%s', the
 # bash-3.2-safe indirect assignment (no declare -n namerefs; %s, not %b,
 # for empty values — see _decode_account_field in lib/state/state.sh).
+# A new value is typed, so it also ends the field's <target>_DEFAULTED flag.
 fix_menu_edit_field() {
   local label="$1"
   local cur_val="$2"
@@ -24,8 +25,23 @@ fix_menu_edit_field() {
   if [[ -n "$new_val" ]]; then
     if "$validator" "$new_val"; then
       printf -v "$target_var" '%s' "$new_val"
+      printf -v "${target_var}_DEFAULTED" '%s' false
     else
       log_warn "$warn_msg"
+    fi
+  fi
+}
+
+# Give each field that still holds an accepted default the default of the new
+# account name. The key path follows only a workspace that moves.
+refresh_prompt_defaults() {
+  if [[ "$PROMPT_SSH_ALIAS_DEFAULTED" == "true" ]]; then
+    PROMPT_SSH_ALIAS=$(default_prompt_ssh_alias)
+  fi
+  if [[ "$PROMPT_WORKSPACES_DEFAULTED" == "true" ]]; then
+    PROMPT_WORKSPACES[0]=$(default_prompt_workspace)
+    if [[ "$PROMPT_SSH_KEY_PATH_DEFAULTED" == "true" ]]; then
+      PROMPT_SSH_KEY_PATH=$(default_prompt_ssh_key)
     fi
   fi
 }
@@ -55,6 +71,10 @@ fix_menu_workspace_remove() {
     unset 'PROMPT_WORKSPACES[rm_idx]'
     # Re-index array
     PROMPT_WORKSPACES=("${PROMPT_WORKSPACES[@]}")
+    # An accepted default is always the first workspace: new ones go last
+    if [[ $rm_idx -eq 0 ]]; then
+      PROMPT_WORKSPACES_DEFAULTED=false
+    fi
   else
     log_warn "Invalid index."
   fi
@@ -119,6 +139,7 @@ fix_account_menu() {
     1)
       fix_menu_edit_field "Account name" "$PROMPT_NAME" PROMPT_NAME validate_account_name \
         "Invalid name. Use alphanumeric characters, dashes, or underscores." || return
+      refresh_prompt_defaults
       ;;
     2)
       fix_menu_workspaces || return

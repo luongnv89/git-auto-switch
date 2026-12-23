@@ -107,6 +107,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already uses, or whose workspace overlaps another workspace, and name that
   account. They saved it before, and every later `gas apply` then failed for all
   accounts (issue #275)
+- When the fix menu of `gas init` and `gas add` renames the account, the
+  workspace, SSH alias and SSH key path that came from the defaults now follow
+  the new name. Before, they kept the old one, so each of them had to be changed
+  by hand. Typed values stay as they are (issue #280)
 - A workspace of `/` now overlaps every other workspace, as any other parent
   folder does: `gas init`, `gas add` and `gas update` refuse it next to another
   one, and `gas validate` and `gas apply` report it. They accepted both before
