@@ -209,17 +209,47 @@ find_account_by_workspace() {
   get_account_by_index "$idx"
 }
 
-# id_alias_conflict <id> <ssh_alias> — prints why a new account with these two
-# values would give 'gas apply <id|alias>' two accounts to choose from, or
-# nothing (issue #266).
-id_alias_conflict() {
-  local id="$1" ssh_alias="$2" owner
+# new_account_conflict <id> <ssh_alias> <workspaces_json> — prints the first
+# reason why a new account cannot join the others, or nothing. Its id and SSH
+# alias must name one account for 'gas apply <id|alias>' (issue #266), and
+# validate_state fails for every account once two share an alias or a folder
+# (issue #275). The caller has checked that <id> is free.
+new_account_conflict() {
+  local id="$1" ssh_alias="$2" workspaces_json="$3" owner
   owner=$(echo "$STATE_JSON" | jq -r --arg id "$id" 'first(.accounts[] | select(.ssh_alias == $id) | .id)')
   if [[ -n "$owner" ]]; then
     printf '%s\n' "The id '$id' is already the SSH alias of account '$owner'"
-  elif account_exists "$ssh_alias"; then
-    printf '%s\n' "The SSH alias '$ssh_alias' is already the id of another account"
+    return 0
   fi
+  if account_exists "$ssh_alias"; then
+    printf '%s\n' "The SSH alias '$ssh_alias' is already the id of another account"
+    return 0
+  fi
+  owner=$(echo "$STATE_JSON" | jq -r --arg alias "$ssh_alias" 'first(.accounts[] | select(.ssh_alias == $alias) | .id)')
+  if [[ -n "$owner" ]]; then
+    printf '%s\n' "The SSH alias '$ssh_alias' is already the SSH alias of account '$owner'"
+    return 0
+  fi
+
+  # One "<account id>\t<workspace>" line per workspace in use, the new
+  # account's earlier ones included.
+  local used workspace expanded other
+  used=$(echo "$STATE_JSON" | jq -r '.accounts[] | .id as $id | .workspaces[] | "\($id)\t\(.)"')
+  while IFS= read -r workspace; do
+    expanded=$(expand_path "$workspace")
+    while IFS=$'\t' read -r owner other; do
+      # An empty list is still one empty line, which would overlap every path.
+      [[ -n "$other" ]] || continue
+      _state_workspaces_overlap "$expanded" "$(expand_path "$other")" || continue
+      if [[ "$owner" == "$id" ]]; then
+        printf '%s\n' "The workspaces '$other' and '$workspace' of the new account overlap"
+      else
+        printf '%s\n' "The workspace '$workspace' overlaps the workspace '$other' of account '$owner'"
+      fi
+      return 0
+    done <<< "$used"
+    used+=$'\n'"$id"$'\t'"$workspace"
+  done < <(echo "$workspaces_json" | jq -r '.[]')
 }
 
 # Check if account ID exists
