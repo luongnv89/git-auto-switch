@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Getting started with git-auto-switch</title>
+  <meta name="description" content="Install gas, set up two GitHub accounts, and look up commands, settings, and fixes.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Getting started with git-auto-switch">
+  <meta property="og:description" content="Install gas, set up two GitHub accounts, and look up commands, settings, and fixes.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <!-- Keeps Cloudflare from replacing the example addresses and adding a script. -->
+  <!--email_off-->
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="wordmark" href="index.html">git-auto-switch</a>
+      <nav aria-label="Main">
+        <ul class="links">
+          <li><a href="index.html#how-it-works">How it works</a></li>
+          <li><a href="index.html#faq">FAQ</a></li>
+          <li><a href="docs.html" aria-current="page">Docs</a></li>
+          <li><a href="https://github.com/luongnv89/git-auto-switch">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <article class="wrap page">
+      <h1>Getting started</h1>
+      <p class="lead">Go from nothing to two GitHub accounts that switch by folder.</p>
+      <section class="block" id="requirements">
+        <h2>Requirements</h2>
+        <div>
+          <ul>
+            <li>macOS or Linux</li>
+            <li>Bash 3.2 or later, Git 2.13 or later, and <code>jq</code></li>
+            <li>Python 3.11 or later for the pip package</li>
+            <li>A GitHub account for each identity</li>
+          </ul>
+          <p>On first run, gas checks for missing tools and offers to install them with your package manager.</p>
+        </div>
+      </section>
+      <section class="block" id="install">
+        <h2>Install</h2>
+        <div>
+          <pre class="command" tabindex="0"><code>pip install git-auto-switch</code></pre>
+          <p>To install from source instead:</p>
+          <pre class="command" tabindex="0"><code>git clone https://github.com/luongnv89/git-auto-switch.git
+cd git-auto-switch
+brew install jq          # or: sudo apt install jq
+make install</code></pre>
+          <p>The <a href="https://github.com/luongnv89/git-auto-switch#install">README</a> also covers the curl installer and its checksum check.</p>
+        </div>
+      </section>
+      <section class="block" id="first-run">
+        <h2>First run</h2>
+        <div>
+          <p>Add your first account. The wizard asks for a name, one or more folders, an SSH alias, a key path, and your Git name and email. If the key exists, gas tests it with GitHub before it saves.</p>
+          <pre class="command" tabindex="0"><code>gas init</code></pre>
+          <p>If the key does not exist, gas creates it and prints the public key. Add that key to the matching GitHub account at <a href="https://github.com/settings/ssh/new">github.com/settings/ssh/new</a>, then press Enter to continue.</p>
+          <p>Add the second account the same way:</p>
+          <pre class="command" tabindex="0"><code>gas add</code></pre>
+          <p>Then go to a repository in one of your folders and check which account is active:</p>
+          <pre class="command" tabindex="0"><code>gas current</code></pre>
+          <p>The status reads <code>ok</code> when the email and the remote match the account. If it reads <code>warning</code>, repair the repository:</p>
+          <pre class="command" tabindex="0"><code>gas audit --fix</code></pre>
+          <p>Clone new repositories with the SSH alias of the account:</p>
+          <pre class="command" tabindex="0"><code>git clone git@gh-work:org/repo.git</code></pre>
+        </div>
+      </section>
+      <section class="block" id="configure">
+        <h2>Configure</h2>
+        <div>
+          <p>gas keeps your accounts in <code>~/.git-auto-switch/config.json</code>. Change one with <code>gas update</code>, or edit the file and run <code>gas apply</code>.</p>
+          <pre class="command" tabindex="0"><code>gas update work --add-workspace ~/clients
+gas update work --name acme --git-email john@acme.com</code></pre>
+          <p>Environment variables change how a run behaves:</p>
+          <div class="table-scroll" tabindex="0">
+            <table>
+              <thead><tr><th scope="col">Variable</th><th scope="col">Default</th><th scope="col">Effect</th></tr></thead>
+              <tbody>
+                <tr><td><code>GAS_NO_PROMPT</code></td><td><code>false</code></td><td><code>true</code> never pauses for confirmation</td></tr>
+                <tr><td><code>GAS_NO_PASSPHRASE</code></td><td><code>false</code></td><td><code>true</code> allows an SSH key without a passphrase</td></tr>
+                <tr><td><code>GAS_DRY_RUN</code></td><td><code>false</code></td><td><code>true</code> previews every change and writes none</td></tr>
+                <tr><td><code>GAS_BACKUP_KEEP</code></td><td><code>10</code></td><td>Number of backups to keep</td></tr>
+                <tr><td><code>GAS_SCAN_CACHE_TTL</code></td><td><code>300</code></td><td>Seconds to reuse a repository scan; <code>0</code> turns it off</td></tr>
+                <tr><td><code>GAS_PROBE_CACHE_TTL</code></td><td><code>300</code></td><td>Seconds to reuse a remote access check; <code>0</code> turns it off</td></tr>
+                <tr><td><code>GAS_PROBE_PARALLEL</code></td><td><code>4</code></td><td>Number of remote access checks at the same time</td></tr>
+                <tr><td><code>GAS_REMOTE_ACCESS_CHECK</code></td><td>on</td><td><code>false</code> skips the access check before a remote is rewritten</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>To leave a repository out of <code>gas apply</code> and <code>gas audit</code>, create an empty <code>.gas-exclude</code> file in its root folder.</p>
+        </div>
+      </section>
+      <section class="block" id="commands">
+        <h2>Commands</h2>
+        <div>
+          <div class="table-scroll" tabindex="0">
+            <table>
+              <thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead>
+              <tbody>
+                <tr><td><code>gas init</code></td><td>Set up the first account</td></tr>
+                <tr><td><code>gas add</code></td><td>Add another account</td></tr>
+                <tr><td><code>gas list</code></td><td>Show all accounts and their folders</td></tr>
+                <tr><td><code>gas current</code></td><td>Show the active account and any mismatch in this folder</td></tr>
+                <tr><td><code>gas apply</code></td><td>Write the SSH, Git, hook, and remote settings again</td></tr>
+                <tr><td><code>gas apply &lt;id|alias&gt;</code></td><td>Apply one account to the current repository. In a folder that belongs to another account, the commit check still expects the email of that account</td></tr>
+                <tr><td><code>gas apply --dry-run</code></td><td>Preview the changes without writing them</td></tr>
+                <tr><td><code>gas audit</code></td><td>Find repositories with the wrong email or remote</td></tr>
+                <tr><td><code>gas audit --fix</code></td><td>Repair what the audit finds</td></tr>
+                <tr><td><code>gas validate</code></td><td>Check the configuration for errors; add <code>--check-ssh</code> to test the SSH connections</td></tr>
+                <tr><td><code>gas update &lt;id|alias&gt;</code></td><td>Change the folders, name, or Git identity of an account</td></tr>
+                <tr><td><code>gas remove [id]</code></td><td>Remove an account</td></tr>
+                <tr><td><code>gas completion &lt;bash|zsh|fish&gt;</code></td><td>Print a shell completion script</td></tr>
+                <tr><td><code>gas help &lt;command&gt;</code></td><td>Show the options of one command</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p><code>gas list</code>, <code>gas current</code>, <code>gas audit</code>, and <code>gas validate</code> accept <code>--json</code> for scripts. The <a href="https://github.com/luongnv89/git-auto-switch#commands">README</a> describes every option, output format, and exit code.</p>
+        </div>
+      </section>
+      <section class="block" id="troubleshooting">
+        <h2>Troubleshooting</h2>
+        <div>
+          <div class="table-scroll" tabindex="0">
+            <table>
+              <thead><tr><th scope="col">Symptom</th><th scope="col">Fix</th></tr></thead>
+              <tbody>
+                <tr><td>A commit is rejected with an identity mismatch</td><td>Run <code>gas current</code> to see the expected email, then <code>gas audit --fix</code></td></tr>
+                <tr><td>A push was credited to the wrong account</td><td>Run <code>gas audit</code> to find the repository, then <code>gas audit --fix</code> to repair the remote</td></tr>
+                <tr><td><code>Permission denied (publickey)</code></td><td>Check the key path with <code>gas list</code>, then run <code>ssh -T git@gh-work</code> with your own alias</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+      <section class="block" id="uninstall">
+        <h2>Uninstall</h2>
+        <div>
+          <p>Find a backup from before your first <code>gas apply</code> in <code>~/.git-auto-switch/backup/</code>. Its files have no <code>GIT-AUTO-SWITCH MANAGED</code> lines. Restore it with its folder name as <code>&lt;timestamp&gt;</code>; this also drops edits you made to these files since then:</p>
+          <pre class="command" tabindex="0"><code>cp ~/.git-auto-switch/backup/&lt;timestamp&gt;/ssh_config ~/.ssh/config
+cp ~/.git-auto-switch/backup/&lt;timestamp&gt;/gitconfig ~/.gitconfig</code></pre>
+          <p>gas keeps only the 10 newest backups, so that copy can be gone. In that case, delete the block between the <code>GIT-AUTO-SWITCH MANAGED START</code> and <code>END</code> lines in <code>~/.ssh/config</code> and <code>~/.gitconfig</code>, and the <code>hooksPath</code> line in <code>~/.gitconfig</code>.</p>
+          <p><code>gas init</code> sets the default name and email in <code>~/.gitconfig</code> before the first backup, so change them by hand if you used others before.</p>
+          <p>Remotes that gas rewrote still use an SSH alias. Point them back at <code>github.com</code> before you remove the alias, then remove the package with the tool you installed it with.</p>
+        </div>
+      </section>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <a class="wordmark" href="index.html">git-auto-switch</a>
+      <nav aria-label="Footer">
+        <ul class="links">
+          <li><a href="privacy.html">Privacy Policy</a></li>
+          <li><a href="changelog.html">Changelog</a></li>
+          <li><a href="docs.html" aria-current="page">Docs</a></li>
+        </ul>
+      </nav>
+    </div>
+  </footer>
+  <!--/email_off-->
+</body>
+</html>

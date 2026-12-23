@@ -1,0 +1,120 @@
+<!doctype html>
+<!-- Draft for legal review: confirm every statement before publishing. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>git-auto-switch privacy policy</title>
+  <meta name="description" content="What gas saves on your computer, what it sends to GitHub, and what this website logs.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="git-auto-switch privacy policy">
+  <meta property="og:description" content="What gas saves on your computer, what it sends to GitHub, and what this website logs.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <!-- Keeps Cloudflare from replacing the example addresses and adding a script. -->
+  <!--email_off-->
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="wordmark" href="index.html">git-auto-switch</a>
+      <nav aria-label="Main">
+        <ul class="links">
+          <li><a href="index.html#how-it-works">How it works</a></li>
+          <li><a href="index.html#faq">FAQ</a></li>
+          <li><a href="docs.html">Docs</a></li>
+          <li><a href="https://github.com/luongnv89/git-auto-switch">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <article class="wrap page">
+      <h1>Privacy Policy</h1>
+      <p>Product: git-auto-switch (gas)</p>
+      <p>Effective date: <mark>[proof needed — publication date]</mark></p>
+      <p class="lead">gas runs on your computer and saves your account settings in files there. It connects to GitHub to test keys and check access to repositories. GitHub hosts this website and Cloudflare delivers it, so both receive the IP addresses of visitors.</p>
+      <section class="block">
+        <h2>Information we collect</h2>
+        <div>
+          <p>The command-line tool saves what you enter in <code>gas init</code> and <code>gas add</code>: account names, Git names, email addresses, SSH aliases, key paths, and folder paths. The file is <code>~/.git-auto-switch/config.json</code>, readable only by your user account.</p>
+          <p><mark>[proof needed — the maintainer confirms that gas sends no usage data to the project]</mark></p>
+          <p>This website has no forms and no accounts. When you visit it, your request passes through Cloudflare to GitHub. GitHub logs and stores visitor IP addresses for security purposes.</p>
+        </div>
+      </section>
+      <section class="block">
+        <h2>How we use it</h2>
+        <div>
+          <p>gas uses your settings to write your Git and SSH configuration, check the email of each commit, and rewrite remote URLs.</p>
+        </div>
+      </section>
+      <section class="block">
+        <h2>Cookies and analytics</h2>
+        <div>
+          <p>The pages under this address set no cookies and contain no analytics or scripts. Their fonts come from the same address.</p>
+        </div>
+      </section>
+      <section class="block">
+        <h2>Sharing and processors</h2>
+        <div>
+          <ul>
+            <li>GitHub: gas connects over SSH to fetch host keys, test your keys, and check access to your repositories. GitHub also hosts this website. See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>.</li>
+            <li>Cloudflare: delivers this website. See the <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare Privacy Policy</a>.</li>
+            <li>Package sources: when you install gas or let it install a missing tool, your package manager downloads files from its own servers.</li>
+          </ul>
+        </div>
+      </section>
+      <section class="block">
+        <h2>Retention</h2>
+        <div>
+          <ul>
+            <li>Settings stay in <code>~/.git-auto-switch/</code> until you delete them.</li>
+            <li>gas keeps the 10 newest backups of your configuration by default.</li>
+            <li>Cached repository scans and access checks expire after 5 minutes by default.</li>
+            <li>GitHub and Cloudflare decide how long they keep their visitor logs.</li>
+          </ul>
+        </div>
+      </section>
+      <section class="block">
+        <h2>Your choices</h2>
+        <div>
+          <p>Your settings are files you control. Read or edit <code>config.json</code>, remove an account with <code>gas remove</code>, or delete the <code>~/.git-auto-switch/</code> folder. For data that GitHub or Cloudflare holds, contact that company.</p>
+        </div>
+      </section>
+      <section class="block">
+        <h2>Children</h2>
+        <div>
+          <p>gas and this website do not ask for the age of anyone who uses them.</p>
+        </div>
+      </section>
+      <section class="block">
+        <h2>Changes to this policy</h2>
+        <div>
+          <p>This page is part of the public <a href="https://github.com/luongnv89/git-auto-switch">project repository</a>, where its history shows every change.</p>
+        </div>
+      </section>
+      <section class="block">
+        <h2>Contact</h2>
+        <div>
+          <p>Open an issue on <a href="https://github.com/luongnv89/git-auto-switch/issues">GitHub</a>. Issues are public, so leave out personal data. Report a security problem privately through the <a href="https://github.com/luongnv89/git-auto-switch/security">Security tab</a>.</p>
+        </div>
+      </section>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <a class="wordmark" href="index.html">git-auto-switch</a>
+      <nav aria-label="Footer">
+        <ul class="links">
+          <li><a href="privacy.html" aria-current="page">Privacy Policy</a></li>
+          <li><a href="changelog.html">Changelog</a></li>
+          <li><a href="docs.html">Docs</a></li>
+        </ul>
+      </nav>
+    </div>
+  </footer>
+  <!--/email_off-->
+</body>
+</html>

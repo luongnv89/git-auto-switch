@@ -1,0 +1,529 @@
+/* Archivo carries headings (expanded width) and body (normal width) from one
+   variable file. JetBrains Mono is the wordmark face of the project logo and
+   has the box-drawing glyphs that gas prints. Both are self-hosted (OFL). */
+@font-face {
+  font-family: "Archivo";
+  src: url("fonts/archivo.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/jetbrains-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+:root {
+  --color-surface: #ffffff;
+  --color-text: #000000;
+  --color-muted: #6b7280;
+  --color-accent: #22c55e; /* state only: current page, fixed repository */
+  --color-warning: #f59e0b; /* text only, on black */
+  --font-text: "Archivo", sans-serif;
+  --font-code: "JetBrains Mono", monospace;
+  --radius: 6px;
+  --gutter: clamp(1rem, 4vw, 3rem);
+  --section: clamp(4rem, 9vw, 8rem);
+  --duration: 140ms;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 1.5rem;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: 400 1.0625rem/1.6 var(--font-text);
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+h1,
+h2 {
+  font-stretch: 116%;
+  letter-spacing: -0.025em;
+}
+
+h1 {
+  font-size: clamp(2.375rem, 7vw, 5.25rem);
+  line-height: 1.02;
+}
+
+h2 {
+  font-size: clamp(1.75rem, 3.4vw, 2.75rem);
+  line-height: 1.1;
+}
+
+h3 {
+  font-size: 1.1875rem;
+  line-height: 1.35;
+}
+
+p,
+ul,
+ol,
+dl,
+dd,
+pre,
+table {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+code,
+pre {
+  font-family: var(--font-code);
+  font-variant-ligatures: none;
+}
+
+code {
+  font-size: 0.875em;
+  overflow-wrap: anywhere;
+}
+
+pre {
+  overflow-x: auto;
+}
+
+pre code {
+  font-size: inherit;
+  overflow-wrap: normal;
+}
+
+mark {
+  background: none;
+  color: inherit;
+  padding: 0.125rem 0.375rem;
+  border: 2px dashed var(--color-text);
+  font-weight: 600;
+}
+
+.wrap {
+  max-width: 80rem;
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.skip {
+  position: absolute;
+  left: var(--gutter);
+  top: -4rem;
+  background: var(--color-text);
+  color: var(--color-surface);
+  padding: 0.5rem 1rem;
+}
+
+.skip:focus {
+  top: 0.5rem;
+}
+
+/* Header and footer */
+.site-header .wrap,
+.site-footer .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 2rem;
+  padding-block: 1.25rem;
+}
+
+.site-footer {
+  border-top: 1px solid var(--color-text);
+}
+
+.wordmark {
+  font: 600 1.0625rem/1.5 var(--font-code);
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.links a {
+  display: inline-block;
+  padding-block: 0.5rem;
+  text-decoration: none;
+}
+
+.links a:hover {
+  text-decoration: underline;
+}
+
+.links a[aria-current="page"] {
+  font-weight: 600;
+  box-shadow: inset 0 -3px 0 var(--color-accent);
+}
+
+/* Buttons and commands */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.button {
+  display: inline-block;
+  padding: 0.75rem 1.25rem;
+  border: 1px solid var(--color-text);
+  border-radius: var(--radius);
+  background: var(--color-text);
+  color: var(--color-surface);
+  font-weight: 600;
+  line-height: 1.5;
+  text-decoration: none;
+  transition: opacity var(--duration) ease-out;
+}
+
+.button:hover {
+  opacity: 0.8;
+}
+
+.button:active {
+  opacity: 0.65;
+}
+
+.button.secondary {
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.command {
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--color-text);
+  border-radius: var(--radius);
+  font-size: 0.9375rem;
+  line-height: 1.7;
+}
+
+/* Hero */
+.hero {
+  padding-block: clamp(3rem, 7vw, 6.5rem) clamp(2.5rem, 5vw, 4.5rem);
+}
+
+.hero h1 {
+  max-width: 15ch;
+}
+
+.hero-detail {
+  display: grid;
+  gap: 2rem;
+  margin-top: clamp(1.75rem, 4vw, 3.5rem);
+}
+
+.lead {
+  max-width: 38rem;
+  font-size: clamp(1.125rem, 1.7vw, 1.375rem);
+  line-height: 1.5;
+}
+
+.hero-start {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+  min-width: 0;
+}
+
+/* The one hard break in the page: the blocked commit, full width on black. */
+.inverse {
+  background: var(--color-text);
+  color: var(--color-surface);
+}
+
+.inverse :focus-visible {
+  outline-color: var(--color-surface);
+}
+
+.inverse .button {
+  border-color: var(--color-surface);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.inverse .button.secondary {
+  background: var(--color-text);
+  color: var(--color-surface);
+}
+
+.inverse .command {
+  border-color: var(--color-surface);
+}
+
+.transcript {
+  display: grid;
+  gap: 2rem;
+  margin: 0;
+  padding-block: clamp(2rem, 5vw, 4rem);
+}
+
+.transcript pre {
+  min-width: 0;
+  font-size: clamp(0.75rem, 1.35vw, 1.0625rem);
+  line-height: 1.45;
+}
+
+.transcript .typed {
+  font-weight: 600;
+}
+
+.transcript .stop {
+  color: var(--color-warning);
+}
+
+.transcript .fixed {
+  color: var(--color-accent);
+}
+
+.transcript figcaption {
+  max-width: 24rem;
+}
+
+.trust {
+  padding-block: 1.5rem;
+  border-bottom: 1px solid var(--color-text);
+}
+
+/* Landing sections: heading on the left, content on the right */
+.section {
+  display: grid;
+  gap: 1.5rem 4rem;
+  padding-block: var(--section);
+}
+
+.section + .section {
+  border-top: 1px solid var(--color-text);
+}
+
+.section > * {
+  min-width: 0;
+}
+
+.content {
+  display: grid;
+  gap: 2rem;
+  min-width: 0;
+}
+
+.content > p {
+  max-width: 42rem;
+}
+
+.rows {
+  padding: 0;
+  list-style: none;
+}
+
+.rows > li {
+  display: grid;
+  gap: 0.375rem;
+  padding-block: 1.25rem;
+  border-top: 1px solid var(--color-text);
+}
+
+.rows > li:last-child {
+  border-bottom: 1px solid var(--color-text);
+}
+
+.steps {
+  display: grid;
+  gap: 1.25rem;
+  padding-left: 1.75rem;
+}
+
+.steps li {
+  padding-left: 0.5rem;
+  font-size: 1.1875rem;
+}
+
+.steps li::marker {
+  font-weight: 600;
+}
+
+.faq {
+  display: grid;
+  gap: 2rem 3rem;
+}
+
+.faq dt {
+  font-weight: 600;
+  font-size: 1.1875rem;
+  line-height: 1.35;
+}
+
+.faq dd {
+  margin-top: 0.5rem;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+/* Three columns need room for code; .table-scroll scrolls them on a phone. */
+table:has(th:nth-child(3)) {
+  min-width: 36rem;
+}
+
+th,
+td {
+  padding: 0.75rem 1.5rem 0.75rem 0;
+  border-bottom: 1px solid var(--color-text);
+  vertical-align: top;
+}
+
+th {
+  font-weight: 600;
+}
+
+td code {
+  overflow-wrap: normal;
+}
+
+.final {
+  display: grid;
+  gap: 2rem 4rem;
+  padding-block: var(--section);
+}
+
+.final > * {
+  min-width: 0;
+}
+
+/* Companion pages */
+.page {
+  padding-block: clamp(2.5rem, 6vw, 5rem) var(--section);
+}
+
+.page h1 {
+  font-size: clamp(2.25rem, 5vw, 3.75rem);
+}
+
+.page > p {
+  margin-top: 1rem;
+  max-width: 44rem;
+}
+
+.page .lead {
+  margin-top: 1.5rem;
+}
+
+.block + p {
+  margin-top: 2.5rem;
+}
+
+.block {
+  display: grid;
+  gap: 1rem 3rem;
+  margin-top: 2.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--color-text);
+}
+
+.block h2 {
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+.block > div {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.block p,
+.block li {
+  max-width: 44rem;
+}
+
+.block ul,
+.block ol {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.25rem;
+}
+
+.block h3 {
+  margin-top: 0.5rem;
+}
+
+.date {
+  color: var(--color-muted);
+}
+
+@media (min-width: 60rem) {
+  .hero-detail {
+    grid-template-columns: 7fr 5fr;
+    gap: 4rem;
+  }
+
+  .transcript {
+    grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+    gap: 4rem;
+  }
+
+  .section,
+  .final {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+
+  .faq {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .block {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 9fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .button {
+    transition: none;
+  }
+}
