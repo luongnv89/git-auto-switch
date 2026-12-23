@@ -8,6 +8,7 @@
 #   pyproject.toml               (project.version)
 #   git_auto_switch/__init__.py  (__version__)
 #   lib/core/constants.sh        (GAS_VERSION)
+#   landing-page/index.html      (the id="release" link)
 #
 # Usage:
 #   scripts/check-version.sh [--sync] [repo-root]
@@ -31,7 +32,8 @@ VERSION is the single canonical source of the release version.
   repo-root   tree to inspect (default: the script's own repo root)
 
 Derived copies: package.json, package-lock.json, pyproject.toml,
-git_auto_switch/__init__.py, lib/core/constants.sh (GAS_VERSION).
+git_auto_switch/__init__.py, lib/core/constants.sh (GAS_VERSION),
+landing-page/index.html (the id="release" link).
 EOF
 }
 
@@ -83,6 +85,7 @@ pkg_lock_versions() { jq -r '.version, .packages[""].version' "$root/package-loc
 toml_version() { sed -n 's/^version = "\(.*\)"/\1/p' "$root/pyproject.toml" | head -1; }
 py_version() { sed -n 's/^__version__ = "\(.*\)"/\1/p' "$root/git_auto_switch/__init__.py"; }
 sh_version() { sed -n 's/^readonly GAS_VERSION="\(.*\)"/\1/p' "$root/lib/core/constants.sh"; }
+site_version() { sed -n 's/.* id="release"[^>]*>v\([^<]*\)<.*/\1/p' "$root/landing-page/index.html"; }
 
 # --- sync helpers -----------------------------------------------------------
 
@@ -109,7 +112,7 @@ rewrite_sed() {
 sync_copies() {
   local missing=0
   for f in package.json package-lock.json pyproject.toml \
-    git_auto_switch/__init__.py lib/core/constants.sh; do
+    git_auto_switch/__init__.py lib/core/constants.sh landing-page/index.html; do
     if [[ ! -f "$root/$f" ]]; then
       echo "check-version: missing $root/$f" >&2
       missing=1
@@ -124,6 +127,7 @@ sync_copies() {
   rewrite_sed "s/^version = \".*\"/version = \"$canonical\"/" "$root/pyproject.toml"
   rewrite_sed "s/^__version__ = \".*\"/__version__ = \"$canonical\"/" "$root/git_auto_switch/__init__.py"
   rewrite_sed "s/^readonly GAS_VERSION=\".*\"/readonly GAS_VERSION=\"$canonical\"/" "$root/lib/core/constants.sh"
+  rewrite_sed "s/\( id=\"release\"[^>]*>v\)[^<]*</\1$canonical</" "$root/landing-page/index.html"
 }
 
 # --- check ------------------------------------------------------------------
@@ -185,6 +189,12 @@ run_checks() {
     report "GAS_VERSION" "$(sh_version)"
   else
     report "GAS_VERSION" ""
+  fi
+
+  if [[ -f "$root/landing-page/index.html" ]]; then
+    report "landing page" "$(site_version)"
+  else
+    report "landing page" ""
   fi
 }
 

@@ -57,7 +57,7 @@ repos:
         entry: bash scripts/check-version.sh
         language: system
         pass_filenames: false
-        files: '^(VERSION|package(-lock)?\.json|pyproject\.toml|git_auto_switch/__init__\.py|lib/core/constants\.sh|scripts/check-version\.sh)$'
+        files: '^(VERSION|package(-lock)?\.json|pyproject\.toml|git_auto_switch/__init__\.py|lib/core/constants\.sh|landing-page/index\.html|scripts/check-version\.sh)$'
 
       # The whole Python suite takes under a second. pre-commit installs
       # pytest itself, so no virtual environment is needed.

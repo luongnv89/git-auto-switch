@@ -159,8 +159,9 @@ No required env vars beyond `HOME`.
    `test/<command>.bats` file; add/update the bats file with the command.
  - Version single-source: `VERSION` is canonical; `package.json`,
    `package-lock.json`, `pyproject.toml` (`project.version`),
-   `git_auto_switch/__init__.py` (`__version__`), and `GAS_VERSION` in
-   `lib/core/constants.sh` are derived copies. `make version-check` fails
+   `git_auto_switch/__init__.py` (`__version__`), `GAS_VERSION` in
+   `lib/core/constants.sh`, and the release link in
+   `landing-page/index.html` are derived copies. `make version-check` fails
    on divergence; `scripts/check-version.sh --sync` rewrites them from
    `VERSION` on a release bump.
 

@@ -465,6 +465,13 @@ mark {
   padding: 1rem var(--gutter) 1.5rem;
 }
 
+.start-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
 .copy-command {
   display: flex;
   gap: 0.5rem;
