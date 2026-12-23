@@ -1,0 +1,69 @@
+name: Landing page
+
+# Publishes landing-page/ to GitHub Pages. The site is plain HTML and CSS, so
+# there is no build: a merge to main that changes the folder goes live.
+# Needs Settings > Pages > Source set to "GitHub Actions", once.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'landing-page/**'
+      - '.github/workflows/pages.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'landing-page/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never cancel a running deployment; a PR check may be superseded.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || 'deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Check landing page
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # "[proof needed" marks a fact that nobody has supplied yet. It may sit
+      # in a draft, never on the public site.
+      - name: Refuse unfinished copy
+        run: |
+          if grep -rnoF --include='*.html' '[proof needed' landing-page; then
+            echo "::error::landing-page/ still has [proof needed] markers; replace or remove them"
+            exit 1
+          fi
+
+      - name: Upload site
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: landing-page
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

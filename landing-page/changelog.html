@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>git-auto-switch changelog</title>
+  <meta name="description" content="What changed in each published release of gas.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="git-auto-switch changelog">
+  <meta property="og:description" content="What changed in each published release of gas.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <!-- Keeps Cloudflare from replacing the example addresses and adding a script. -->
+  <!--email_off-->
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="wordmark" href="index.html">git-auto-switch</a>
+      <nav aria-label="Main">
+        <ul class="links">
+          <li><a href="index.html#how-it-works">How it works</a></li>
+          <li><a href="index.html#faq">FAQ</a></li>
+          <li><a href="docs.html">Docs</a></li>
+          <li><a href="https://github.com/luongnv89/git-auto-switch">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <article class="wrap page">
+      <h1>Changelog</h1>
+      <p class="lead">What changed in each published release, newest first.</p>
+      <section class="block" id="v0-5-0">
+        <h2>0.5.0</h2>
+        <div>
+          <p class="date"><time datetime="2026-12-23">23 December 2026</time></p>
+          <p>This release includes the changes prepared for 0.4.0, which was never published.</p>
+          <h3>New</h3>
+          <ul>
+            <li>Change an account without editing a file: <code>gas update</code> adds or removes folders and changes the name or Git identity.</li>
+            <li>Press Tab to complete commands, options, and account ids in Bash, Zsh, and Fish.</li>
+            <li>Use <code>--json</code> with <code>gas list</code>, <code>gas current</code>, <code>gas audit</code>, and <code>gas validate</code> to get output your scripts can parse.</li>
+            <li>Read the options of any command with <code>--help</code>, even before <code>gas init</code>.</li>
+            <li>Turn color off with <code>--no-color</code>.</li>
+          </ul>
+          <h3>Improved</h3>
+          <ul>
+            <li>Accounts, audits, and checks appear as tables that fit your terminal.</li>
+            <li><code>gas current</code> also reports a remote that uses the wrong account.</li>
+            <li><code>gas init</code> and <code>gas add</code> refuse overlapping folders and duplicate SSH aliases before they save.</li>
+            <li>Errors come with a hint about what to do next.</li>
+          </ul>
+          <h3>Fixed</h3>
+          <ul>
+            <li><code>gas apply</code> for a single repository now also uses the SSH key of that account.</li>
+            <li><code>gas audit --fix</code> counts an issue as fixed only after a second check confirms it.</li>
+            <li><code>gas apply --dry-run</code> writes nothing, also when you name no account.</li>
+            <li>An account without a key path no longer breaks the SSH config for every host.</li>
+          </ul>
+          <h3>Action needed</h3>
+          <ul>
+            <li>Run <code>gas validate</code> and fix any conflict it reports.</li>
+            <li>Run <code>gas apply</code> once to install the current commit check.</li>
+            <li>Run <code>gas apply</code> with the account id again in each repository where you override the account of its folder.</li>
+            <li>Update scripts that read the output of gas: piped output is now tab-separated, and usage errors exit with code 2.</li>
+          </ul>
+        </div>
+      </section>
+      <section class="block" id="v0-3-0">
+        <h2>0.3.0</h2>
+        <div>
+          <p class="date"><time datetime="2026-09-16">16 September 2026</time></p>
+          <h3>New</h3>
+          <ul>
+            <li>Run <code>gas validate</code> and <code>gas apply</code> in scripts with <code>--yes</code> or <code>--no-prompt</code>.</li>
+            <li>Test your SSH connections with <code>gas validate --check-ssh</code>.</li>
+          </ul>
+          <h3>Improved</h3>
+          <ul>
+            <li>New SSH keys have a passphrase unless you opt out.</li>
+            <li>GitHub host keys are checked against the fingerprints GitHub publishes before they are trusted.</li>
+            <li>Repeated runs reuse the last repository scan for 5 minutes.</li>
+          </ul>
+          <h3>Fixed</h3>
+          <ul>
+            <li>Remotes that start with <code>ssh://git@github.com</code> are now rewritten.</li>
+            <li>SSH key paths that contain spaces now work.</li>
+            <li>Folders saved with a trailing slash now match.</li>
+            <li><code>gas audit</code> skips a repository it cannot open and reports it.</li>
+          </ul>
+          <h3>Action needed</h3>
+          <ul>
+            <li>The pip package needs Python 3.11 or later.</li>
+          </ul>
+        </div>
+      </section>
+      <section class="block" id="v0-2-0">
+        <h2>0.2.0</h2>
+        <div>
+          <p class="date"><time datetime="2026-04-28">28 April 2026</time></p>
+          <h3>New</h3>
+          <ul>
+            <li>Apply an account to a single repository with <code>gas apply</code> and its id or SSH alias.</li>
+            <li>See the active account of a folder with <code>gas current</code>.</li>
+            <li>Correct the problems an audit finds with <code>gas audit --fix</code>.</li>
+            <li>Assign several folders to one account.</li>
+          </ul>
+          <h3>Fixed</h3>
+          <ul>
+            <li><code>gas whoami</code> no longer warns about an email that matches.</li>
+            <li>gas works with Bash 3.2, the version that macOS includes.</li>
+          </ul>
+        </div>
+      </section>
+      <p>Older changes are in the <a href="https://github.com/luongnv89/git-auto-switch/blob/HEAD/CHANGELOG.md">full changelog</a>.</p>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <a class="wordmark" href="index.html">git-auto-switch</a>
+      <nav aria-label="Footer">
+        <ul class="links">
+          <li><a href="privacy.html">Privacy Policy</a></li>
+          <li><a href="changelog.html" aria-current="page">Changelog</a></li>
+          <li><a href="docs.html">Docs</a></li>
+        </ul>
+      </nav>
+    </div>
+  </footer>
+  <!--/email_off-->
+</body>
+</html>
