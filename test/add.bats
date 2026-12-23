@@ -231,8 +231,8 @@ EOF
   [[ "$output" == *"Cannot add account 'x': The workspaces '~/x/y' and '~/x' of the new account overlap"* ]]
 }
 
-# Only the state functions are called here. If this check broke, 'gas add' would
-# save a "/" workspace and then walk the real filesystem to apply it.
+# Only add_account is called here: 'gas add' goes on to apply an account it
+# accepts. The first issue #275 test covers the same check through 'gas add'.
 @test "add_account refuses the workspace / next to any other workspace (issue #279)" {
   create_test_state
   local before="$STATE_JSON" ws
